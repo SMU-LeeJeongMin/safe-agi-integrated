@@ -39,11 +39,26 @@ def trainset_root(scenario_id: str) -> Path:
     return REPO_ROOT / "Input" / scenario_id / "synth"
 
 
+# 세션/윈도우 데이터가 아닌 보조 CSV (Phase 2부터 생성 재료가 같은 폴더에 커밋됨)
+_NON_DATA_CSV_PREFIXES = ("dist_summary", "dist_samples", "interp_validation")
+
+
 def _first_csv(directory: Path) -> Path | None:
+    """폴더에서 학습 데이터 CSV를 고른다.
+
+    분포표 등 생성 재료 CSV는 제외하고, session/window 명명 파일을 우선한다.
+    데이터 파일이 커밋 제외(gitignore)된 환경에서는 None을 돌려줘
+    available()이 False가 되고 기존 payload 폴백 경로를 타게 한다.
+    """
     if not directory.is_dir():
         return None
-    candidates = sorted(directory.glob("*.csv"))
-    return candidates[0] if candidates else None
+    candidates = [
+        p for p in sorted(directory.glob("*.csv"))
+        if not p.name.startswith(_NON_DATA_CSV_PREFIXES)
+    ]
+    named = [p for p in candidates if "session" in p.name or "window" in p.name]
+    picked = named or candidates
+    return picked[0] if picked else None
 
 
 def sessions_csv(scenario_id: str) -> Path | None:
