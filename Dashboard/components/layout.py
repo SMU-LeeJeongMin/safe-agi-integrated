@@ -113,7 +113,6 @@ def inject_global_css() -> None:
         .safe-title { color: var(--safe-navy); font-size: 3.35rem; line-height: 1.08; font-weight: 900; margin: 10px 0 12px; letter-spacing: -0.05em; }
         .safe-subtitle { color: #344054; font-size: 1.25rem; line-height: 1.65; max-width: 880px; }
         .safe-card {
-            border: 1px solid var(--safe-border);
             border-radius: 20px;
             padding: 20px 22px;
             background: var(--safe-card);
@@ -198,7 +197,6 @@ def inject_global_css() -> None:
         /* 연한 초록 안내 박스 (파란 info 대체) */
         .soft-notice {
             background: #eef1e8;
-            border: 1px solid #dfe6d6;
             border-radius: 12px;
             padding: 14px 16px;
             color: #33402c;
@@ -270,7 +268,6 @@ def inject_global_css() -> None:
             padding: 1px 11px;
             border-radius: 999px;
             background: #eef1e8;
-            border: 1px solid #dfe6d6;
             color: #111827;
             font-weight: 700;
             font-size: .95rem;
@@ -682,7 +679,7 @@ def inject_global_css() -> None:
             max-width: 280px;
             padding: 9px 11px;
             border-radius: 10px;
-            background: #10233f;
+            background: #2e6b35;
             color: #ffffff;
             font-size: .9rem;
             font-weight: 600;
@@ -873,7 +870,7 @@ def inject_global_css() -> None:
             display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 18px 0 10px;
         }
         .pipeline-step {
-            border: 1px solid var(--safe-border); border-radius: 14px; padding: 12px 10px; background: #ffffff; text-align: center;
+            border-radius: 14px; padding: 12px 10px; background: #ffffff; text-align: center;
             font-weight: 800; font-size: .84rem; color: var(--safe-navy);
         }
         .pipeline-step span { display: block; color: var(--safe-gray); font-size: .76rem; font-weight: 700; margin-bottom: 3px; }
@@ -1054,7 +1051,6 @@ def inject_global_css() -> None:
         .whatif-info-gap { height: 18px; }
 
         .maml-hero-card {
-            border: 1px solid #cdebdc;
             border-radius: 24px;
             padding: 24px 26px;
             background: linear-gradient(135deg, #f2fbf7 0%, #ffffff 58%, #fff8ec 100%);
@@ -1078,7 +1074,6 @@ def inject_global_css() -> None:
             word-break: keep-all;
         }
         .maml-current-box {
-            border: 1px solid #e2e5dc;
             border-radius: 18px;
             background: rgba(255,255,255,.78);
             padding: 18px 20px;
@@ -1112,7 +1107,6 @@ def inject_global_css() -> None:
             margin: 8px 0 28px;
         }
         .maml-flow-card {
-            border: 1px solid var(--safe-border);
             border-radius: 20px;
             background: #ffffff;
             padding: 20px 22px;
@@ -1147,7 +1141,6 @@ def inject_global_css() -> None:
             text-align: center;
         }
         .maml-persona-card {
-            border: 1px solid var(--safe-border);
             border-radius: 22px;
             background: #ffffff;
             padding: 22px 22px 20px;
@@ -1251,10 +1244,10 @@ def inject_global_css() -> None:
         .status-hit { color: #16734f; font-weight: 900; }
         .status-miss { color: #667085; font-weight: 800; }
         .app-preview {
-            border-radius: 28px; border: 1px solid #dfe6d6; background: #f8f9f4; padding: 22px;
+            border-radius: 28px; background: #f8f9f4; padding: 22px;
             box-shadow: inset 0 0 0 8px #eef1e8;
         }
-        .app-preview-inner { background: #ffffff; border-radius: 22px; padding: 20px; border: 1px solid #e3e6dd; }
+        .app-preview-inner { background: #ffffff; border-radius: 22px; padding: 20px; }
         .icon-row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin: 8px 0; }
         .legend-dot { width: 14px; height: 14px; border-radius: 999px; display: inline-block; margin-right: 6px; vertical-align: middle; }
         .dot-blue { background:#2e6b35; } .dot-red { background:#c83e3e; }
@@ -1328,8 +1321,11 @@ def inject_global_css() -> None:
             background: #2e6b35;
             border-right: 1px solid #1d4a26;
         }
+        /* 구분선은 선 없이 구간 여백 역할만 수행 */
         [data-testid="stSidebar"] hr {
-            border-color: rgba(255, 255, 255, .25);
+            border: none;
+            height: 0;
+            margin: 30px 0;
         }
         [data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"],
         [data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button {
@@ -1401,6 +1397,16 @@ def inject_global_css() -> None:
         [data-testid="stSidebar"] .sidebar-nav-monitor a,
         [data-testid="stSidebar"] .project-link {
             color: rgba(255, 255, 255, .94) !important;
+        }
+        /* GitHub 레포와 실시간 모니터링 링크: 전체 폭 클릭 영역 + 테두리 박스 */
+        [data-testid="stSidebar"] .project-link {
+            display: flex;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        [data-testid="stSidebar"] .project-link,
+        [data-testid="stSidebar"] .sidebar-nav-monitor a {
+            border: 1px solid rgba(255, 255, 255, .55);
         }
         [data-testid="stSidebar"] .sidebar-nav-monitor a:hover,
         [data-testid="stSidebar"] .project-link:hover {

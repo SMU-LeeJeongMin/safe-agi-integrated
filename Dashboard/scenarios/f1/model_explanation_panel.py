@@ -35,6 +35,7 @@ from Model.f1_model import (
 )
 from utils.explanation import (
     HR_OVERLOAD_RATIO,
+    build_feature_importance,
     RISK_CAUTION,
     RISK_DANGER,
     RISK_WARNING,
@@ -188,12 +189,35 @@ def render_model_explanation_panel(
     )
     render_risk_gauge(rep)
     st.markdown('<div style="height:14px;"></div>', unsafe_allow_html=True)
-    # 판단 근거 카드 (시나리오 요약과 같은 흰 카드, 제목은 진한 초록)
+    # 판단 근거 카드: 등급/상태 캡슐 요약을 먼저, 그 아래 근거 목록 (해석은 i 툴팁)
+    del reason_text  # 판단 근거는 아래에서 구조화된 형태로 직접 그린다
+    from scenarios.f1.whatif_panel import GRADE_CHIP_TONES, GRADE_COLORS
+
+    risk_label = str(risk.get("label", "-"))
+    chip_color = GRADE_COLORS.get(risk_label, "#16734f")
+    chip_bg, _chip_border = GRADE_CHIP_TONES.get(risk_label, ("#eef1e8", "#dfe6d6"))
+    reason_lines: list[str] = []
+    for idx, item in enumerate(build_feature_importance(row, dto5), start=1):
+        hint = item.get("hint")
+        tooltip_html = (
+            '<span class="dto1-tooltip" aria-label="설명 보기" style="margin-left:6px;">i'
+            f'<span class="dto1-tooltip-text">{_safe(hint)}</span>'
+            '</span>'
+            if hint
+            else ""
+        )
+        reason_lines.append(
+            f'<div style="margin:4px 0;">{idx}. {_safe(item["reason"])}{tooltip_html}</div>'
+        )
     st.markdown(
         (
             '<div class="safe-card">'
-            '<b style="color:#2e6b35;">판단 근거</b><br/>'
-            f'<span class="safe-muted">{_safe(reason_text)}</span>'
+            '<div class="whatif-side-status" style="margin-bottom:14px;">'
+            f'위험 등급 <span class="whatif-chip" style="color:{chip_color}; background:{chip_bg};">{_safe(risk_label)}</span>'
+            f'&nbsp;피로 상태 <span class="whatif-chip">{_safe(fatigue_state)}</span>'
+            '</div>'
+            '<b style="color:#2e6b35;">판단 근거</b>'
+            f'<div class="safe-muted" style="margin-top:4px;">{"".join(reason_lines)}</div>'
             '</div>'
         ),
         unsafe_allow_html=True,

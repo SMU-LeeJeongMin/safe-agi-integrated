@@ -44,11 +44,11 @@ def _pct(value: float, lo: float, hi: float) -> float:
 
 def _status_line(risk_value: object, label: object, state: object) -> str:
     color = GRADE_COLORS.get(str(label), "#16734f")
-    bg, border = GRADE_CHIP_TONES.get(str(label), ("#eef1e8", "#dfe6d6"))
+    bg, _border = GRADE_CHIP_TONES.get(str(label), ("#eef1e8", "#dfe6d6"))
     return (
         '<div class="whatif-side-status">'
         f'대표 위험도 <span class="whatif-chip">{_format_risk_value(risk_value)}</span>'
-        f'&nbsp;위험 등급 <span class="whatif-chip" style="color:{color}; background:{bg}; border-color:{border};">{label}</span>'
+        f'&nbsp;위험 등급 <span class="whatif-chip" style="color:{color}; background:{bg};">{label}</span>'
         f'&nbsp;피로 상태 <span class="whatif-chip">{state}</span>'
         '</div>'
     )
