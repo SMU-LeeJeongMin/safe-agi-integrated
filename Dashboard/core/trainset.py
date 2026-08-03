@@ -46,19 +46,24 @@ _NON_DATA_CSV_PREFIXES = ("dist_summary", "dist_samples", "interp_validation")
 def _first_csv(directory: Path) -> Path | None:
     """폴더에서 학습 데이터 CSV를 고른다.
 
-    분포표 등 생성 재료 CSV는 제외하고, session/window 명명 파일을 우선한다.
-    데이터 파일이 커밋 제외(gitignore)된 환경에서는 None을 돌려줘
-    available()이 False가 되고 기존 payload 폴백 경로를 타게 한다.
+    - 분포표 등 생성 재료 CSV는 제외하고, session/window 명명 파일을 우선한다.
+    - 파이프라인 재생성 산출물이 저장되는 out/ 하위 폴더도 함께 탐색한다.
+      (직접 배치된 파일이 있으면 그것을 우선하고, 없으면 out/의 재생성본 사용)
+    - 데이터 파일이 어디에도 없으면 None을 돌려줘 available()이 False가 되고
+      기존 payload 폴백 경로를 타게 한다.
     """
-    if not directory.is_dir():
-        return None
-    candidates = [
-        p for p in sorted(directory.glob("*.csv"))
-        if not p.name.startswith(_NON_DATA_CSV_PREFIXES)
-    ]
-    named = [p for p in candidates if "session" in p.name or "window" in p.name]
-    picked = named or candidates
-    return picked[0] if picked else None
+    for search_dir in (directory, directory / "out"):
+        if not search_dir.is_dir():
+            continue
+        candidates = [
+            p for p in sorted(search_dir.glob("*.csv"))
+            if not p.name.startswith(_NON_DATA_CSV_PREFIXES)
+        ]
+        named = [p for p in candidates if "session" in p.name or "window" in p.name]
+        picked = named or candidates
+        if picked:
+            return picked[0]
+    return None
 
 
 def sessions_csv(scenario_id: str) -> Path | None:
@@ -74,16 +79,18 @@ def available(scenario_id: str) -> bool:
 
 
 def _summary(directory: Path) -> dict[str, Any]:
-    if not directory.is_dir():
-        return {}
-    for path in sorted(directory.glob("*summary*.json")):
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                return raw
-        except Exception:
+    """폴더(및 out/ 재생성 폴더)에서 summary json을 읽어 병합한다. out/ 쪽이 우선."""
+    merged: dict[str, Any] = {}
+    for search_dir in (directory, directory / "out"):
+        if not search_dir.is_dir():
             continue
-    return {}
+        for path in sorted(search_dir.glob("*summary*.json")):
+            try:
+                with open(path, encoding="utf-8") as fp:
+                    merged.update(json.load(fp))
+            except Exception:
+                continue
+    return merged
 
 
 def sessions_summary(scenario_id: str) -> dict[str, Any]:
@@ -130,6 +137,58 @@ def minute_labels_frame(scenario_id: str) -> pd.DataFrame:
     return _read_minute_labels(str(path), _fingerprint(path))
 
 
+@st.cache_resource(show_spinner=False)
+def _session_risk_lookup(path_text: str, fingerprint: tuple[int, int]) -> dict[int, list[float]]:
+    """모니터 리스트용 조회 테이블: session_id -> 분 순서의 대표 위험도 목록.
+
+    세션별 DTO-5 시퀀스를 매번 생성하는 대신, 분 단위 라벨 전체를
+    한 번에 벡터 연산으로 정리해 캐시한다 (세션 500개 x 주기 갱신 대응).
+
+    cache_resource 사용 이유: cache_data는 호출마다 반환값을 통째로
+    복사하는데, 이 테이블은 크고(세션 x 분) 호출 빈도가 높아(엔트리마다)
+    복사 비용이 갱신 렉의 주원인이 된다. 반환 dict는 읽기 전용으로만
+    쓰고 절대 수정하지 않는다.
+    """
+    frame = _read_minute_labels(path_text, fingerprint)
+    if frame.empty or "session_id" not in frame.columns:
+        return {}
+    minute_col = "start_min" if "start_min" in frame.columns else "minute_idx"
+    score_cols = [c for c in ("y_e1", "y_e2") if c in frame.columns]
+    if not score_cols:
+        return {}
+    work = frame[["session_id", minute_col] + score_cols].copy()
+    work["representative"] = work[score_cols].max(axis=1)
+    work = work.sort_values(["session_id", minute_col])
+    return {
+        int(session_id): group["representative"].astype(float).tolist()
+        for session_id, group in work.groupby("session_id", sort=False)
+    }
+
+
+def session_risk_lookup(scenario_id: str) -> dict[int, list[float]]:
+    path = windows_csv(scenario_id)
+    if path is None:
+        return {}
+    return _session_risk_lookup(str(path), _fingerprint(path))
+
+
+@st.cache_resource(show_spinner=False)
+def _session_meta_map_cached(path_text: str, fingerprint: tuple[int, int], scenario_id: str) -> dict[int, dict[str, Any]]:
+    """session_id -> 메타 dict 조회 테이블 (리스트 선형 탐색 제거용).
+
+    cache_resource라 반환 dict는 공유 객체 — 읽기 전용으로만 사용한다.
+    """
+    del path_text, fingerprint  # 데이터 파일 변경 감지용 캐시 키
+    return {meta["session_id"]: meta for meta in list_sessions(scenario_id)}
+
+
+def session_meta_map(scenario_id: str) -> dict[int, dict[str, Any]]:
+    path = sessions_csv(scenario_id)
+    if path is None:
+        return {}
+    return _session_meta_map_cached(str(path), _fingerprint(path), scenario_id)
+
+
 def signal_columns(scenario_id: str) -> list[str]:
     declared = sessions_summary(scenario_id).get("signal_columns")
     frame = sessions_frame(scenario_id)
@@ -172,6 +231,7 @@ def list_sessions(scenario_id: str) -> list[dict[str, Any]]:
                 "session_id": int(session_id),
                 "persona_name": None if pd.isna(persona) else str(persona),
                 "age": head.get("age"),
+                "age_band": None if pd.isna(head.get("age_band")) else str(head.get("age_band")),
                 "situation": None if pd.isna(head.get("situation")) else str(head.get("situation")),
                 "rows": int(len(group)),
                 "label": display_session_label(int(session_id), persona),
@@ -210,18 +270,28 @@ def _risk_level_and_label(value: Any) -> tuple[int | None, str | None]:
         return None, str(value)
 
 
+# 알림 발송 레벨 (Model/dto5.py 규격 표55와 동일 기준)
+ALERT_LEVEL_BY_STATE = {"휴식 권고": 1, "즉시 중단": 2}
+
+
 def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
     """분 단위 규칙 오라클 정답을 DTO-5 시퀀스로 투영한다.
 
     사용하는 y 컬럼: y_e1, y_e2, y_risk_level, y_fatigue_state (있는 것만).
     ts는 학습셋에 실측 시각이 없으므로 None으로 두며, 차트는 분 index로
     폴백 표기한다. minute 필드에 원본 start_min 또는 minute_idx를 싣는다.
+
+    alerts는 피로 상태가 상승 전환되는 시점에만 규격 표55 알림(f1_alert)을 실음.
+    상태 지속 중 매분 발송은 알림 트래픽 억제 취지와 어긋나므로 미기록.
     """
+    from Model.dto5 import f1_alert
+
     rows = session_minute_labels(scenario_id, session_id)
     if rows.empty:
         return []
 
     sequence: list[dict[str, Any]] = []
+    prev_alert_level = 0
     for _, row in rows.iterrows():
         e1 = row.get("y_e1")
         e2 = row.get("y_e2")
@@ -229,6 +299,10 @@ def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
         level, label = _risk_level_and_label(row.get("y_risk_level"))
         fatigue_state = row.get("y_fatigue_state")
         minute = row.get("start_min", row.get("minute_idx"))
+        state_text = None if pd.isna(fatigue_state) else str(fatigue_state)
+        alert_level = ALERT_LEVEL_BY_STATE.get(state_text, 0)
+        alerts = [f1_alert(alert_level)] if alert_level > prev_alert_level else []
+        prev_alert_level = alert_level
         sequence.append(
             {
                 "uuid": None,
@@ -253,7 +327,7 @@ def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
                     "reason": None,
                     "remaining_daylight_min": None,
                 },
-                "alerts": [],
+                "alerts": alerts,
             }
         )
     return sequence

@@ -65,16 +65,23 @@ def to_bool(value: Any) -> bool:
 
 
 def format_profile(value: Any) -> str:
-    """프로필 항목(연령대, 성별) 표시값. DB 값이 null이면 '미등록'으로 표기한다."""
+    """프로필 항목(연령대, 성별) 표시값. DB 값이 null이면 '미등록'으로 표기한다.
+
+    성별 코드는 한글로 변환한다 (F -> 여성, M -> 남성).
+    """
     if value is None:
         return "미등록"
     try:
-        if pd.isna(value):
+        import pandas as _pd
+        if _pd.isna(value):
             return "미등록"
-    except (TypeError, ValueError):
+    except Exception:
         pass
     text = str(value).strip()
-    return text if text and text.lower() not in ("nan", "none", "null") else "미등록"
+    if not text or text.lower() in ("nan", "none", "null"):
+        return "미등록"
+    gender_map = {"f": "여성", "m": "남성", "female": "여성", "male": "남성"}
+    return gender_map.get(text.lower(), text)
 
 
 def ref_hr_baseline(row: pd.Series) -> dict[str, Any]:
@@ -126,6 +133,41 @@ def risk_label_from_score(score: float) -> tuple[int, str]:
     return risk_level(score)
 
 
+def _spo2_grade_item(row: pd.Series, spo2: float, grade: object) -> dict[str, str]:
+    """spo2_grade 항목. 결측 원인에 따라 표기를 구분.
+
+    - SpO2 원천값 자체가 없으면: 미산출 (SpO2 미수집)
+    - SpO2는 있으나 grade 파생 컬럼이 산출물에 없으면: 미산출 (Input 산출물 미포함)
+    """
+    spo2_raw = row.get("spo2_min_pct")
+    spo2_missing = spo2_raw is None or (isinstance(spo2_raw, float) and pd.isna(spo2_raw))
+    grade_missing = grade is None or str(grade) in ("-", "nan", "None", "")
+    formula = f"≥{SPO2_WARN:.0f} 정상 / {SPO2_DANGER:.0f}~{SPO2_WARN:.0f} 경고 / <{SPO2_DANGER:.0f} 위험"
+    if spo2_missing:
+        return {
+            "feature": "spo2_grade",
+            "원본 입력": "spo2_min_pct 미수집",
+            "계산 과정": "미산출 (SpO2 미수집)",
+            "값": "미산출",
+            "해석": "SpO2 수집 시 등급이 산출됨",
+        }
+    if grade_missing:
+        return {
+            "feature": "spo2_grade",
+            "원본 입력": f"spo2_min_pct {spo2:.1f}%",
+            "계산 과정": "미산출 (Input 산출물 미포함)",
+            "값": "미산출",
+            "해석": f"SpO2 {spo2:.1f}% 수집됨, 등급 컬럼은 Input 산출물에 미포함",
+        }
+    return {
+        "feature": "spo2_grade",
+        "원본 입력": f"spo2_min_pct {spo2:.1f}%",
+        "계산 과정": formula,
+        "값": str(grade),
+        "해석": f"SpO2 {spo2:.1f}% → {grade}",
+    }
+
+
 def build_feature_calculations(row: pd.Series) -> list[dict[str, str]]:
     """
     [2] Feature Engineering Panel용.
@@ -175,13 +217,7 @@ def build_feature_calculations(row: pd.Series) -> list[dict[str, str]]:
             "값": str(overload),
             "해석": "과부하 지속" if overload else "지속 없음",
         },
-        {
-            "feature": "spo2_grade",
-            "원본 입력": f"spo2_min_pct {spo2:.1f}%",
-            "계산 과정": f"≥{SPO2_WARN:.0f} 정상 / {SPO2_DANGER:.0f}~{SPO2_WARN:.0f} 경고 / <{SPO2_DANGER:.0f} 위험",
-            "값": str(grade),
-            "해석": f"SpO2 {spo2:.1f}% → {grade}",
-        },
+        _spo2_grade_item(row, spo2, grade),
         {
             "feature": "이동량 (steps/speed)",
             "원본 입력": f"steps_1min {steps:.0f}보, speed {speed:.1f} m/min",
@@ -320,7 +356,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
             "feature": "hr_ratio_maxhr",
             "importance": min(hr_ratio, 1.0),
             "reason": f"심박수가 개인 최대심박수의 {hr_ratio * 100:.0f}% 수준입니다.",
-            "hint": "값이 높을수록 심장에 걸리는 부담이 큰 상태를 의미 (85% 이상이면 과부하 구간)"
+            "hint": "값이 높을수록 심장에 걸리는 부담이 큰 상태를 의미\n(85% 이상이면 과부하 구간)"
         })
 
     hr_z = to_float(row.get("hr_z_personal"))
@@ -329,7 +365,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
             "feature": "hr_z_personal",
             "importance": min(hr_z / K_PERSONAL_STD, 1.0),
             "reason": f"평소 안정 시보다 심박이 표준편차의 {hr_z:.1f}배만큼 높습니다.",
-            "hint": f"값이 높을수록 평소보다 힘들어하고 있음을 의미 ({K_PERSONAL_STD:.0f} 이상이면 뚜렷한 상승)"
+            "hint": f"값이 높을수록 평소보다 힘들어하고 있음을 의미\n({K_PERSONAL_STD:.0f} 이상이면 뚜렷한 상승)"
         })
 
     if to_bool(row.get("hr_overload_5min")):
@@ -346,14 +382,14 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
             "feature": "spo2_grade",
             "importance": 0.90,
             "reason": "혈중 산소포화도(SpO2)가 90% 미만 위험 구간입니다.",
-            "hint": "값이 낮을수록 산소 공급이 부족한 상태를 의미 (95% 이상이 정상)"
+            "hint": "값이 낮을수록 산소 공급이 부족한 상태를 의미\n(95% 이상이 정상)"
         })
     elif spo2_grade == "경고":
         candidates.append({
             "feature": "spo2_grade",
             "importance": 0.75,
             "reason": "혈중 산소포화도(SpO2)가 90~95% 경고 구간입니다.",
-            "hint": "값이 낮을수록 산소 공급이 부족한 상태를 의미 (95% 이상이 정상)"
+            "hint": "값이 낮을수록 산소 공급이 부족한 상태를 의미\n(95% 이상이 정상)"
         })
 
     if to_bool(row.get("rest_due_90min")):
@@ -370,7 +406,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
             "feature": "steps_1min",
             "importance": 0.62,
             "reason": f"최근 1분 걸음 수가 {steps:.0f}보입니다.",
-            "hint": "값이 낮을수록 지쳐서 걸음이 줄었을 가능성을 의미 (10보 미만이면 이동량 저하)"
+            "hint": "값이 낮을수록 지쳐서 걸음이 줄었을 가능성을 의미\n(10보 미만이면 이동량 저하)"
         })
 
     speed = to_float(row.get("speed_mean_mpm"), default=999.0)
@@ -379,7 +415,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
             "feature": "speed_mean_mpm",
             "importance": 0.58,
             "reason": f"평균 이동 속도가 {speed:.1f}m/min입니다.",
-            "hint": "값이 낮을수록 체력 저하로 이동이 느려졌음을 의미 (10m/min 미만이면 이동량 저하)"
+            "hint": "값이 낮을수록 체력 저하로 이동이 느려졌음을 의미\n(10m/min 미만이면 이동량 저하)"
         })
 
     heat_index = to_float(row.get("heat_index"))
@@ -388,7 +424,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
             "feature": "heat_index",
             "importance": min((heat_index - 20) / 15, 1.0),
             "reason": f"체감온도 지수가 {heat_index:.1f}입니다.",
-            "hint": "값이 높을수록 더위로 같은 활동이 더 힘들게 느껴지는 조건을 의미 (28 이상이면 고온 가중)"
+            "hint": "값이 높을수록 더위로 같은 활동이 더 힘들게 느껴지는 조건을 의미\n(28 이상이면 고온 가중)"
         })
 
     accident_prior = to_float(row.get("accident_prior"))

@@ -94,7 +94,8 @@ def _render_feature_bands(calc_by_feature: dict[str, dict]) -> None:
             '<div class="feat2-sub">공식</div>'
             f'<div class="feat2-text">{escape(formula)}</div>'
             '<div class="feat2-sub">현재 시점 계산</div>'
-            f'<div class="feat2-text">{escape(calc)} = {escape(str(value))}</div>'
+            # 미산출 항목은 "식 = 값" 형태 대신 사유 문구만 표기
+            f'<div class="feat2-text">{escape(calc) if str(calc).startswith("미산출") else f"{escape(calc)} = {escape(str(value))}"}</div>'
             '</div>'
             '</div>'
         )
@@ -132,7 +133,10 @@ def render_time_series_section(
     """시간 흐름 그래프 섹션. [1] DTO-1 Input Panel에서 호출한다."""
     render_subsection("시간별 데이터 흐름 그래프")
 
-    n = min(len(features), len(dto5_sequence))
+    # 신호 시계열은 features 전체를 기준으로 그린다.
+    # 정답 라벨(dto5)이 일부 세션에 없어도 (예: 윈도우 샘플 미커버 세션)
+    # 심박수, SpO2 등 신호 탭은 정상 표시되고 위험도만 빈 상태가 된다.
+    n = len(features)
     graph_df = features.iloc[:n].copy()
     # 시간축: 실측 산출물은 ts(UTC -> KST), 학습셋은 원본 minute_idx(산행 경과 분)를 그대로 쓴다.
     has_ts = "ts" in graph_df.columns
@@ -145,15 +149,16 @@ def render_time_series_section(
         )
         x_axis_label = "산행 경과(분)"
 
+    label_n = min(n, len(dto5_sequence))
     graph_df["risk_representative"] = [
         get_nested(x, ["risk", "representative"], 0)
-        for x in dto5_sequence[:n]
-    ]
+        for x in dto5_sequence[:label_n]
+    ] + [None] * (n - label_n)
 
     graph_df["fatigue_state"] = [
         get_nested(x, ["fatigue", "state"], "없음")
-        for x in dto5_sequence[:n]
-    ]
+        for x in dto5_sequence[:label_n]
+    ] + [None] * (n - label_n)
 
     if has_ts:
         selected_ts = to_kst_timestamp(row.get("ts"))

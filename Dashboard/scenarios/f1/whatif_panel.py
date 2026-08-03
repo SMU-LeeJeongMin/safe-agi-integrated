@@ -11,12 +11,12 @@ from utils.explanation import build_whatif_features, get_nested, to_float
 
 
 # 등급 텍스트 색 (기존 zone 팔레트와 동일)
-GRADE_COLORS = {"정상": "#16734f", "주의": "#8a5900", "경고": "#b42318", "위험": "#8f1010"}
+GRADE_COLORS = {"정상": "#16734f", "주의": "#8a5900", "경고": "#a8571a", "위험": "#8f1010"}
 # 등급 캡슐의 연한 배경과 테두리 (글자색과 같은 계열의 옅은 톤)
 GRADE_CHIP_TONES = {
     "정상": ("#eaf8f0", "#c7ead5"),
     "주의": ("#fff4db", "#f1d19a"),
-    "경고": ("#ffe9e5", "#f3b8ae"),
+    "경고": ("#ffe8d3", "#f0c49a"),
     "위험": ("#ffe0e0", "#f2b6b6"),
 }
 

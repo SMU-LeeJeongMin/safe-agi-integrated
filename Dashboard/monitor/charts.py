@@ -77,27 +77,31 @@ def _render_metric_sparkline(
 ) -> None:
     """수치 카드 대체용 미니 라인차트. 현재값을 제목처럼 표시한다."""
     fig = go.Figure()
-    safe_green = "#2e6b35"  # [2] 시계열 차트(style_feature_fig)와 동일 색
+    # 브랜드 진초록 라인, 아래 영역 채움 없이 라인만 표시
+    line_green = "#2e6b35"
     fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines+markers",
-                             line={"width": 2, "color": safe_green},
-                             marker={"size": 4, "color": safe_green},
-                             fill="tozeroy", fillcolor="rgba(46, 107, 53, 0.10)"))
+                             line={"width": 2, "color": line_green},
+                             marker={"size": 4, "color": line_green}))
     if inject_start is not None and xs and xs[0] <= inject_start <= xs[-1]:
         fig.add_vline(x=inject_start, line_dash="dot", line_color="#c47f17")
     # y축 범위를 데이터 주변으로 좁혀 변화가 보이게 하고, 옅은 눈금으로 스케일을 알려준다
     y_min, y_max = (min(ys), max(ys)) if ys else (0.0, 1.0)
     pad = max((y_max - y_min) * 0.35, 1.0)
+    # y축 눈금 3개 고정 (최소, 중간, 최대 지점의 정수값)
+    tick_values = sorted({round(y_min), round((y_min + y_max) / 2), round(y_max)})
     fig.update_layout(
-        title={"text": f"{label} ({unit.strip()})", "font": {"size": 13}, "x": 0.02},
         height=150,
-        margin={"l": 8, "r": 8, "t": 34, "b": 8},
+        margin={"l": 8, "r": 8, "t": 12, "b": 8},
         xaxis={"visible": False},
         yaxis={
             "visible": True, "range": [y_min - pad, y_max + pad],
-            "nticks": 3, "tickfont": {"size": 14, "color": "#8a8f8a"},
+            "tickmode": "array", "tickvals": tick_values,
+            "tickfont": {"size": 14, "color": "#8a8f8a"},
             "gridcolor": "#eef1ee", "zeroline": False, "title": None,
         },
-        plot_bgcolor="#ffffff",
+        # 카드 배경(#ecefe2)이 비치도록 투명 처리
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
         showlegend=False,
     )
     st.plotly_chart(fig, use_container_width=True, key=key, config={"displayModeBar": False})
@@ -179,13 +183,28 @@ def _render_risk_event_chart(
     alerts, _ = _anomaly_indices(dto5_sequence[: pos + 1])
     window_alerts = [i for i in alerts if start <= i <= pos]
     if window_alerts:
-        fig.add_trace(go.Scatter(
-            x=window_alerts,
-            y=[base_ys[i - start] for i in window_alerts],
-            mode="markers", name="알림 발생",
-            marker=dict(size=13, color="#a83d3d", symbol="diamond"),
-            hovertemplate="%{x}분<extra>클릭해 기록 보기</extra>",
-        ))
+        # 알림 마름모를 발생 시점 등급색으로 구분 (경고 주황, 위험 빨강)
+        def _alert_level(idx: int) -> int:
+            item = dto5_sequence[idx] if idx < len(dto5_sequence) else {}
+            try:
+                return int((item.get("risk") or {}).get("level", 0))
+            except (TypeError, ValueError):
+                return 0
+        danger_alerts = [i for i in window_alerts if _alert_level(i) >= 3]
+        warning_alerts = [i for i in window_alerts if i not in danger_alerts]
+        for indices, label, color in (
+            (warning_alerts, "알림 발생 (경고)", "#e07a2f"),
+            (danger_alerts, "알림 발생 (위험)", "#c83e3e"),
+        ):
+            if not indices:
+                continue
+            fig.add_trace(go.Scatter(
+                x=indices,
+                y=[base_ys[i - start] for i in indices],
+                mode="markers", name=label,
+                marker=dict(size=13, color=color, symbol="diamond"),
+                hovertemplate="%{x}분<extra>클릭해 기록 보기</extra>",
+            ))
     if inject_start is not None and start <= inject_start <= pos:
         fig.add_trace(go.Scatter(
             x=[inject_start],

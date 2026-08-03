@@ -199,9 +199,11 @@ def render_model_explanation_panel(
     reason_lines: list[str] = []
     for idx, item in enumerate(build_feature_importance(row, dto5), start=1):
         hint = item.get("hint")
+        # hint 내 개행은 툴팁 줄바꿈으로 변환 (괄호 보충 설명을 다음 줄에 배치)
+        hint_html = _safe(hint).replace("\n", "<br/>") if hint else ""
         tooltip_html = (
             '<span class="dto1-tooltip" aria-label="설명 보기" style="margin-left:6px;">i'
-            f'<span class="dto1-tooltip-text">{_safe(hint)}</span>'
+            f'<span class="dto1-tooltip-text">{hint_html}</span>'
             '</span>'
             if hint
             else ""

@@ -39,9 +39,33 @@ def wallclock_offset(scenario_id: str, target: str) -> int:
     return sum(ord(ch) * (i + 7) for i, ch in enumerate(key))
 
 
+# 일시정지: 정지 시점의 tick을 session_state에 동결해 두고 그 값을 재사용한다.
+# 목록 dot, 상세 화면, 표본 창이 같은 tick을 쓰므로 화면 전체가 함께 멈춘다.
+PAUSED_TICK_KEY = "monitor_frozen_tick"
+
+
+def current_tick() -> int:
+    """현재 벽시계 tick. 일시정지 상태면 동결된 tick."""
+    frozen = st.session_state.get(PAUSED_TICK_KEY)
+    if frozen is not None:
+        return int(frozen)
+    return int(_time.time()) // WALLCLOCK_SECONDS_PER_MINUTE
+
+
+def is_paused() -> bool:
+    return st.session_state.get(PAUSED_TICK_KEY) is not None
+
+
+def set_paused(paused: bool) -> None:
+    """일시정지 설정. 해제 시 동결을 풀어 현재 시각으로 복귀한다."""
+    if paused:
+        st.session_state[PAUSED_TICK_KEY] = int(_time.time()) // WALLCLOCK_SECONDS_PER_MINUTE
+    else:
+        st.session_state.pop(PAUSED_TICK_KEY, None)
+
+
 def wallclock_pos(total: int, scenario_id: str, target: str) -> int:
     """현재 벽시계 기준 재생 위치 (0 <= pos < total)."""
     if total <= 0:
         return 0
-    tick = int(_time.time()) // WALLCLOCK_SECONDS_PER_MINUTE
-    return int((tick + wallclock_offset(scenario_id, target)) % total)
+    return int((current_tick() + wallclock_offset(scenario_id, target)) % total)

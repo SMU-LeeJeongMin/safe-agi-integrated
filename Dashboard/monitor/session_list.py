@@ -3,18 +3,67 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
 from urllib.parse import quote
 
 import streamlit as st
 
 from components.layout import safe_html
 from monitor.session_registry import SessionEntry, session_snapshot
-from monitor.state import _get_state
+from monitor.state import _get_state, current_tick, wallclock_offset
 
+
+# 등급별 표시 표본 수 (등급마다 이 개수만큼 랜덤 표본 표시)
+GRADE_SAMPLE_LIMIT = 5
+
+# 시연용 고정 표시 세션: 표본 추출과 무관하게 항상 목록에 유지
+PINNED_SESSION_IDS = {"synth25_kn003"}
+
+# 고정 표본 유지 시간 (벽시계 틱 단위, 900틱 x 2초 = 실제 30분)
+# 이 창이 유지되는 동안 목록 구성원은 고정되고 등급 dot만 실시간 변동
+ROSTER_REFRESH_TICKS = 900
+
+
+def _anchor_tick() -> int:
+    """현재 벽시계 틱이 속한 표본 창의 시작 틱 (일시정지 시 동결된 틱 기준)."""
+    return (current_tick() // ROSTER_REFRESH_TICKS) * ROSTER_REFRESH_TICKS
+
+
+_NATURAL_SPLIT = re.compile(r"(\d+)")
+
+
+def _natural_key(session_id: str) -> tuple:
+    """id 자연 정렬 키. 숫자 구간은 수치로 비교 (synth2 < synth11 < synth104)."""
+    return tuple(
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in _NATURAL_SPLIT.split(session_id)
+    )
+
+
+def _stable_rank(key: str, anchor: int) -> int:
+    """창 단위 결정적 랜덤 순번. 프로세스 해시와 달리 리로드, 재시작과 무관."""
+    digest = hashlib.md5(f"{key}::{anchor}".encode("utf-8")).hexdigest()
+    return int(digest[:12], 16)
+
+
+def _grade_roster(pairs: list[tuple[SessionEntry, dict]], anchor: int) -> list[str]:
+    """창 시작 시점 등급 기준 등급별 GRADE_SAMPLE_LIMIT개 고정 표본 key 목록."""
+    by_grade: dict[str, list[str]] = {}
+    for entry, snap in pairs:
+        total = int(snap.get("total") or 0)
+        pos = (anchor + wallclock_offset(entry.scenario_id, entry.session_id)) % total if total else 0
+        grade = session_snapshot(entry, pos)["grade"]
+        by_grade.setdefault(grade, []).append(entry.key)
+    roster: list[str] = []
+    for keys in by_grade.values():
+        keys.sort(key=lambda k: _stable_rank(k, anchor))
+        roster.extend(keys[:GRADE_SAMPLE_LIMIT])
+    return roster
 
 GRADE_ORDER = ["정상", "주의", "경고", "위험"]
 GRADE_DOT_CLASS = {"정상": "normal", "주의": "caution", "경고": "warning", "위험": "danger"}
-GRADE_DOT_COLOR = {"normal": "#1f7a5a", "caution": "#d99a1b", "warning": "#c83e3e", "danger": "#c83e3e"}
+GRADE_DOT_COLOR = {"normal": "#1f7a5a", "caution": "#d99a1b", "warning": "#e07a2f", "danger": "#c83e3e"}
 
 
 def _render_session_list(entries: list[SessionEntry], selected_key: str | None) -> str | None:
@@ -50,7 +99,7 @@ def _render_session_list(entries: list[SessionEntry], selected_key: str | None) 
                                   placeholder="전체 등급")
     age_filter = st.multiselect("연령대 필터", age_options, default=[], key="monitor_age_filter",
                                 placeholder="전체 연령대")
-    sort_desc = st.toggle("위험도 내림차순 정렬", value=True, key="monitor_sort_desc")
+    sort_desc = st.toggle("위험 등급부터 정렬", value=True, key="monitor_sort_desc")
 
     visible = [
         (entry, snap)
@@ -58,8 +107,48 @@ def _render_session_list(entries: list[SessionEntry], selected_key: str | None) 
         if (not grade_filter or snap["grade"] in grade_filter)
         and (not age_filter or snap["age_group"] in age_filter)
     ]
-    if sort_desc:
-        visible.sort(key=lambda pair: pair[1]["representative"], reverse=True)
+
+    # 대규모 학습셋 대응: 등급별 랜덤 고정 표본 (roster)
+    #  - 표본 창(ROSTER_REFRESH_TICKS) 시작 시점 등급으로 등급별 5개씩 확정,
+    #    창이 유지되는 동안 목록 구성원 고정 (등급 dot만 실시간 변동)
+    #    → 무관한 세션이 갑자기 등장하거나 사라지는 churn 없음
+    #  - 순번이 md5 기반이라 리로드, 서버 재시작 후에도 같은 창에서는 같은 표본
+    #  - 등급 필터 사용 시에는 현재 등급 기준 조회 (명시적 조회 의도 존중)
+    #  - 세션 목록은 사용자당 대표 세션 1개(one_per_person)라 id 중복 없음
+    #  - 관찰 중인 세션은 표본에서 빠져도 항상 목록에 유지
+    anchor = _anchor_tick()
+    sampled: list[tuple[SessionEntry, dict]]
+    if not grade_filter:
+        age_sig = tuple(sorted(age_filter))
+        cache = st.session_state.get("monitor_list_roster")
+        if not cache or cache.get("anchor") != anchor or cache.get("age_sig") != age_sig:
+            cache = {"anchor": anchor, "age_sig": age_sig, "keys": _grade_roster(visible, anchor)}
+            st.session_state["monitor_list_roster"] = cache
+        roster_keys = set(cache["keys"])
+        sampled = [pair for pair in visible if pair[0].key in roster_keys]
+    else:
+        by_grade: dict[str, list[tuple[SessionEntry, dict]]] = {}
+        for pair in visible:
+            by_grade.setdefault(pair[1]["grade"], []).append(pair)
+        sampled = []
+        for pairs in by_grade.values():
+            pairs.sort(key=lambda pair: _stable_rank(pair[0].key, anchor))
+            sampled.extend(pairs[:GRADE_SAMPLE_LIMIT])
+    # 고정 표시 세션은 표본에서 빠져도 항상 추가
+    for pair in visible:
+        if pair[0].session_id in PINNED_SESSION_IDS and all(
+            entry.key != pair[0].key for entry, _ in sampled
+        ):
+            sampled.append(pair)
+    if selected_key and all(entry.key != selected_key for entry, _ in sampled):
+        sampled += [pair for pair in visible if pair[0].key == selected_key]
+    visible = sampled
+
+    # 등급 우선(토글 방향), 등급 내 session_id 오름차순 고정 정렬.
+    # 위험도 수치 정렬은 매 틱 값이 바뀌어 행 순서가 흔들리므로 미사용
+    grade_rank = {grade: i for i, grade in enumerate(GRADE_ORDER)}
+    visible.sort(key=lambda pair: _natural_key(pair[0].session_id))
+    visible.sort(key=lambda pair: grade_rank.get(pair[1]["grade"], -1), reverse=sort_desc)
 
     if not visible:
         st.markdown(

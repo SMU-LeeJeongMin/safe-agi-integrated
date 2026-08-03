@@ -18,11 +18,32 @@ def render_dto1_input_panel(
     render_panel_banner(1, "DTO-1 Input Panel", "워치, GPS, 기상, 사고 데이터가 모델에 들어가기 전 어떤 값으로 들어왔는지 확인하는 panel")
 
     hr = to_float(row.get("hr_mean_bpm"))
-    hr_max = to_float(row.get("hr_max_bpm"))
     spo2 = to_float(row.get("spo2_min_pct"))
     speed = to_float(row.get("speed_mean_mpm"))
-    lat = to_float(row.get("user_lat"))
-    lon = to_float(row.get("user_lon"))
+
+    # 최대 심박수: 실측 hr_max_bpm 컬럼이 있으면 그 값을, 없는 학습셋에서는
+    # 세션 시작부터 현재 시점까지 관찰된 평균 심박의 누적 최고치를 사용
+    hr_max_raw = row.get("hr_max_bpm")
+    if hr_max_raw is not None and not pd.isna(hr_max_raw):
+        hr_max = to_float(hr_max_raw)
+    elif features is not None and "hr_mean_bpm" in features.columns:
+        minute = to_float(row.get("minute_idx"), default=None)
+        if minute is not None and "minute_idx" in features.columns:
+            observed = features[features["minute_idx"] <= minute]["hr_mean_bpm"]
+        else:
+            observed = features["hr_mean_bpm"]
+        hr_max = to_float(observed.max()) if len(observed) else hr
+    else:
+        hr_max = hr
+
+    # 위도, 경도: 컬럼이 없거나 값이 비면 "미수집"으로 표기
+    def _coord_text(value) -> str:
+        if value is None or (isinstance(value, float) and pd.isna(value)):
+            return "미수집"
+        return format_value(to_float(value), 6)
+
+    lat_text = _coord_text(row.get("user_lat"))
+    lon_text = _coord_text(row.get("user_lon"))
     # 학습셋 세션은 uuid, age_group이 없으므로 원본 컬럼(session_id, persona_name, age)에서
     # 표시용으로만 파생한다 (성별은 학습셋 Phase 3 비식별 ID 도입 전까지 미등록이 정확한 표시).
     uuid_value = row.get("uuid")
@@ -79,8 +100,8 @@ def render_dto1_input_panel(
                 [
                     ("heat_index", format_value(row.get("heat_index"), 1), "체감더위 기반 온열 위험 보정값"),
                     ("accident_prior", format_value(row.get("accident_prior"), 2), "여름 및 탈진성 산악사고 사전위험도", True),
-                    ("위도", format_value(lat, 6)),
-                    ("경도", format_value(lon, 6)),
+                    ("위도", lat_text),
+                    ("경도", lon_text),
                 ],
             ),
         ],
@@ -92,10 +113,10 @@ def render_dto1_input_panel(
             {"구분": "세션", "항목": "uuid", "값": uuid_value},
             {"구분": "시간", "항목": "KST", "값": format_kst(row.get("ts"))},
             {"구분": "시간", "항목": "UTC", "값": format_utc(row.get("ts"))},
-            {"구분": "위치", "항목": "user_lat", "값": format_value(row.get("user_lat"), 6)},
-            {"구분": "위치", "항목": "user_lon", "값": format_value(row.get("user_lon"), 6)},
+            {"구분": "위치", "항목": "user_lat", "값": lat_text},
+            {"구분": "위치", "항목": "user_lon", "값": lon_text},
             {"구분": "워치", "항목": "hr_mean_bpm", "값": f"{format_value(row.get('hr_mean_bpm'), 1)} bpm"},
-            {"구분": "워치", "항목": "hr_max_bpm", "값": f"{format_value(row.get('hr_max_bpm'), 1)} bpm"},
+            {"구분": "워치", "항목": "hr_max_bpm", "값": f"{format_value(hr_max, 1)} bpm"},
             {"구분": "워치", "항목": "spo2_min_pct", "값": f"{format_value(row.get('spo2_min_pct'), 1)}%"},
             {"구분": "이동", "항목": "steps_1min", "값": f"{format_value(row.get('steps_1min'), 0)} 보"},
             {"구분": "이동", "항목": "speed_mean_mpm", "값": f"{format_value(row.get('speed_mean_mpm'), 1)} m/min"},

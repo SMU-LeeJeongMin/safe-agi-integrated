@@ -14,13 +14,13 @@ LEGACY_SOURCE_OPTION = "기존 산출물 (outputs)"
 
 
 def render_trainset_picker(payload: ScenarioPayload, scenario_id: str) -> ScenarioPayload:
-    """사이드바에서 학습셋 관찰 대상(사용자, 세션 상황)을 고르게 하고 payload를 교체한다.
+    """사이드바에서 학습셋 관찰 대상을 고르게 하고 payload를 교체한다.
 
     - Input/<ID>/synth 학습셋이 없으면 UI 없이 기존 payload를 그대로 돌려준다.
+    - 대규모 학습셋(사용자 500명)에서 특정 사람을 빠르게 찾도록
+      정확 검색(부분 일치) + 연령대, 성별 필터 + 사용자 선택 + 상황 선택으로 구성한다.
+      (연령대, 성별 컬럼이 없는 구 학습셋에서는 해당 필터가 자동으로 숨는다)
     - 기존 outputs 산출물이 연결되어 있으면 그것도 선택지로 유지한다.
-      (outputs가 삭제된 뒤에는 학습셋 세션이 기본 선택이 된다.)
-    - 학습셋은 사용자(페르소나) 10명 x 상황 4종 구조이므로
-      사용자 선택 -> 상황 선택의 2단으로 나눈다.
     """
     if not trainset.available(scenario_id):
         return payload
@@ -35,14 +35,26 @@ def render_trainset_picker(payload: ScenarioPayload, scenario_id: str) -> Scenar
         persona = meta.get("persona_name") or f"session{meta['session_id']:02d}"
         users.setdefault(persona, []).append(meta)
 
+    def _first(persona: str, key: str):
+        return users[persona][0].get(key)
+
     def _user_label(persona: str) -> str:
-        sessions = users[persona]
-        age = sessions[0].get("age")
+        age = _first(persona, "age")
         age_text = f" ({int(age)}세)" if age is not None else ""
         return f"{persona}{age_text}"
 
+    def _band_label(band: str) -> str:
+        return f"{band[:-1]}대" if band.endswith("s") and band[:-1].isdigit() else band
+
+    gender_labels = {"F": "여성", "M": "남성"}
+
+    band_values = sorted(
+        {str(b) for b in (_first(p, "age_band") for p in users) if b},
+        key=lambda b: (int("".join(ch for ch in b if ch.isdigit()) or 999), b),
+    )
+    gender_values = sorted({str(g) for g in (_first(p, "gender") for p in users) if g and str(g) != "nan"})
+
     has_legacy = payload.item_count > 0
-    user_options = ([LEGACY_SOURCE_OPTION] if has_legacy else []) + sorted(users)
 
     with st.sidebar.container(key=f"sb_trainset_picker_{scenario_id}"):
         st.markdown(
@@ -52,11 +64,74 @@ def render_trainset_picker(payload: ScenarioPayload, scenario_id: str) -> Scenar
             """,
             unsafe_allow_html=True,
         )
+
+        # ── 정확 검색: 이름 부분 일치, 숫자만 입력하면 나이 일치도 함께 ──
+        query = st.text_input(
+            "사용자 검색",
+            key=f"{scenario_id}_trainset_query",
+            placeholder="사용자 ID 또는 나이 검색",
+            label_visibility="collapsed",
+        ).strip().lower()
+
+        # ── 필터: 컬럼이 있는 학습셋에서만 노출 ──
+        band_filter: list[str] = []
+        gender_filter: list[str] = []
+        if band_values:
+            band_filter = st.multiselect(
+                "연령대 필터",
+                options=band_values,
+                default=[],
+                format_func=_band_label,
+                placeholder="연령대 필터 (전체)",
+                key=f"{scenario_id}_trainset_band_filter",
+                label_visibility="collapsed",
+            )
+        if gender_values:
+            gender_filter = st.multiselect(
+                "성별 필터",
+                options=gender_values,
+                default=[],
+                format_func=lambda g: gender_labels.get(g, g),
+                placeholder="성별 필터 (전체)",
+                key=f"{scenario_id}_trainset_gender_filter",
+                label_visibility="collapsed",
+            )
+
+        def _matches(persona: str) -> bool:
+            if band_filter and str(_first(persona, "age_band")) not in band_filter:
+                return False
+            if gender_filter and str(_first(persona, "gender")) not in gender_filter:
+                return False
+            if not query:
+                return True
+            if query in persona.lower():
+                return True
+            age = _first(persona, "age")
+            if query.isdigit() and age is not None and int(query) == int(age):
+                return True
+            return False
+
+        filtered = sorted(p for p in users if _matches(p))
+        has_condition = bool(query or band_filter or gender_filter)
+        count_text = f"검색 결과: {len(filtered)}명" if has_condition else f"전체 {len(filtered)}명"
+        st.markdown(
+            f'<div class="sidebar-section-caption" style="margin-top:2px;">{count_text}</div>',
+            unsafe_allow_html=True,
+        )
+        if not filtered and not has_legacy:
+            st.markdown(
+                '<div class="sidebar-section-caption">조건에 맞는 사용자가 없습니다. 검색어나 필터를 조정해 주세요.</div>',
+                unsafe_allow_html=True,
+            )
+            st.sidebar.divider()
+            return payload
+
+        user_options = ([LEGACY_SOURCE_OPTION] if has_legacy else []) + filtered
         selected_user = st.selectbox(
             "관찰 사용자",
             options=user_options,
             format_func=lambda v: v if v == LEGACY_SOURCE_OPTION else _user_label(v),
-            key=f"{scenario_id}_trainset_user",
+            key=f"{scenario_id}_trainset_user_{query}_{'-'.join(band_filter)}_{'-'.join(gender_filter)}",
             label_visibility="collapsed",
         )
         if selected_user == LEGACY_SOURCE_OPTION:

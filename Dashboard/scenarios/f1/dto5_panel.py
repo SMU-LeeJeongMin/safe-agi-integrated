@@ -76,11 +76,15 @@ def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str) -> None:
         + _bubble_block("risk_label", str(risk.get("label", "-")))
         + _bubble_block("risk_level", str(risk.get("level", "-")))
     )
+    # DTO-5에 confidence 값이 없으면 자리표시 대시 대신 미산출 사유를 표기
+    confidence_text = _fmt_float(fatigue.get("confidence"))
+    if confidence_text == "-":
+        confidence_text = "미산출 (DTO-5 미포함)"
     fatigue_html = (
         _bubble_block("fatigue_state", fatigue.get("state", "-"))
         + _bubble_block(
             "confidence",
-            _fmt_float(fatigue.get("confidence")),
+            confidence_text,
             "피로 상태 판정에 대한 신뢰도<br />산출식: confidence = 0.5 + |representative - 0.65| × 1.5",
             wide=True,
         )

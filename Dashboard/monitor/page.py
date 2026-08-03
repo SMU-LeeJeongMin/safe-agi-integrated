@@ -27,10 +27,9 @@ from scenarios.common import render_back_buttons, render_payload_messages, rende
 from monitor.charts import (
     _metric_card,
     _render_metric_sparkline,
-    _render_risk_event_chart,
     _series_with_injection,
 )
-from monitor.history import _render_alert_log, _render_anomaly_history
+from monitor.history import _render_alert_log
 from monitor.injection import (
     INJECT_HR_RANGE,
     INJECT_HR_STEP,
@@ -42,7 +41,7 @@ from monitor.injection import (
 )
 from monitor.session_list import _render_session_list
 from monitor.session_registry import discover_sessions, load_entry_payload
-from monitor.state import _get_state, _set_state, wallclock_pos, WALLCLOCK_SECONDS_PER_MINUTE
+from monitor.state import _get_state, _set_state, is_paused, set_paused, wallclock_pos, WALLCLOCK_SECONDS_PER_MINUTE
 from utils.explanation import format_profile, to_float
 
 # F1 모델 함수는 Model/ (B 영역)의 확정 공식을 그대로 재사용한다.
@@ -115,8 +114,9 @@ def _render_live_area(
     fatigue = dto5.get("fatigue", {})
     rep = to_float(risk.get("representative"))
 
-    live_class = ""
-    live_text = "LIVE 스트리밍"
+    paused = is_paused()
+    live_class = "paused" if paused else ""
+    live_text = "일시정지" if paused else "LIVE 스트리밍"
     # 연령대 표기: 기존 산출물은 age_group, 학습셋은 원본 age 컬럼을 사용한다 (표시용 파생)
     profile_value = row.get("age_group") if not features.empty else None
     if (profile_value is None or (isinstance(profile_value, float) and pd.isna(profile_value))) and not features.empty:
@@ -124,13 +124,24 @@ def _render_live_area(
     age_text = format_profile(profile_value)
     user_lat = to_float(row.get("user_lat")) if not features.empty else 0.0
     user_lon = to_float(row.get("user_lon")) if not features.empty else 0.0
-    loc_text = f", 위치 <b>{user_lat:.5f}, {user_lon:.5f}</b>" if (user_lat and user_lon) else ""
+    # [2] hr_z_personal 헤더 카드와 동일한 배경(#dfe6d6)에, 라벨은 회색 .95rem,
+    # 값(synth25_kn003, 60대 등)은 헤더 글씨와 동일한 진초록(#2e6b35) 굵은 글씨
+    def _status_pair(label_text: str, value_text: str) -> str:
+        return (
+            '<span style="display:inline-flex; align-items:baseline; gap:7px;">'
+            f'<span style="color:#667085; font-size:.95rem; font-weight:500;">{safe_html(label_text)}</span>'
+            f'<span style="color:#2e6b35; font-size:1.06rem; font-weight:800;">{safe_html(value_text)}</span>'
+            '</span>'
+        )
+    loc_pair = _status_pair("위치", f"{user_lat:.5f}, {user_lon:.5f}") if (user_lat and user_lon) else ""
     st.markdown(
         (
-            '<div class="safe-card" style="display:flex; align-items:center; gap:14px; flex-wrap:wrap; '
-            'margin:2px 0 14px; padding:12px 16px; border:1px solid #e5e7eb; border-radius:14px; background:#ffffff;">'
+            '<div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap; '
+            'margin:2px 0 14px; padding:14px 18px; border-radius:12px; background:#dfe6d6;">'
             f'<span class="monitor-live-pill {live_class}"><span class="monitor-live-dot"></span>{safe_html(live_text)}</span>'
-            f'<span class="safe-muted">관찰 대상 <b>{safe_html(target)}</b>, 연령대 <b>{safe_html(age_text)}</b>{loc_text}</span>'
+            f'{_status_pair("관찰 대상", str(target))}'
+            f'{_status_pair("연령대", str(age_text))}'
+            f'{loc_pair}'
             '</div>'
         ),
         unsafe_allow_html=True,
@@ -167,7 +178,7 @@ def _render_live_area(
 
     inject_start = _get_state(scenario_id, target, "inject_start", None) if inject_active else None
 
-    # ── 배치: 좌측 지도 + 위험도 비교, 우측 지표 카드 + 게이지 + 주입 + 알림 로그 ──
+    # ── 배치: 좌측 지도, 우측 지표 카드 + 게이지 + 주입 ──
     map_col, metrics_col = st.columns([1.25, 1.75], gap="medium")
 
     with map_col:
@@ -190,37 +201,12 @@ def _render_live_area(
                 )
                 legend.append(("dot-red", "추천 쉼터"))
             # 높이는 우측 컬럼(지표 카드 + 이벤트 주입)과 맞춘 값
-            render_location_map(points=points, zoom=13.5, legend=legend, height=545)
+            render_location_map(points=points, zoom=13.5, legend=legend, height=500)
         else:
             st.caption("위치 데이터가 연결되면 사용자의 현재 위치 지도가 표시됩니다.")
 
     with metrics_col:
-        # 토글 도움말은 F1 시나리오와 동일한 (i) 툴팁 디자인 사용
-        # F1과 동일한 구성: 라벨 텍스트와 (i) 툴팁을 한 마크업에 인라인 배치.
-        # 토글 위젯은 스위치만 표시한다.
-        switch_col, label_col = st.columns([0.07, 0.93], gap="small", vertical_alignment="center")
-        with switch_col:
-            graph_view = st.toggle(
-                "수치를 그래프로 보기",
-                value=True,
-                key=f"monitor_graph_view::{scenario_id}",
-                label_visibility="collapsed",
-            )
-        with label_col:
-            # 컬럼 경계와 간격만큼 왼쪽으로 당겨 스위치 옆에 붙인다 (조정은 이 margin 값 하나)
-            st.markdown(
-                (
-                    '<span style="display:inline-flex; align-items:center; gap:6px; margin-left:-16px; position:relative; top:5px;">'
-                    '<span style="font-weight:400; font-size:.9rem; color:#31333f;">수치를 그래프로 보기</span>'
-                    '<span class="dto1-tooltip" aria-label="설명 보기">i'
-                    '<span class="dto1-tooltip-text">끄면 기존 숫자 카드로 표시합니다.</span>'
-                    '</span>'
-                    '</span>'
-                ),
-                unsafe_allow_html=True,
-            )
-
-        if graph_view and not features.empty:
+        if not features.empty:
             start = max(0, pos - window + 1)
             metric_rows = [
                 ("심박수", "bpm", "hr_mean_bpm", hr_boost, None, f"{display_hr:.0f} bpm", f"워치 유입 평균 심박{hr_suffix}"),
@@ -240,12 +226,14 @@ def _render_live_area(
                     with st.container(border=True):
                         xs, ys = _series_with_injection(features, column, start, pos, inject_start, delta=delta, clamp_min=clamp)
                         _render_metric_sparkline(label, unit, xs, ys, inject_start, key=f"spark_{column}::{scenario_id}")
+                        # [1] 입력 카드와 동일한 라벨(회색), 값(굵은 네이비) 위계.
+                        # monitor-spark-text 클래스는 카드 배경 CSS(:has)의 마커 겸용
                         st.markdown(
                             (
-                                f'<div style="padding: 0 6px 14px;">'
-                                f'<div class="safe-muted" style="font-size: .9rem;">{safe_html(label)}</div>'
-                                f'<div style="font-size: 1.5rem; font-weight: 700; line-height: 1.2;">{safe_html(value_text)}</div>'
-                                f'<div class="safe-muted" style="font-size: .84rem;">{safe_html(value_sub)}</div>'
+                                f'<div class="monitor-spark-text" style="padding: 0 6px 14px;">'
+                                f'<div class="dto1-label">{safe_html(label)}</div>'
+                                f'<div class="dto1-value" style="font-size: 1.06rem;">{safe_html(value_text)}</div>'
+                                f'<div class="dto1-label">{safe_html(value_sub)}</div>'
                                 '</div>'
                             ),
                             unsafe_allow_html=True,
@@ -289,19 +277,19 @@ def _render_live_area(
 
             b1, b2, b3, b4 = st.columns(4)
             with b1:
-                if st.button(f"심박 +{INJECT_HR_STEP:.0f}bpm", key="inject_hr_up", use_container_width=True):
+                if st.button(f":gray[심박] **+{INJECT_HR_STEP:.0f}bpm**", key="inject_hr_up", use_container_width=True):
                     _step_inject("hr_boost", INJECT_HR_STEP, INJECT_HR_RANGE)
-                if st.button(f"심박 −{INJECT_HR_STEP:.0f}bpm", key="inject_hr_down", use_container_width=True):
+                if st.button(f":gray[심박] **−{INJECT_HR_STEP:.0f}bpm**", key="inject_hr_down", use_container_width=True):
                     _step_inject("hr_boost", -INJECT_HR_STEP, INJECT_HR_RANGE)
             with b2:
-                if st.button(f"SpO2 +{INJECT_SPO2_STEP:.0f}%p", key="inject_spo2_up", use_container_width=True):
+                if st.button(f":gray[SpO2] **+{INJECT_SPO2_STEP:.0f}%p**", key="inject_spo2_up", use_container_width=True):
                     _step_inject("spo2_drop", -INJECT_SPO2_STEP, INJECT_SPO2_RANGE)
-                if st.button(f"SpO2 −{INJECT_SPO2_STEP:.0f}%p", key="inject_spo2_down", use_container_width=True):
+                if st.button(f":gray[SpO2] **−{INJECT_SPO2_STEP:.0f}%p**", key="inject_spo2_down", use_container_width=True):
                     _step_inject("spo2_drop", INJECT_SPO2_STEP, INJECT_SPO2_RANGE)
             with b3:
-                if st.button(f"걸음 수 +{INJECT_STEPS_STEP:.0f}보", key="inject_steps_up", use_container_width=True):
+                if st.button(f":gray[걸음 수] **+{INJECT_STEPS_STEP:.0f}보**", key="inject_steps_up", use_container_width=True):
                     _step_inject("steps_delta", INJECT_STEPS_STEP, INJECT_STEPS_RANGE)
-                if st.button(f"걸음 수 −{INJECT_STEPS_STEP:.0f}보", key="inject_steps_down", use_container_width=True):
+                if st.button(f":gray[걸음 수] **−{INJECT_STEPS_STEP:.0f}보**", key="inject_steps_down", use_container_width=True):
                     _step_inject("steps_delta", -INJECT_STEPS_STEP, INJECT_STEPS_RANGE)
             with b4:
                 if st.button("정상 복귀", key="inject_reset", use_container_width=True, type="primary"):
@@ -321,7 +309,7 @@ def _render_live_area(
         else:
             st.caption(f"{scenario_id} 시나리오의 이벤트 주입은 해당 모델 함수 연결 시 활성화됩니다. 현재는 유입 스트림 관찰만 지원합니다.")
 
-    # ── 전체 폭: 위험 구간 게이지 → 위험도 비교 및 이벤트 → 알림 발송 로그 ──
+    # ── 전체 폭: 위험 구간 게이지 → 알림 발송 로그 ──
     st.markdown('<div style="height:10px;"></div>', unsafe_allow_html=True)
     if injected_rep is not None:
         render_risk_gauge(injected_rep, secondary_score=rep, primary_label="변동", secondary_label="원본")
@@ -329,17 +317,7 @@ def _render_live_area(
         render_risk_gauge(display_rep)
 
     st.markdown('<div style="height:16px;"></div>', unsafe_allow_html=True)
-    render_subsection(f"위험도 비교 및 이벤트 (최근 {window}분)")
-    st.markdown(
-        '<div class="panel-description">기본 모델과 Meta Learning 개인화 모델의 위험도를 함께 표시합니다. '
-        '마름모 표시는 알림이 발생한 시점이며, 클릭하면 해당 기록을 보여줍니다.</div>',
-        unsafe_allow_html=True,
-    )
-    _render_risk_event_chart(dto5_sequence, features, pos, window, scenario_id, target, inject_start)
-
-    _render_alert_log(dto5_sequence, pos, window)
-
-    _render_anomaly_history(dto5_sequence, features, pos)
+    _render_alert_log(dto5_sequence, features, pos, scenario_id, target)
 
 
 
@@ -369,15 +347,26 @@ def render_monitor_page() -> None:
 
     refresh_label = st.sidebar.selectbox("자동 갱신", list(REFRESH_OPTIONS.keys()), index=1)
     interval = REFRESH_OPTIONS[refresh_label]
-    window = st.sidebar.slider("표시 구간 (분)", min_value=5, max_value=60, value=10, step=5)
+    window = 10  # 표시 구간 고정 (최근 10분)
 
     # 산행 세션 리스트 (관찰 설정 바로 아래)
     st.sidebar.divider()
-    entries = discover_sessions(scan_ids)
-    selected_key = st.session_state.get("monitor_selected_session")
+    # 실시간 연결 시 "id = 사람 1명 = 진행 중 세션 1개" 구조와 동일하게,
+    # 학습셋 관찰도 사용자당 대표 세션 1개(상황 심각도 최상위)로 고정
+    entries = discover_sessions(scan_ids, one_per_person=True)
+
+    # 목록도 상세와 같은 주기로 부분 갱신해 등급 점이 벽시계 현재 시점을 따라간다.
+    # (fragment 밖에 두면 마지막 상호작용 시점의 등급으로 멈춰 상세와 어긋남)
+    @st.fragment(run_every=None if is_paused() else interval)
+    def _session_list_fragment() -> None:
+        current = st.session_state.get("monitor_selected_session")
+        picked = _render_session_list(entries, current)
+        st.session_state["monitor_selected_session"] = picked
+
+    # fragment 내부에서 st.sidebar 호출은 금지 — fragment 자체를 sidebar 컨텍스트 안에서 실행
     with st.sidebar:
-        selected_key = _render_session_list(entries, selected_key)
-    st.session_state["monitor_selected_session"] = selected_key
+        _session_list_fragment()
+    selected_key = st.session_state.get("monitor_selected_session")
 
     render_sidebar_links()
 
@@ -421,13 +410,25 @@ def _render_stream_column(payload, scenario_id: str, target: str, window: int, i
     # 벽시계 모드: 모든 세션이 현재 시각 기준으로 동시에 진행된다.
     # 재생, 일시정지, 처음부터 같은 리플레이 조작은 실시간 개념과 맞지 않아 제거했다.
     st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)
-    st.caption(
-        f"라이브 시뮬레이션: 실제 {WALLCLOCK_SECONDS_PER_MINUTE}초 = 산행 1분. "
-        "세션 끝에 도달하면 처음으로 순환합니다."
-    )
+    paused = is_paused()
+    btn_col, note_col = st.columns([0.16, 0.84], gap="small", vertical_alignment="center")
+    with btn_col:
+        # 일시정지는 벽시계 tick을 동결하는 방식이라 목록과 상세가 같은 시점에서 함께 멈춤
+        if st.button("재생" if paused else "일시정지", key="monitor_pause",
+                     use_container_width=True, type="primary" if paused else "secondary"):
+            set_paused(not paused)
+            st.rerun()
+    with note_col:
+        if paused:
+            st.caption("일시정지 상태입니다. 재생을 누르면 현재 시각 기준으로 이어서 진행합니다.")
+        else:
+            st.caption(
+                f"라이브 시뮬레이션: 실제 {WALLCLOCK_SECONDS_PER_MINUTE}초 = 산행 1분. "
+                "세션 끝에 도달하면 처음으로 순환합니다."
+            )
 
-    # 라이브 영역: fragment 부분 갱신 (지원 시)
-    if interval is not None and hasattr(st, "fragment"):
+    # 라이브 영역: fragment 부분 갱신 (일시정지 중에는 자동 갱신 중단)
+    if interval is not None and not paused and hasattr(st, "fragment"):
 
         @st.fragment(run_every=interval)
         def _live_fragment() -> None:

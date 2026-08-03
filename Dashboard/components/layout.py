@@ -487,6 +487,8 @@ def inject_global_css() -> None:
             gap: 4px 20px;
         }
         .dto1-input-card .dto1-value { font-size: 1.06rem; }
+        /* 현재 시점 카드의 값도 입력 카드와 동일한 크기로 표시 */
+        .dto1-clock-card .dto1-value { font-size: 1.06rem; }
 
         /* [1] Input: 말풍선 4개 + 중앙 워치 구도 */
         .dto1-bubble-row {
@@ -881,7 +883,7 @@ def inject_global_css() -> None:
             border-radius: 999px;
             overflow: hidden;
             border: 1px solid #dfe6d6;
-            background: linear-gradient(to right, #e8f5ed 0%, #e8f5ed 50%, #fff4db 50%, #fff4db 65%, #ffe0e0 65%, #ffe0e0 85%, #f2b6b6 85%, #f2b6b6 100%);
+            background: linear-gradient(to right, #e8f5ed 0%, #e8f5ed 50%, #fff4db 50%, #fff4db 65%, #ffe8d3 65%, #ffe8d3 85%, #f2b6b6 85%, #f2b6b6 100%);
         }
         .risk-marker {
             position: absolute;
@@ -940,10 +942,10 @@ def inject_global_css() -> None:
         }
         .risk-zone-caution b { color: #8a5900; }
         .risk-zone-warning {
-            background: #fff3f3 !important;
-            border-color: #efc0c0 !important;
+            background: #fff4ea !important;
+            border-color: #f0c49a !important;
         }
-        .risk-zone-warning b { color: #b42318; }
+        .risk-zone-warning b { color: #a8571a; }
         .risk-zone-danger {
             background: #ffe9e9 !important;
             border-color: #e99a9a !important;
@@ -1225,7 +1227,7 @@ def inject_global_css() -> None:
         }
         .maml-risk-pill.normal { background: #eaf8f0; border-color: #c7ead5; color: #16734f; }
         .maml-risk-pill.caution { background: #fff4db; border-color: #f3d28b; color: #8a5900; }
-        .maml-risk-pill.warning { background: #fff3f3; border-color: #efc0c0; color: #b42318; }
+        .maml-risk-pill.warning { background: #fff4ea; border-color: #f0c49a; color: #a8571a; }
         .maml-risk-pill.danger { background: #ffe9e9; border-color: #e99a9a; color: #8f1010; }
         .maml-interpretation {
             color: #475467;
@@ -1854,15 +1856,47 @@ def inject_global_css() -> None:
         }
         .monitor-session-dot.normal { background: #1f7a5a; }
         .monitor-session-dot.caution { background: #d99a1b; }
-        .monitor-session-dot.warning,
+        .monitor-session-dot.warning {
+            background: #e07a2f;
+            animation: monitor-pulse-orange 1.4s ease-in-out infinite;
+        }
         .monitor-session-dot.danger {
             background: #c83e3e;
             animation: monitor-pulse-red 1.4s ease-in-out infinite;
+        }
+        @keyframes monitor-pulse-orange {
+            0% { box-shadow: 0 0 0 0 rgba(224, 122, 47, .5); }
+            70% { box-shadow: 0 0 0 8px rgba(224, 122, 47, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(224, 122, 47, 0); }
         }
         @keyframes monitor-pulse-red {
             0% { box-shadow: 0 0 0 0 rgba(200, 62, 62, .5); }
             70% { box-shadow: 0 0 0 8px rgba(200, 62, 62, 0); }
             100% { box-shadow: 0 0 0 0 rgba(200, 62, 62, 0); }
+        }
+        /* 실시간 지표 카드: [1] 입력 카드(dto1-input-card)와 동일한 배경과 라운드.
+           :has는 상위 래퍼까지 전부 매칭되므로, 내부에 다른 border 래퍼가 없는
+           최내곽(카드 3개)에만 적용되도록 :not(:has(...))로 한정 */
+        [data-testid="stVerticalBlockBorderWrapper"]:has(.monitor-spark-text):not(:has([data-testid="stVerticalBlockBorderWrapper"])) {
+            background: #ecefe2;
+            border: none;
+            border-radius: 14px;
+        }
+        /* 이벤트 주입 버튼 (정상 복귀 제외): 지표 카드와 동일한 배경.
+           st-key-* 클래스는 Streamlit이 위젯 key로 부여 */
+        .st-key-inject_hr_up button, .st-key-inject_hr_down button,
+        .st-key-inject_spo2_up button, .st-key-inject_spo2_down button,
+        .st-key-inject_steps_up button, .st-key-inject_steps_down button {
+            background: #ecefe2;
+            border: none;
+            border-radius: 14px;
+            font-size: 1rem;
+        }
+        .st-key-inject_hr_up button:hover, .st-key-inject_hr_down button:hover,
+        .st-key-inject_spo2_up button:hover, .st-key-inject_spo2_down button:hover,
+        .st-key-inject_steps_up button:hover, .st-key-inject_steps_down button:hover {
+            background: #e2e7d4;
+            color: inherit;
         }
         .monitor-session-list {
             display: flex;
@@ -2040,7 +2074,7 @@ def render_scenario_select_page() -> None:
         pill_label = "시연 가능" if demo_ready else "준비 중"
         pill_class = "green" if demo_ready else "gray"
         paper_meta = (
-            "학습셋 40세션 연동, [1]부터 [7] 패널 시연 가능"
+            "학습셋 500명, 4,000세션 연동, [1]부터 [7] 패널 시연 가능"
             if demo_ready
             else "골격 화면 진입 가능, 데이터 연동 준비 중"
         )
@@ -2065,8 +2099,8 @@ def render_scenario_select_page() -> None:
         title="실시간 모니터링",
         href="?page=monitor",
         paper_eyebrow="LIVE MONITOR",
-        paper_desc="특정 관찰 대상을 선택해 유입값을 스트리밍으로 관찰 → 이벤트 주입으로 위험 반응 확인",
-        paper_meta="벽시계 기준으로 40세션 동시 진행, 재접속 후에도 연속 재생",
+        paper_desc="산행 세션의 워치 유입값을 실시간 스트림으로 관찰 → 이벤트 주입과 알림 발송 로그로 위험 반응 확인",
+        paper_meta="벽시계 기준 전체 세션 동시 진행, 알림 발생 전 10분을 평소 산행과 비교",
         open_label="화면 열기 →",
         pill_label="BETA",
         pill_class="green",
@@ -2104,7 +2138,7 @@ def _risk_marker_color(score: float) -> str:
     if score < 0.65:
         return "#8a5900"
     if score < 0.85:
-        return "#a83d3d"
+        return "#a8571a"
     return "#7a1f1f"
 
 

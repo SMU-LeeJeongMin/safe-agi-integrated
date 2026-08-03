@@ -269,19 +269,25 @@ def render_input_bubbles(bubbles: list[tuple[str, list[tuple]]], time_text: str 
         )
         for title, blocks in bubbles
     )
-    date_part, clock_part = "-", ""
-    if time_text:
+    # 사용자 정보 카드와 동일한 위계: 윗줄(회색) 날짜, 아랫줄(굵은 값) 시각.
+    # ts 원천 미수집 시 (학습셋 등) 날짜 자리는 20xx-xx-xx, 값 자리는 미수집으로 표기
+    date_part, clock_part = "20xx-xx-xx", "미수집"
+    if time_text and str(time_text) != "-":
         parts = str(time_text).split(" ")
         date_part = parts[0] if parts else str(time_text)
-        clock_part = " ".join(parts[1:]) if len(parts) > 1 else ""
+        clock_part = " ".join(parts[1:]) if len(parts) > 1 else date_part
     st.markdown(
         (
             '<div class="dto1-grid">'
             '<div class="dto1-clock-card">'
             '<div class="dto1-clock-head">'
             '<div class="dto1-clock-title">현재 시점</div>'
-            f'<div class="time-value">{_safe(date_part)}</div>'
-            f'<div class="time-value">{_safe(clock_part)}</div>'
+            '<div class="dto1-metric-block">'
+            '<div class="dto1-label-row">'
+            f'<span class="dto1-label">{_safe(date_part)}</span>'
+            '</div>'
+            f'<div class="dto1-value">{_safe(clock_part)}</div>'
+            '</div>'
             '</div>'
             '<div class="dto1-clock-wrap">'
             f'<img class="dto1-watch-img" src="data:image/png;base64,{_watch_icon_b64()}" alt="워치" />'

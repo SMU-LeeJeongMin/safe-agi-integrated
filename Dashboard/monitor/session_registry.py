@@ -79,8 +79,16 @@ def _default_session_id(features_path: Path | None, scenario_id: str) -> str:
     return f"{scenario_id.lower()}_demo_user"
 
 
-def discover_sessions(scenario_ids: list[str]) -> list[SessionEntry]:
-    """선택한 시나리오들의 세션 목록을 표준 경로 규격으로 탐색한다."""
+_SITUATION_SEVERITY = {"위험": 3, "경고": 2, "주의": 1, "정상": 0}
+
+
+def discover_sessions(scenario_ids: list[str], one_per_person: bool = False) -> list[SessionEntry]:
+    """선택한 시나리오들의 세션 목록을 표준 경로 규격으로 탐색한다.
+
+    one_per_person=True면 학습셋 세션을 사용자(페르소나)당 1개로 줄인다.
+    대표 세션은 상황 심각도(위험 > 경고 > 주의 > 정상)가 가장 높은 것.
+    사용자 500명 x 세션 8개 규모에서 목록과 벽시계 갱신 부하를 낮추는 용도.
+    """
     entries: list[SessionEntry] = []
     for scenario_id in scenario_ids:
         seen_dto5: set[Path] = set()
@@ -130,7 +138,18 @@ def discover_sessions(scenario_ids: list[str]) -> list[SessionEntry]:
         sessions_path = trainset.sessions_csv(scenario_id)
         labels_path = trainset.windows_csv(scenario_id) or sessions_path
         existing_keys = {entry.key for entry in entries}
-        for meta in trainset.list_sessions(scenario_id):
+        metas = trainset.list_sessions(scenario_id)
+        if one_per_person:
+            best: dict[str, dict] = {}
+            for meta in metas:
+                persona = meta.get("persona_name") or str(meta["session_id"])
+                severity = _SITUATION_SEVERITY.get(str(meta.get("situation")), -1)
+                kept = best.get(persona)
+                kept_severity = _SITUATION_SEVERITY.get(str(kept.get("situation")), -1) if kept else -2
+                if kept is None or severity > kept_severity:
+                    best[persona] = meta
+            metas = sorted(best.values(), key=lambda m: m["session_id"])
+        for meta in metas:
             entry = SessionEntry(
                 scenario_id=scenario_id,
                 session_id=str(meta["label"]),
@@ -191,30 +210,21 @@ def session_snapshot(entry: SessionEntry, pos: int | None = None) -> dict[str, A
 
 
 def _synth_snapshot(entry: SessionEntry, pos: int) -> dict[str, Any]:
-    """학습셋 세션용 리스트 요약. 위험도는 규칙 오라클 정답 기준."""
-    try:
-        sequence = trainset.session_dto5(entry.scenario_id, entry.synth_session_id)
-    except Exception:
-        sequence = []
-    total = len(sequence)
+    """학습셋 세션용 리스트 요약. 위험도는 규칙 오라클 정답 기준.
+
+    세션마다 DTO-5 시퀀스를 통째로 만들지 않고, 캐시된 조회 테이블
+    (session_risk_lookup, session_meta_map)에서 O(1)로 읽는다.
+    세션 500개 x 주기 갱신 규모에서의 목록 부하 대응.
+    """
+    reps = trainset.session_risk_lookup(entry.scenario_id).get(entry.synth_session_id, [])
+    total = len(reps)
     if pos is None:
         pos = wallclock_pos(total, entry.scenario_id, entry.session_id)
     safe_pos = min(max(int(pos), 0), total - 1) if total else 0
-    representative = 0.0
-    if total:
-        risk = sequence[safe_pos].get("risk") or {}
-        representative = to_float(risk.get("representative"))
+    representative = to_float(reps[safe_pos]) if total else 0.0
 
-    age_group = None
-    try:
-        meta = next(
-            (m for m in trainset.list_sessions(entry.scenario_id) if m["session_id"] == entry.synth_session_id),
-            None,
-        )
-        if meta:
-            age_group = trainset.display_age_group(meta.get("age"))
-    except Exception:
-        pass
+    meta = trainset.session_meta_map(entry.scenario_id).get(entry.synth_session_id)
+    age_group = trainset.display_age_group(meta.get("age")) if meta else None
 
     return {
         "total": total,
