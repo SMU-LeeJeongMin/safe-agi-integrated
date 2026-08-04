@@ -29,7 +29,7 @@ from monitor.charts import (
     _render_metric_sparkline,
     _series_with_injection,
 )
-from monitor.history import _render_alert_log
+from monitor.history import _render_alert_log, _render_risk_history_compare
 from monitor.injection import (
     INJECT_HR_RANGE,
     INJECT_HR_STEP,
@@ -146,6 +146,7 @@ def _render_live_area(
         ),
         unsafe_allow_html=True,
     )
+
 
     # 이벤트 주입 상태
     hr_boost = float(_get_state(scenario_id, target, "hr_boost", 0.0))
@@ -316,8 +317,12 @@ def _render_live_area(
     else:
         render_risk_gauge(display_rep)
 
-    st.markdown('<div style="height:16px;"></div>', unsafe_allow_html=True)
+    # 패널 배너 앞 간격: F1 패널 간 규격(96px)과 동일
+    st.markdown('<div style="height:96px;"></div>', unsafe_allow_html=True)
     _render_alert_log(dto5_sequence, features, pos, scenario_id, target)
+
+    st.markdown('<div style="height:96px;"></div>', unsafe_allow_html=True)
+    _render_risk_history_compare(dto5_sequence, features, pos, scenario_id, target)
 
 
 
@@ -437,5 +442,3 @@ def _render_stream_column(payload, scenario_id: str, target: str, window: int, i
         _live_fragment()
     else:
         _render_live_area(payload, scenario_id, target, window)
-        if st.button("지금 시점으로 갱신", key="monitor_step", use_container_width=False):
-            st.rerun()

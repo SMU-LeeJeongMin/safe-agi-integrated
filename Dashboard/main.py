@@ -43,6 +43,7 @@ def main() -> None:
     query_page = _query_value("page")
     query_scenario = _query_value("scenario")
     query_session = _query_value("session")
+    query_tick = _query_value("tick")
 
     query_applied = False
     if query_page in {"intro", "scenario", "dashboard", "monitor"}:
@@ -56,6 +57,13 @@ def main() -> None:
         # 파라미터를 세션 선택 상태로 옮겨 담아야 클릭한 세션이 유지됨.
         # 재생 위치는 벽시계 기준(wallclock_pos)이라 리로드 후에도 이어서 재생됨.
         st.session_state["monitor_selected_session"] = query_session
+        query_applied = True
+    if query_tick:
+        # 일시정지 중 세션 전환: 동결 tick을 복원해 같은 시점에서 이어 관찰
+        try:
+            st.session_state["monitor_frozen_tick"] = int(query_tick)
+        except ValueError:
+            pass
         query_applied = True
     if query_applied:
         st.query_params.clear()

@@ -91,10 +91,12 @@ def _render_metric_sparkline(
     tick_values = sorted({round(y_min), round((y_min + y_max) / 2), round(y_max)})
     fig.update_layout(
         height=150,
-        margin={"l": 8, "r": 8, "t": 12, "b": 8},
+        # 좌측 여백 고정: y축 라벨 자릿수 변동으로 플롯 영역이 좌우로 흔들리는 현상 방지
+        margin={"l": 46, "r": 8, "t": 12, "b": 8},
         xaxis={"visible": False},
         yaxis={
             "visible": True, "range": [y_min - pad, y_max + pad],
+            "automargin": False,
             "tickmode": "array", "tickvals": tick_values,
             "tickfont": {"size": 14, "color": "#8a8f8a"},
             "gridcolor": "#eef1ee", "zeroline": False, "title": None,

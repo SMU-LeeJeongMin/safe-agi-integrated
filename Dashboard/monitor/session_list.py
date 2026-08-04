@@ -11,7 +11,7 @@ import streamlit as st
 
 from components.layout import safe_html
 from monitor.session_registry import SessionEntry, session_snapshot
-from monitor.state import _get_state, current_tick, wallclock_offset
+from monitor.state import PAUSED_TICK_KEY, _get_state, current_tick, wallclock_offset
 
 
 # 등급별 표시 표본 수 (등급마다 이 개수만큼 랜덤 표본 표시)
@@ -192,6 +192,11 @@ def _render_session_list(entries: list[SessionEntry], selected_key: str | None) 
                 )
             else:
                 href = f"?page=monitor&session={quote(entry.key)}"
+                # 일시정지 중에는 동결 tick을 링크에 실어, 전체 리로드(세션 전환)
+                # 후에도 같은 시점에서 이어 관찰 가능하게 유지
+                frozen = st.session_state.get(PAUSED_TICK_KEY)
+                if frozen is not None:
+                    href += f"&tick={int(frozen)}"
                 rows.append(
                     f'<a class="monitor-session-item" href="{href}" target="_self" '
                     f'style="display:flex; align-items:center; padding:6px 2px;">{dot_html}{id_html}</a>'

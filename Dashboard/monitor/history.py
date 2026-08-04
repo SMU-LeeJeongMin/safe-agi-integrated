@@ -10,7 +10,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from components.panel_kit import render_subsection, style_feature_fig
+from components.panel_kit import render_panel_banner
+from core.trainset import ALERT_LEVEL_BY_STATE, _risk_level_and_label, session_minute_labels
 from core import trainset
 from utils.explanation import to_float
 from utils.time_utils import format_kst
@@ -22,9 +23,6 @@ LINE_CURRENT = "#2e6b35"
 # 평소 산행 비교 라인과 알림 시점 점선 색 ([1] 그래프의 현재 시점 표시와 동일한 연한 초록)
 LINE_NORMAL = "#a3b285"
 
-# 범례 문구 (세션 대신 산행 용어 사용)
-LABEL_CURRENT = "이번 산행"
-LABEL_NORMAL = "평소 산행"
 
 # 비교 지표: (표시명, 단위, 컬럼)
 ALERT_METRICS = [
@@ -59,7 +57,7 @@ def _alert_option_label(dto5_sequence: list[dict[str, Any]], idx: int) -> str:
     else:
         minute = item.get("minute")
         when = f"{int(minute)}분차" if minute is not None else f"{idx}분차"
-    return f"{when} · {risk.get('label', '-')} · {fatigue.get('state', '-')}"
+    return f"{when}, {risk.get('label', '-')}, {fatigue.get('state', '-')}"
 
 
 def _normal_session_frame(
@@ -102,56 +100,244 @@ def _series_at(frame: pd.DataFrame, column: str, xs: list[int]) -> list[float | 
     return [to_float(frame.iloc[i].get(column)) if i < len(frame) else None for i in xs]
 
 
+GRADE_LEVEL_LABEL = {0: "정상", 1: "주의", 2: "경고", 3: "위험"}
+
+
+def _window_mean(frame: pd.DataFrame, column: str, lo: int, hi: int) -> float | None:
+    """분차 [lo, hi] 구간 평균. 값이 없으면 None."""
+    if hi < lo:
+        return None
+    vals = [v for v in _series_at(frame, column, list(range(lo, hi + 1))) if v is not None]
+    return sum(vals) / len(vals) if vals else None
+
+
+def _alert_window_stats(
+    features: pd.DataFrame,
+    normal_frame: pd.DataFrame | None,
+    column: str,
+    alert_idx: int,
+    pos: int,
+) -> dict[str, float | None]:
+    """알림 기준 비교 값 3종.
+
+    pre = 발송 전 10분([알림-10, 알림-1]) 평균,
+    at = 발송 시점의 값,
+    usual = 평소 산행(정상 세션)의 전 구간과 동일한 분차 구간 평균.
+    """
+    pre_lo, pre_hi = max(0, alert_idx - ALERT_CONTEXT_MIN), alert_idx - 1
+    at_vals = _series_at(features, column, [alert_idx])
+    return {
+        "pre": _window_mean(features, column, pre_lo, pre_hi),
+        "at": at_vals[0] if at_vals else None,
+        "usual": _window_mean(normal_frame, column, pre_lo, pre_hi) if normal_frame is not None else None,
+    }
+
+
+def _render_alert_avg_bar(
+    label: str,
+    unit: str,
+    stats: dict[str, float | None],
+    key: str,
+) -> None:
+    """발송 전 10분 평균, 발송 시점 값, 평소 산행을 가로 막대로 비교.
+
+    색: 10분 평균 = 관찰 대상 카드 배경(#dfe6d6), 알림 발송 = 브랜드 진초록,
+    평소 산행 = 비교선 연초록. 라벨은 막대 안 오른쪽 끝.
+    """
+    rows: list[tuple[str, float, str]] = []
+    if stats["pre"] is not None:
+        rows.append(("10분 평균", stats["pre"], "#dfe6d6"))
+    if stats["at"] is not None:
+        rows.append(("알림 발송", stats["at"], LINE_CURRENT))
+    if stats["usual"] is not None:
+        rows.append(("평소 산행", stats["usual"], LINE_NORMAL))
+    if not rows:
+        return
+    rows.reverse()  # 가로 막대는 아래에서 위로 그려지므로 10분 평균이 맨 위로
+    cats = [r[0] for r in rows]
+    vals = [r[1] for r in rows]
+    colors = [r[2] for r in rows]
+    # 라벨은 막대 안 오른쪽 끝, 글씨색은 막대 색에 맞춰 조정 (진초록 막대만 흰색)
+    text_colors = ["#ffffff" if c == LINE_CURRENT else "#33402c" for c in colors]
+    span = max(vals) - min(vals)
+    pad = max(span * 0.6, 1.0)
+    fig = go.Figure(go.Bar(
+        x=vals, y=cats, orientation="h",
+        # 막대 끝을 카드 라운드와 같은 느낌으로 둥글게 처리
+        marker={"color": colors, "cornerradius": 14},
+        # 라벨 끝에 NBSP 4칸: 막대 오른쪽 끝과의 여백 확보
+        text=[f"{v:.0f} {unit}\u00a0\u00a0\u00a0\u00a0" for v in vals],
+        textposition="inside", insidetextanchor="end",
+        insidetextfont={"size": 15, "color": text_colors},
+        constraintext="none",
+    ))
+    fig.update_layout(
+        title={"text": f"알림 발송 {ALERT_CONTEXT_MIN}분 전 평균 {label} 비교", "font": {"size": 20}},
+        height=300, margin={"l": 8, "r": 8, "t": 58, "b": 8},
+        plot_bgcolor="#ffffff", showlegend=False, font={"size": 16},
+    )
+    fig.update_yaxes(tickfont={"size": 15})
+    fig.update_xaxes(
+        range=[max(0.0, min(vals) - pad), max(vals) + pad * 0.4],
+        gridcolor="#eef1ee", zeroline=False,
+        tickfont={"size": 14, "color": "#8a8f8a"}, nticks=5,
+        title_text=f"{label}({unit})", title_font={"size": 14, "color": "#8a8f8a"},
+    )
+    st.plotly_chart(fig, use_container_width=True, key=key, config={"displayModeBar": False})
+
+
+def _dto5_level(dto5_sequence: list[dict[str, Any]], idx: int) -> int:
+    item = dto5_sequence[idx] if idx < len(dto5_sequence) else {}
+    try:
+        return int((item.get("risk") or {}).get("level", 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+@st.cache_data(show_spinner=False, max_entries=64)
+def _person_history_rows(scenario_id: str, person_id: str, current_sid: int) -> list[dict[str, Any]]:
+    """관찰 대상의 다른 세션(과거 산행 기록) 요약 목록.
+
+    회차별로 분당 등급 시퀀스(타임라인 띠), 최고 등급, 알림 횟수를 만든다.
+    ts 미수집으로 날짜 대신 회차 표기 (ts 수집 시 날짜순 전환 예정).
+    """
+    all_rows = trainset.sessions_frame(scenario_id)
+    if all_rows.empty or "person_id" not in all_rows.columns:
+        return []
+    meta = all_rows[["session_id", "person_id", "situation"]].drop_duplicates("session_id")
+    subset = meta[(meta["person_id"].astype(str) == person_id) & (meta["session_id"] != current_sid)]
+    records: list[dict[str, Any]] = []
+    for order, (_, meta_row) in enumerate(subset.sort_values("session_id").iterrows(), start=1):
+        sid = int(meta_row["session_id"])
+        labels = session_minute_labels(scenario_id, sid)
+        if labels.empty or "y_risk_level" not in labels.columns:
+            continue
+        # y_risk_level은 정수 또는 라벨 문자열(정상 등) 혼재 → 공용 변환기 사용
+        levels = [(_risk_level_and_label(v)[0] or 0) for v in labels["y_risk_level"]]
+        alert_count, prev_alert = 0, 0
+        for state in labels.get("y_fatigue_state", []):
+            cur_alert = ALERT_LEVEL_BY_STATE.get(None if pd.isna(state) else str(state), 0)
+            if cur_alert > prev_alert:
+                alert_count += 1
+            prev_alert = cur_alert
+        # 대표 위험도 시리즈: y_e1, y_e2 중 최댓값 (session_dto5 투영과 동일 기준)
+        e1 = pd.to_numeric(labels.get("y_e1"), errors="coerce")
+        e2 = pd.to_numeric(labels.get("y_e2"), errors="coerce")
+        rep = pd.concat([e1, e2], axis=1).max(axis=1)
+        risk_series = [None if pd.isna(v) else round(float(v), 4) for v in rep]
+        records.append({
+            "order": order,
+            "situation": str(meta_row["situation"]),
+            "levels": levels,
+            "risk": risk_series,
+            "peak": GRADE_LEVEL_LABEL.get(max(levels) if levels else 0, "-"),
+            "alerts": alert_count,
+            "minutes": len(levels),
+        })
+    return records
+
+
+def _render_risk_history_compare(
+    dto5_sequence: list[dict[str, Any]],
+    features: pd.DataFrame,
+    pos: int,
+    scenario_id: str,
+    target: str,
+) -> None:
+    """과거 산행 기록과 현재 위험도 통합 비교.
+
+    왼쪽 기록 목록에서 선택하면 이번 산행(진초록, 수신 구간)과 선택한 과거
+    기록(연초록, 전체 구간)의 대표 위험도를 한 그래프에 겹쳐 표시한다.
+    """
+    if features.empty or "person_id" not in features.columns:
+        return
+    person_id = str(features.iloc[0].get("person_id"))
+    current_sid = int(features.iloc[0].get("session_id"))
+    records = _person_history_rows(scenario_id, person_id, current_sid)
+    if not records:
+        return
+    render_panel_banner(2, "과거 산행 기록", "기록을 선택하면 이번 산행의 위험도 추이와 과거 산행 기록을 겹쳐 비교하는 panel")
+    by_order = {r["order"]: r for r in records}
+    list_col, chart_col = st.columns([0.95, 2.05], gap="medium")
+    with list_col:
+        selected_order = st.radio(
+            f"기록 목록 ({len(records)}건)",
+            list(by_order.keys()),
+            format_func=lambda o: (
+                f"기록 {o} ({by_order[o]['situation']}), "
+                f"최고 {by_order[o]['peak']}, 알림 {by_order[o]['alerts']}건"
+            ),
+            key=f"monitor_history_sel::{scenario_id}::{target}",
+        )
+    record = by_order[int(selected_order)]
+    with chart_col:
+        xs_cur = list(range(0, pos + 1))
+        ys_cur = [
+            to_float((dto5_sequence[i].get("risk") or {}).get("representative"))
+            if i < len(dto5_sequence) else None
+            for i in xs_cur
+        ]
+        ys_past = record["risk"]
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(
+            x=list(range(len(ys_past))), y=ys_past, mode="lines",
+            name=f"기록 {record['order']} ({record['situation']})",
+            line={"width": 2, "color": LINE_NORMAL},
+        ))
+        fig.add_trace(go.Scatter(
+            x=xs_cur, y=ys_cur, mode="lines", name="이번 산행",
+            line={"width": 2, "color": LINE_CURRENT},
+        ))
+        # 이번 산행의 알림 시점 마름모 (경고 주황, 위험 빨강)
+        alerts_idx, _ = _anomaly_indices(dto5_sequence[: pos + 1])
+        warn = [i for i in alerts_idx if _dto5_level(dto5_sequence, i) < 3]
+        dang = [i for i in alerts_idx if _dto5_level(dto5_sequence, i) >= 3]
+        for marks, color in ((warn, "#e07a2f"), (dang, "#c83e3e")):
+            if marks:
+                fig.add_trace(go.Scatter(
+                    x=marks, y=[ys_cur[i] for i in marks], mode="markers", showlegend=False,
+                    marker={"size": 10, "color": color, "symbol": "diamond"},
+                    hovertemplate="%{x}분차 알림<extra></extra>",
+                ))
+        # 현재 시점 점선: [1] 시간대별 그래프의 현재 시점 표시와 동일한 형식
+        fig.add_vline(x=pos, line_dash="dash", line_color=LINE_NORMAL)
+        # 현재 수신 시점 점선 ([1]의 현재 시점 표시와 동일한 연초록 dash)
+        fig.add_vline(x=pos, line_dash="dash", line_color=LINE_NORMAL)
+        fig.add_annotation(
+            x=pos, y=1.0, yref="y", text="현재 시점", showarrow=False,
+            yanchor="bottom", font={"size": 13, "color": LINE_NORMAL},
+        )
+        fig.update_layout(
+            title={"text": "산행 전체 위험도 추이 비교", "font": {"size": 20}},
+            height=340,
+            margin={"l": 8, "r": 8, "t": 104, "b": 8},
+            plot_bgcolor="#ffffff", font={"size": 16},
+            legend={"orientation": "h", "x": 0, "xanchor": "left", "y": 1.06, "yanchor": "bottom"},
+        )
+        fig.update_xaxes(gridcolor="#eef1ee", zeroline=False,
+                         title_text=f"현재 시점: {pos}분차",
+                         tickfont={"size": 14, "color": "#8a8f8a"},
+                         title_font={"size": 14, "color": LINE_NORMAL})
+        fig.update_yaxes(gridcolor="#eef1ee", zeroline=False, range=[0, 1],
+                         tickfont={"size": 14, "color": "#8a8f8a"})
+        st.plotly_chart(fig, use_container_width=True,
+                        key=f"risk_history::{scenario_id}::{target}",
+                        config={"displayModeBar": False})
+
+
 def _render_alert_context_chart(
     features: pd.DataFrame,
     normal_frame: pd.DataFrame | None,
     alert_idx: int,
+    pos: int,
     key: str,
 ) -> None:
-    """알림 발생 전 10분 구간을 평소 산행과 겹쳐 보는 비교 차트.
-
-    [1] 시간대별 그래프와 동일한 형식: 지표 탭으로 하나씩 선택해 보고,
-    라인 및 점선 색, 축 서체는 style_feature_fig 공통 규격을 따름.
-    """
-    start = max(0, alert_idx - ALERT_CONTEXT_MIN)
-    xs = list(range(start, alert_idx + 1))
+    """지표 탭별 알림 전후 평균 비교 (가로 막대, 전체 폭)."""
     tabs = st.tabs([label for label, _, _ in ALERT_METRICS])
     for tab, (label, unit, column) in zip(tabs, ALERT_METRICS):
         with tab:
-            fig = go.Figure()
-            fig.add_trace(go.Scatter(
-                x=xs, y=_series_at(features, column, xs),
-                mode="lines+markers", name=LABEL_CURRENT,
-            ))
-            if normal_frame is not None:
-                fig.add_trace(go.Scatter(
-                    x=xs, y=_series_at(normal_frame, column, xs),
-                    mode="lines+markers", name=LABEL_NORMAL,
-                ))
-            fig.update_layout(
-                title=f"알림 발송 전 {ALERT_CONTEXT_MIN}분 {label} 비교",
-                yaxis_title=f"{label}({unit})",
-                # 범례를 제목 바로 아래 좌측에 가로로 배치 (그래프 우측 여백 제거)
-                legend={"orientation": "h", "yanchor": "bottom", "y": 1.02,
-                        "xanchor": "left", "x": 0},
-                margin={"l": 20, "r": 20, "t": 96, "b": 34},
-            )
-            # 알림 발생 시점 점선과 x축 제목: [1]의 현재 시점 표시 방식과 동일
-            fig.add_vline(x=alert_idx, line_dash="dash", line_color=LINE_NORMAL)
-            fig.update_xaxes(
-                title_text=f"알림 발생: {alert_idx}분차",
-                title_font=dict(color=LINE_NORMAL),
-            )
-            style_feature_fig(fig)
-            # style_feature_fig가 공통 margin을 다시 지정하므로 범례 자리를 위해 상단 여백 복원
-            fig.update_layout(margin={"l": 20, "r": 20, "t": 96, "b": 34})
-            # style_feature_fig가 전체 trace를 진초록으로 칠하므로 비교 라인만 연한 초록으로 복원
-            for trace in fig.data:
-                if trace.name == LABEL_NORMAL:
-                    trace.line.color = LINE_NORMAL
-                    trace.marker.color = LINE_NORMAL
-            st.plotly_chart(fig, use_container_width=True, key=f"{key}::{column}",
-                            config={"displayModeBar": False})
+            stats = _alert_window_stats(features, normal_frame, column, alert_idx, pos)
+            _render_alert_avg_bar(label, unit, stats, key=f"{key}::bar::{column}")
 
 
 def _render_alert_log(
@@ -166,7 +352,7 @@ def _render_alert_log(
     수신 전체(0~pos) 범위의 알림을 대상으로 하며, 선택한 알림 기준으로
     직전 10분의 심박, SpO2, 걸음 수를 같은 사용자의 정상 세션과 비교한다.
     """
-    render_subsection("알림 발송 로그")
+    render_panel_banner(1, "알림 발송 로그", "알림 시각을 선택하면 발송 전 10분의 신체 신호를 같은 사용자의 평소 산행과 비교하는 panel")
     alerts_idx, _ = _anomaly_indices(dto5_sequence[: pos + 1])
     if not alerts_idx:
         st.markdown(
@@ -174,11 +360,6 @@ def _render_alert_log(
             unsafe_allow_html=True,
         )
         return
-    st.markdown(
-        '<div class="panel-description">알림 시각을 선택하면 발송 전 10분의 신체 신호를 '
-        '같은 사용자의 평소 산행과 비교합니다.</div>',
-        unsafe_allow_html=True,
-    )
 
     list_col, chart_col = st.columns([0.95, 2.05], gap="medium")
     with list_col:
@@ -193,7 +374,8 @@ def _render_alert_log(
         normal_frame, reason = _normal_session_frame(features, scenario_id)
         if normal_frame is None:
             st.caption(f"평소 산행 비교 미표시: {reason}")
+        # 상단: 지표 탭 (알림 전후, 평소 산행 평균 가로 막대)
         _render_alert_context_chart(
-            features, normal_frame, int(selected_idx),
+            features, normal_frame, int(selected_idx), pos,
             key=f"alert_context::{scenario_id}::{target}",
         )
