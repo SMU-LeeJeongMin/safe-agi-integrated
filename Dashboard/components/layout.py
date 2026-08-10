@@ -295,6 +295,7 @@ def inject_global_css() -> None:
             font-size: 1.06rem;
             font-weight: 800;
             color: #2e6b35;
+            word-break: keep-all;   /* 한글 라벨의 단어 중간 줄바꿈 방지 */
         }
         .whatif-metric-label.gray { color: #374151; }
         .whatif-bar-value {
@@ -2132,14 +2133,34 @@ def render_pipeline_nav() -> None:
     )
 
 
-def _risk_marker_color(score: float) -> str:
-    if score < 0.50:
-        return "#16734f"
-    if score < 0.65:
-        return "#8a5900"
-    if score < 0.85:
-        return "#a8571a"
-    return "#7a1f1f"
+# 마커 색 팔레트 (정상, 주의, 경고, 위험 톤 순서)
+_RISK_MARKER_PALETTE = ("#16734f", "#8a5900", "#a8571a", "#7a1f1f")
+# 기본 축 = F1 컷오프 (zones 미지정 시 기존 표시와 동일)
+_DEFAULT_GAUGE_ZONES = [(0.50, "주의"), (0.65, "경고"), (0.85, "위험")]
+
+
+def _risk_marker_color(score: float, zones: list[tuple[float, str]] | None = None) -> str:
+    thresholds = [zone[0] for zone in (zones or _DEFAULT_GAUGE_ZONES)]
+    zone_index = sum(1 for threshold in thresholds if score >= threshold)
+    if len(thresholds) < 3 and zone_index > 0:
+        # 구간이 3개 미만인 시나리오(F4 등)는 팔레트 끝쪽 톤으로 스케일 매칭
+        zone_index = zone_index + (3 - len(thresholds))
+    return _RISK_MARKER_PALETTE[min(zone_index, len(_RISK_MARKER_PALETTE) - 1)]
+
+
+def _gauge_axis_html(zones: list[tuple[float, str]]) -> str:
+    """컷오프 목록으로 게이지 축(구간 등급명 + 컷오프 눈금) HTML 조립"""
+    boundaries = [0.0] + [zone[0] for zone in zones] + [1.0]
+    names = ["정상"] + [zone[1] for zone in zones]
+    parts: list[str] = []
+    for index, name in enumerate(names):
+        center = (boundaries[index] + boundaries[index + 1]) / 2 * 100
+        parts.append(f'<span class="risk-label" style="left:{center:.1f}%;">{name}</span>')
+    parts.append('<span class="risk-tick first" style="left:0%;">0.00</span>')
+    for threshold, _name in zones:
+        parts.append(f'<span class="risk-tick" style="left:{threshold * 100:.1f}%;">{threshold:.2f}</span>')
+    parts.append('<span class="risk-tick last" style="left:100%;">1.00</span>')
+    return '<div class="risk-axis">' + "".join(parts) + '</div>'
 
 
 def render_risk_gauge(
@@ -2147,15 +2168,19 @@ def render_risk_gauge(
     secondary_score: float | None = None,
     primary_label: str | None = None,
     secondary_label: str | None = None,
+    zones: list[tuple[float, str]] | None = None,
 ) -> None:
     """위험도 색상 막대. secondary_score를 주면 비교 마커(원본 등)를 함께 표시한다.
+
+    zones에 (컷오프, 등급명) 목록을 주면 시나리오별 축으로 그린다.
+    미지정 시 기존 F1 축(0.50/0.65/0.85)과 동일하게 표시.
 
     HTML은 빈 줄 없이 한 덩어리로 조립한다. 중간에 빈 줄이 생기면
     마크다운이 HTML 블록을 끊고 뒤를 코드블록으로 렌더링하기 때문.
     """
     score = max(0.0, min(1.0, float(score or 0.0)))
     pct = score * 100
-    marker_color = _risk_marker_color(score)
+    marker_color = _risk_marker_color(score, zones)
     primary_suffix = f" {primary_label}" if primary_label else ""
 
     # 이중 마커일 때는 라벨을 2단 레인으로 분리해 겹침을 방지한다.
@@ -2167,7 +2192,7 @@ def render_risk_gauge(
     if dual:
         sec = max(0.0, min(1.0, float(secondary_score or 0.0)))
         sec_pct = sec * 100
-        sec_color = _risk_marker_color(sec)
+        sec_color = _risk_marker_color(sec, zones)
         sec_suffix = f" {secondary_label}" if secondary_label else ""
         labels.append(
             f'<div class="risk-marker-label" '
@@ -2187,19 +2212,7 @@ def render_risk_gauge(
         f'<div class="risk-marker" style="left: calc({pct:.1f}% - 2px); background: {marker_color};"></div>'
     )
 
-    axis = (
-        '<div class="risk-axis">'
-        '<span class="risk-label" style="left:25%;">정상</span>'
-        '<span class="risk-label" style="left:57.5%;">주의</span>'
-        '<span class="risk-label" style="left:75%;">경고</span>'
-        '<span class="risk-label" style="left:92.5%;">위험</span>'
-        '<span class="risk-tick first" style="left:0%;">0.00</span>'
-        '<span class="risk-tick" style="left:50%;">0.50</span>'
-        '<span class="risk-tick" style="left:65%;">0.65</span>'
-        '<span class="risk-tick" style="left:85%;">0.85</span>'
-        '<span class="risk-tick last" style="left:100%;">1.00</span>'
-        '</div>'
-    )
+    axis = _gauge_axis_html(zones or _DEFAULT_GAUGE_ZONES)
     wrap_style = ' style="padding-top: 56px;"' if dual else ""
     html = (
         f'<div class="risk-gauge-wrap"{wrap_style}>'

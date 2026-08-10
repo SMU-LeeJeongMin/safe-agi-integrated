@@ -17,7 +17,8 @@ streamlit run Dashboard/main.py
 
 ## 화면 흐름
 Intro ──> 시나리오 선택 ──┬──> F1 대시보드 ([1]~[7] 패널)
-                          ├──> A1 대시보드 ([1]~[7] 패널, F1과 동일 틀)
+                          ├──> A1, F4, A2, E1 대시보드 ([1]~[7] 패널, F1과 동일 구성과 디자인)
+                          ├──> F2, F3, A5, E2 (골격 — scenario_pipeline 정의 추가 시 동일 방식으로 확장)
                           └──> 실시간 모니터링 (BETA)
 
 - 각 시나리오 대시보드는 [1] DTO-1 Input → [2] Feature Engineering → [3] Model Explanation → [4] What-If → [5] MAML 개인화 → [6] DTO-5 Output → [7] InferenceResult 저장의 7개 패널로 구성.
@@ -36,6 +37,10 @@ Dashboard/
 │   ├── registry.py                # 시나리오별 renderer와 외부 파일 후보 경로 (explanation.json 포함)
 │   ├── source_loader.py           # 선택 시나리오 파일만 로드 (mtime 캐시, 9종 대비 상한 18)
 │   ├── router.py                  # 선택 시나리오 page.py만 lazy import
+│   ├── rulebook.py                # scenario_pipeline(params, scenario_spec) 직접 import —
+│   │                              #   What-If 재계산과 화면 설명의 상수 단일 출처 (복사 금지)
+│   ├── trainset.py                # 학습셋 리더: Input/<ID>/synth 우선,
+│   │                              #   없으면 Input/scenario_pipeline/out 통합 CSV를 시나리오별로 잘라 읽기
 │   └── contracts.py               # ScenarioPayload 등 Dashboard 내부 계약
 ├── scenarios/
 │   ├── common.py                  # 뒤로가기, 연결 대기 카드 등 페이지 공통 조각
@@ -49,16 +54,15 @@ Dashboard/
 │   │   ├── personalization_panel.py      # [5]
 │   │   ├── dto5_panel.py          # [6] DTO-5 카드 골격에 F1 필드만 선언
 │   │   └── inferenceresult_panel.py      # [7] 저장 레코드 정의
-│   └── a1/                        # A1 내용: F1과 같은 파일 구성
+│   ├── scenario_kit.py            # F1 패널 디자인을 그대로 따르는 범용 렌더러 (A1, F4, A2, E1 공용)
+│   ├── scenario_views.py          # 시나리오별 화면 구성(ScenarioView) 정의 — 신호, 공식 설명, What-If 지표 등
+│   └── a1/, f4/, a2/, e1/         # F1과 동일한 파일명, 동일한 시그니처 구성 (내용은 scenario_kit 위임)
 │       ├── page.py                # [1]~[7] 패널 조립
-│       ├── mapper.py              # 외부 필드 → 화면 값 연결만 수행
-│       ├── formatting.py          # A1 표기용 포맷 함수
-│       ├── a1_map.py              # 현재 위치와 위험 POI 지도 (공용 지도 골격 호출)
-│       ├── title_panel.py         # 시나리오 헤더 골격에 A1 문구만 선언
+│       ├── title_panel.py         # 시나리오 헤더 골격에 문구만 선언
 │       ├── dto1_input_panel.py    # [1]
 │       ├── feature_engineering_panel.py  # [2]
 │       ├── model_explanation_panel.py    # [3]
-│       ├── whatif_panel.py        # [4]
+│       ├── whatif_panel.py        # [4] 규칙 오라클 재현 재계산 (core/rulebook)
 │       ├── personalization_panel.py      # [5]
 │       ├── dto5_panel.py          # [6]
 │       └── inferenceresult_panel.py      # [7]
@@ -79,6 +83,14 @@ Dashboard/
   - DTO-5: `Model/<ID>/outputs/…json` 등 (환경변수 `SAFE_DASHBOARD_<ID>_DTO5`)
   - 가중치 설명: `Model/<ID>/outputs/explanation.json` (환경변수 `SAFE_DASHBOARD_<ID>_EXPLANATION`, 선택)
 - 파일이 아직 없으면 임의 숫자를 만들지 않고 "데이터 연결 대기" 카드를 표시.
+- 학습셋 관찰: `Input/<ID>/synth`(전용)가 우선이고, 없으면 통합 학습셋을 시나리오별로 잘라 읽음.
+  - 통합 학습셋 경로: `Input/scenario_pipeline/out/all_sessions.csv`(신호) + `all_windows*.csv`(분 단위 정답 라벨)
+  - `.gitignore` 정책상 미커밋(seed 고정 재현 가능). 생성 명령:
+
+    ```bash
+    cd Input/scenario_pipeline
+    python export_dashboard_trainset.py --sessions 60 --minutes 45
+    ```
 
 ## [3] Model Explanation 구성
 패널 흐름: 요약 지표 3개 → Risk_label 등급과 판단 근거(게이지 + 한 줄 요약) → (버튼) 모델 계산 단계 + 기여도 분해 + 학습 가중치 근거. "결과는 위, 계산 과정과 근거 상세는 버튼 안" 구성.

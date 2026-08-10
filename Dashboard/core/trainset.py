@@ -1,4 +1,7 @@
-# Input/<시나리오ID>/synth/ 학습셋 범용 리더
+# 학습셋 범용 리더
+# 1순위: Input/<시나리오ID>/synth/ 전용 학습셋 (F1 방식)
+# 2순위: Input/scenario_pipeline/out/ 통합 산출물을 시나리오별로 잘라 읽기
+#        (all_sessions.csv 세션 신호 + all_windows*.csv 분 단위 정답 라벨)
 
 from __future__ import annotations
 
@@ -11,6 +14,32 @@ import streamlit as st
 
 from core.registry import REPO_ROOT
 from core.source_loader import _fingerprint
+
+# ── scenario_pipeline 통합 산출물 규약 ──
+PIPELINE_OUT_DIR = REPO_ROOT / "Input" / "scenario_pipeline" / "out"
+# 통합 CSV의 active_scenario 값 기준으로 잘라 읽는 시나리오 목록
+PIPELINE_SCENARIOS = ("A1", "F4", "A2", "E1")
+# 통합 세션의 archetype(situation) 화면 표기
+SITUATION_LABELS = {
+    "on_trail": "정상 산행",
+    "viewpoint_peek": "전망 지점 접근",
+    "off_trail_approach": "지정로 이탈 접근",
+    "overload_course": "과부하 코스",
+    "wildlife_zone": "야생동물 구역 통과",
+    "fall_unresponsive": "낙상 및 무응답",
+}
+# 시나리오별 정답 라벨 컬럼 규약 (core.rulebook.LABEL_COLUMNS와 동일 정의를
+# import 순환 없이 유지 — window_features_generic 산출물 컬럼 기준)
+PIPELINE_LABEL_COLUMNS: dict[str, dict[str, Any]] = {
+    "A1": {"scores": ("y_a1", "y_a2"), "rep": "y_a1_rep",
+           "level": "y_a1_level", "label": "y_a1_label"},
+    "F4": {"scores": ("y_f4_course", "y_f4_combined"), "rep": "y_f4_rep",
+           "level": "y_f4_action_code", "label": "y_f4_action"},
+    "A2": {"scores": ("y_a2_zone", "y_a2_combined"), "rep": "y_a2_rep",
+           "level": "y_a2_level", "label": "y_a2_label"},
+    "E1": {"scores": ("y_er1", "y_er2"), "rep": "y_er_rep",
+           "level": "y_e1_level", "label": "y_e1_action", "trigger": "y_e1_trigger"},
+}
 
 # 세션 CSV의 메타 컬럼 (신호 컬럼 추론 시 제외 대상)
 SESSION_META_COLUMNS = ("session_id", "persona_name", "age", "situation", "minute_idx")
@@ -74,8 +103,65 @@ def windows_csv(scenario_id: str) -> Path | None:
     return _first_csv(trainset_root(scenario_id) / "windows")
 
 
+# ── scenario_pipeline 통합 산출물 경로 탐색 ──
+
+def _pipeline_sessions_csv() -> Path | None:
+    if not PIPELINE_OUT_DIR.is_dir():
+        return None
+    candidates = sorted(PIPELINE_OUT_DIR.glob("all_sessions*.csv"))
+    return candidates[0] if candidates else None
+
+
+def _pipeline_labels_csv() -> Path | None:
+    if not PIPELINE_OUT_DIR.is_dir():
+        return None
+    candidates = sorted(PIPELINE_OUT_DIR.glob("all_windows*.csv"))
+    return candidates[0] if candidates else None
+
+
+# 통합 산출물 자동 생성 (Streamlit Cloud 등 clone 직후 환경 대응)
+# .gitignore 정책상 out/ CSV는 미커밋이므로, 파일이 없으면 seed 고정
+# 생성 스크립트를 1회 실행해 로컬과 배포 환경이 같은 데이터를 갖게 한다.
+_PIPELINE_EXPORT_SCRIPT = REPO_ROOT / "Input" / "scenario_pipeline" / "export_dashboard_trainset.py"
+
+
+@st.cache_resource(show_spinner="통합 학습셋 생성 중 (최초 1회, seed 고정 재현)...")
+def _ensure_pipeline_outputs() -> bool:
+    """out/ 산출물 부재 시 export 스크립트를 1회 실행. 성공 여부 반환"""
+    if _pipeline_sessions_csv() is not None and _pipeline_labels_csv() is not None:
+        return True
+    if not _PIPELINE_EXPORT_SCRIPT.exists():
+        return False
+    import subprocess
+    import sys
+
+    try:
+        result = subprocess.run(
+            [sys.executable, str(_PIPELINE_EXPORT_SCRIPT), "--sessions", "60", "--minutes", "45"],
+            cwd=str(_PIPELINE_EXPORT_SCRIPT.parent),
+            capture_output=True,
+            timeout=600,
+        )
+        return result.returncode == 0 and _pipeline_sessions_csv() is not None
+    except Exception:
+        return False
+
+
+def uses_pipeline(scenario_id: str) -> bool:
+    """전용 synth가 없고 통합 산출물로 잘라 읽는 시나리오 여부"""
+    sid = scenario_id.upper()
+    if sid not in PIPELINE_SCENARIOS:
+        return False
+    if sessions_csv(sid) is not None:
+        return False
+    if _pipeline_sessions_csv() is not None:
+        return True
+    # 파일 부재 시 1회 자동 생성 시도 (실패하면 기존 '연결 대기' 흐름 유지)
+    return _ensure_pipeline_outputs() and _pipeline_sessions_csv() is not None
+
+
 def available(scenario_id: str) -> bool:
-    return sessions_csv(scenario_id) is not None
+    return sessions_csv(scenario_id) is not None or uses_pipeline(scenario_id)
 
 
 def _summary(directory: Path) -> dict[str, Any]:
@@ -107,11 +193,43 @@ def _read_csv(path_text: str, fingerprint: tuple[int, int]) -> pd.DataFrame:
     return pd.read_csv(path_text)
 
 
+def _derive_age_band(frame: pd.DataFrame) -> pd.DataFrame:
+    """age 컬럼만 있는 통합 세션에 화면 필터용 age_band(예: 60s) 파생"""
+    if "age" in frame.columns and "age_band" not in frame.columns:
+        ages = pd.to_numeric(frame["age"], errors="coerce")
+        frame = frame.copy()
+        frame["age_band"] = ages.map(
+            lambda a: f"{int(a) // 10 * 10}s" if pd.notna(a) else None
+        )
+    return frame
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def _pipeline_scenario_slice(path_text: str, fingerprint: tuple[int, int], scenario_id: str) -> pd.DataFrame:
+    """통합 세션 CSV를 시나리오별로 잘라 읽는다.
+
+    해당 시나리오를 발동시키는 세션(active_scenario == 시나리오ID)과
+    정상 대조 세션(active_scenario == none)을 함께 포함해
+    등급 상승과 정상 구간을 모두 관찰할 수 있게 구성한다.
+    """
+    frame = _read_csv(path_text, fingerprint)
+    if frame.empty or "active_scenario" not in frame.columns:
+        return pd.DataFrame()
+    mask = frame["active_scenario"].astype(str).isin([scenario_id, "none"])
+    sliced = frame[mask].copy()
+    if "situation" in sliced.columns:
+        sliced["situation"] = sliced["situation"].map(lambda s: SITUATION_LABELS.get(str(s), str(s)))
+    return _derive_age_band(sliced).reset_index(drop=True)
+
+
 def sessions_frame(scenario_id: str) -> pd.DataFrame:
     path = sessions_csv(scenario_id)
-    if path is None:
-        return pd.DataFrame()
-    return _read_csv(str(path), _fingerprint(path))
+    if path is not None:
+        return _read_csv(str(path), _fingerprint(path))
+    if uses_pipeline(scenario_id):
+        pipeline_path = _pipeline_sessions_csv()
+        return _pipeline_scenario_slice(str(pipeline_path), _fingerprint(pipeline_path), scenario_id.upper())
+    return pd.DataFrame()
 
 
 @st.cache_data(show_spinner=False, max_entries=12)
@@ -132,9 +250,21 @@ def _read_minute_labels(path_text: str, fingerprint: tuple[int, int]) -> pd.Data
 
 def minute_labels_frame(scenario_id: str) -> pd.DataFrame:
     path = windows_csv(scenario_id)
-    if path is None:
-        return pd.DataFrame()
-    return _read_minute_labels(str(path), _fingerprint(path))
+    if path is not None:
+        return _read_minute_labels(str(path), _fingerprint(path))
+    if uses_pipeline(scenario_id):
+        labels_path = _pipeline_labels_csv()
+        if labels_path is None:
+            return pd.DataFrame()
+        labels = _read_minute_labels(str(labels_path), _fingerprint(labels_path))
+        if labels.empty or "session_id" not in labels.columns:
+            return pd.DataFrame()
+        sessions = sessions_frame(scenario_id)
+        if sessions.empty or "session_id" not in sessions.columns:
+            return labels
+        keep_ids = set(sessions["session_id"].astype(int).unique())
+        return labels[labels["session_id"].astype(int).isin(keep_ids)].reset_index(drop=True)
+    return pd.DataFrame()
 
 
 @st.cache_resource(show_spinner=False)
@@ -226,12 +356,14 @@ def list_sessions(scenario_id: str) -> list[dict[str, Any]]:
     for session_id, group in frame.groupby("session_id", sort=True):
         head = group.iloc[0]
         persona = head.get("persona_name")
+        gender = head.get("gender")
         metas.append(
             {
                 "session_id": int(session_id),
                 "persona_name": None if pd.isna(persona) else str(persona),
                 "age": head.get("age"),
                 "age_band": None if pd.isna(head.get("age_band")) else str(head.get("age_band")),
+                "gender": None if gender is None or pd.isna(gender) else str(gender),
                 "situation": None if pd.isna(head.get("situation")) else str(head.get("situation")),
                 "rows": int(len(group)),
                 "label": display_session_label(int(session_id), persona),
@@ -274,9 +406,53 @@ def _risk_level_and_label(value: Any) -> tuple[int | None, str | None]:
 ALERT_LEVEL_BY_STATE = {"휴식 권고": 1, "즉시 중단": 2}
 
 
+def _generic_session_dto5(scenario_id: str, rows: pd.DataFrame) -> list[dict[str, Any]]:
+    """F1 외 시나리오의 분 단위 정답 라벨을 DTO-5 유사 구조로 투영한다.
+
+    risk 블록에 시나리오 점수 dict(scores), 대표값, level, label을 싣고
+    E1은 trigger(T-1/T-2/T-3)를 함께 실어 패널에서 그대로 표시한다.
+    """
+    spec = PIPELINE_LABEL_COLUMNS[scenario_id]
+    sequence: list[dict[str, Any]] = []
+    for _, row in rows.iterrows():
+        scores = {
+            col: round(float(row[col]), 4)
+            for col in spec["scores"]
+            if col in rows.columns and not pd.isna(row.get(col))
+        }
+        rep = row.get(spec["rep"])
+        level_raw = row.get(spec["level"])
+        label = row.get(spec["label"])
+        minute = row.get("start_min", row.get("minute_idx"))
+        try:
+            level = int(level_raw) if level_raw is not None and not pd.isna(level_raw) else 0
+        except (TypeError, ValueError):
+            level = 0
+        item: dict[str, Any] = {
+            "uuid": None,
+            "ts": None,
+            "minute": None if pd.isna(minute) else int(minute),
+            "risk": {
+                "scores": scores,
+                "representative": None if rep is None or pd.isna(rep) else round(float(rep), 4),
+                "level": level,
+                "label": "-" if label is None or pd.isna(label) else str(label),
+                "source": "rule_oracle",
+            },
+            "alerts": [],
+        }
+        trigger_col = spec.get("trigger")
+        if trigger_col and trigger_col in rows.columns:
+            trigger = row.get(trigger_col)
+            item["risk"]["trigger"] = None if pd.isna(trigger) else str(trigger)
+        sequence.append(item)
+    return sequence
+
+
 def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
     """분 단위 규칙 오라클 정답을 DTO-5 시퀀스로 투영한다.
 
+    F1 외 시나리오(통합 라벨)는 _generic_session_dto5로 투영한다.
     사용하는 y 컬럼: y_e1, y_e2, y_risk_level, y_fatigue_state (있는 것만).
     ts는 학습셋에 실측 시각이 없으므로 None으로 두며, 차트는 분 index로
     폴백 표기한다. minute 필드에 원본 start_min 또는 minute_idx를 싣는다.
@@ -289,6 +465,10 @@ def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
     rows = session_minute_labels(scenario_id, session_id)
     if rows.empty:
         return []
+
+    sid = scenario_id.upper()
+    if sid in PIPELINE_LABEL_COLUMNS and PIPELINE_LABEL_COLUMNS[sid]["rep"] in rows.columns:
+        return _generic_session_dto5(sid, rows)
 
     sequence: list[dict[str, Any]] = []
     prev_alert_level = 0
@@ -350,7 +530,15 @@ def display_age_group(age: Any) -> str | None:
     return f"{decade}대"
 
 
+PIPELINE_TRAINSET_NOTE = (
+    "통합 학습셋(Input/scenario_pipeline/out)을 {scenario_id} 시나리오 기준으로 잘라 관찰 중: "
+    "위험도와 상태는 규칙 오라클 정답(y) 기준이며 모델 추론 결과가 아닙니다."
+)
+
+
 def trainset_note(scenario_id: str) -> str:
+    if uses_pipeline(scenario_id):
+        return PIPELINE_TRAINSET_NOTE.format(scenario_id=scenario_id)
     return TRAINSET_NOTE.format(scenario_id=scenario_id)
 
 
