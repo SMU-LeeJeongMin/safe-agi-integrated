@@ -44,6 +44,7 @@ def main() -> None:
     query_scenario = _query_value("scenario")
     query_session = _query_value("session")
     query_tick = _query_value("tick")
+    query_source = _query_value("source")
 
     query_applied = False
     if query_page in {"intro", "scenario", "dashboard", "monitor"}:
@@ -57,6 +58,12 @@ def main() -> None:
         # 파라미터를 세션 선택 상태로 옮겨 담아야 클릭한 세션이 유지됨.
         # 재생 위치는 벽시계 기준(wallclock_pos)이라 리로드 후에도 이어서 재생됨.
         st.session_state["monitor_selected_session"] = query_session
+        query_applied = True
+    if query_source:
+        # 세션 링크의 source=live를 세션 상태로 이관
+        # (아래 query_params.clear() 이후에도 monitor가 모드를 복원할 수 있게 함.
+        #  기존에는 clear로 소실되어 링크 클릭 시 시연 모드로 되돌아가는 버그 존재)
+        st.session_state["monitor_source_live"] = (query_source == "live")
         query_applied = True
     if query_tick:
         # 일시정지 중 세션 전환: 동결 tick을 복원해 같은 시점에서 이어 관찰
