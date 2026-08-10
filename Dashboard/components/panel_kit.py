@@ -399,12 +399,17 @@ def render_location_map(
     legend: list[tuple[str, str]] | None = None,
     circle: dict | None = None,
     height: int | None = None,
-) -> None:
+    select_key: str | None = None,
+) -> int | None:
     """현재 위치와 대상 지점을 표시하는 공용 지도.
 
     points: {"lat", "lon", "label", "kind"} 목록. kind가 "current"면 파란 점, 아니면 붉은 점.
+      선택 필드: "color"([r,g,b,a] 점 색 직접 지정), "label_size"(점 위 글씨 크기),
+      "minute"(클릭 연동용 분 인덱스), "grade_hex"(폴백 지도용 색)
     legend: (legend-dot CSS 클래스, 문구) 목록. 예: [("dot-blue", "현재 위치"), ("dot-red", "추천 쉼터")]
     circle: {"lat", "lon", "radius"}를 주면 대상 주변에 반경 원을 함께 그린다.
+    select_key: 지정 시 점 클릭 이벤트를 받아 클릭된 점의 minute 값을 반환
+      (미지원 환경에서는 표시만 하고 None 반환)
     """
     map_df = pd.DataFrame(points)
 
@@ -431,18 +436,33 @@ def render_location_map(
     try:
         import pydeck as pdk
 
-        scatter_df = map_df.copy()
-        scatter_df["color"] = scatter_df["kind"].apply(
-            lambda kind: [46, 107, 53, 215] if kind == "current" else [200, 62, 62, 225]
-        )
-        scatter_df["size"] = scatter_df["kind"].apply(lambda kind: 75 if kind == "current" else 92)
+        # 점 종류별 기본 색상과 크기. 개별 점이 "color", "size"를 지정하면 우선 적용
+        _kind_color = {
+            "current": [46, 107, 53, 215],   # 현재 위치 (진초록)
+            "alert": [200, 62, 62, 235],     # 알림 지점 기본색 (등급 색 미지정 시)
+        }
+        _kind_size = {"current": 75, "alert": 68}
+        records = []
+        for pt in points:
+            rec = dict(pt)
+            rec["color"] = pt.get("color") or _kind_color.get(pt.get("kind"), [200, 62, 62, 225])
+            rec["size"] = pt.get("size") or _kind_size.get(pt.get("kind"), 92)
+            rec["label_size"] = pt.get("label_size") or 15
+            # 마우스오버 툴팁: 지정값 우선, 없으면 점 위 글씨(label) 재사용
+            rec["tooltip"] = pt.get("tooltip") or pt.get("label") or ""
+            if "minute" not in rec:
+                rec["minute"] = None
+            records.append(rec)
+        scatter_df = pd.DataFrame(records)
 
-        text_df = map_df.copy()
+        # 라벨이 있는 점만 위에 작은 글씨 표시 (알림 지점의 등급 표기 등)
+        text_df = scatter_df[scatter_df["label"].astype(str).str.len() > 0].copy()
         text_df["lat"] = text_df["lat"] + 0.00018
 
         layers = [
             pdk.Layer(
                 "ScatterplotLayer",
+                id="map-points",
                 data=scatter_df,
                 get_position="[lon, lat]",
                 get_radius="size",
@@ -454,7 +474,7 @@ def render_location_map(
                 data=text_df,
                 get_position="[lon, lat]",
                 get_text="label",
-                get_size=15,
+                get_size="label_size",
                 get_color=[20, 35, 63, 255],
                 get_text_anchor="middle",
                 get_alignment_baseline="bottom",
@@ -476,35 +496,68 @@ def render_location_map(
                 ),
             )
 
+        # 중심은 현재 위치 우선 (위험 궤적 점이 많아도 시점이 흔들리지 않게)
+        _cur = next((p for p in points if p.get("kind") == "current"), None)
         view_state = pdk.ViewState(
-            latitude=sum(p["lat"] for p in points) / len(points),
-            longitude=sum(p["lon"] for p in points) / len(points),
+            latitude=_cur["lat"] if _cur else sum(p["lat"] for p in points) / len(points),
+            longitude=_cur["lon"] if _cur else sum(p["lon"] for p in points) / len(points),
             zoom=zoom,
             pitch=0,
         )
+        deck = pdk.Deck(
+            map_style=None,
+            initial_view_state=view_state,
+            layers=layers,
+            tooltip={"text": "{tooltip}"},
+        )
+        if select_key:
+            # 점 클릭 이벤트 수신 (Streamlit 1.40 이상). 클릭된 점의 minute 반환
+            try:
+                event = st.pydeck_chart(
+                    deck,
+                    use_container_width=True,
+                    height=height if height else None,
+                    on_select="rerun",
+                    selection_mode="single-object",
+                    key=select_key,
+                )
+                selection = getattr(event, "selection", None)
+                objects = getattr(selection, "objects", None) or {}
+                for rows in objects.values():
+                    for picked in rows:
+                        minute = picked.get("minute") if isinstance(picked, dict) else None
+                        try:
+                            if minute is not None and pd.notna(minute):
+                                return int(minute)
+                        except (TypeError, ValueError):
+                            continue
+            except TypeError:
+                # 구버전 Streamlit: 클릭 연동 없이 표시만 수행
+                st.pydeck_chart(deck, use_container_width=True, height=height if height else None)
+            return None
         st.pydeck_chart(
-            pdk.Deck(
-                map_style=None,
-                initial_view_state=view_state,
-                layers=layers,
-                tooltip={"text": "{label}"},
-            ),
+            deck,
             use_container_width=True,
             height=height if height else None,
         )
+        return None
     except Exception:
         fallback = pd.DataFrame(
             [
                 {
                     "lat": p["lat"],
                     "lon": p["lon"],
-                    "color": "#2e6b35" if p.get("kind") == "current" else "#c83e3e",
-                    "size": 40 if p.get("kind") == "current" else 48,
+                    "color": (
+                        "#2e6b35" if p.get("kind") == "current"
+                        else ("#" + p["grade_hex"]) if p.get("grade_hex") else "#c83e3e"
+                    ),
+                    "size": 40 if p.get("kind") == "current" else 30,
                 }
                 for p in points
             ]
         )
         st.map(fallback, latitude="lat", longitude="lon", color="color", size="size", height=height)
+        return None
 
 
 def to_float_or_none(value: Any):

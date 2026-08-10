@@ -16,6 +16,7 @@ from urllib.parse import quote
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 from components.layout import render_risk_gauge, safe_html
 from components.sidebar import render_sidebar_topbar
@@ -77,6 +78,60 @@ MOUNTAIN_REFS = [
     ("수락산", 37.69, 127.08),
     ("불암산", 37.66, 127.09),
 ]
+
+
+# 지도 알림 지점의 등급 표기: 라벨, 등급 공통 색(session_list의 GRADE_DOT_COLOR와 동일)
+_MAP_GRADE = {
+    1: ("주의", "d99a1b", [217, 154, 27, 235]),
+    2: ("경고", "e07a2f", [224, 122, 47, 235]),
+    3: ("위험", "c83e3e", [200, 62, 62, 240]),
+}
+
+
+def _alert_map_points(payload, pos: int) -> list[dict]:
+    """알림이 발송된 분의 좌표 목록 생성 (지도 표시용).
+
+    분 단위 feature(좌표)와 DTO-5(정식 판정)가 같은 인덱스로 정렬되어 있어
+    알림 발송 분의 위치를 그대로 지도 점으로 변환할 수 있다.
+    점에는 등급 색과 클릭 연동용 분 인덱스(minute)를 포함 (점 위 글씨 없음).
+    리플레이 모드에서는 현재 재생 위치까지만 표시 (미래 미공개).
+    """
+    points: list[dict] = []
+    if payload.features.empty:
+        return points
+    total = min(int(pos) + 1, payload.item_count)
+    for i in range(total):
+        dto5 = payload.dto5_at(i)
+        if not dto5.get("alerts"):
+            continue
+        risk = dto5.get("risk") or {}
+        try:
+            level = int(risk.get("level") or 0)
+        except (TypeError, ValueError):
+            level = 0
+        label, grade_hex, rgba = _MAP_GRADE.get(level, _MAP_GRADE[1])
+        row = payload.row_at(i)
+        lat = to_float(row.get("user_lat"))
+        lon = to_float(row.get("user_lon"))
+        if not lat or not lon:
+            continue
+        # 마우스오버 툴팁: 등급명 아래에 발생 날짜와 시각(KST) 두 줄 표기
+        ts_text = ""
+        ts_raw = dto5.get("ts")
+        if ts_raw:
+            try:
+                ts_text = "\n" + pd.to_datetime(ts_raw, utc=True).tz_convert("Asia/Seoul").strftime("%Y-%m-%d %H:%M")
+            except Exception:
+                ts_text = ""
+        points.append({
+            "lat": lat, "lon": lon,
+            "label": "",                        # 점 위 글씨 없음 (색과 범례로만 구분)
+            "grade": label,
+            "tooltip": f"{label} 알림{ts_text}",
+            "kind": "alert", "color": list(rgba),
+            "grade_hex": grade_hex, "minute": i,
+        })
+    return points
 
 
 def _nearest_mountain(lat: float, lon: float, max_deg: float = 0.09) -> str | None:
@@ -195,6 +250,14 @@ def _render_live_area(
         if user_lat and user_lon:
             points = [{"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"}]
             legend = [("dot-blue", "현재 위치")]
+            # 알림 발송 지점 표시: 어느 위치에서 위험했었는지 확인 (관제 피드백 반영)
+            alert_points = _alert_map_points(payload, pos)
+            if alert_points:
+                points = alert_points + points  # 현재 위치 점이 위에 그려지게 뒤에 배치
+                shown = {pt["grade"] for pt in alert_points}
+                for _lv, (g_label, g_hex, _rgba) in sorted(_MAP_GRADE.items()):
+                    if g_label in shown:
+                        legend.append((f"icon:#{g_hex}:●", f"{g_label} 알림"))
             mountain_name = _nearest_mountain(user_lat, user_lon)
             if mountain_name:
                 legend.append(("icon:#1f7a5a:▲", mountain_name))
@@ -211,7 +274,26 @@ def _render_live_area(
                 )
                 legend.append(("dot-red", "추천 쉼터"))
             # 높이는 우측 컬럼(지표 카드 + 이벤트 주입)과 맞춘 값
-            render_location_map(points=points, zoom=13.5, legend=legend, height=500)
+            selected_minute = render_location_map(
+                points=points, zoom=13.5, legend=legend, height=500,
+                select_key=(
+                    f"monitor_map_sel::{scenario_id}::{target}" if alert_points else None
+                ),
+            )
+            if alert_points:
+                st.markdown(
+                    '<div class="panel-description">지도의 알림 지점을 누르면 아래 알림 발송 로그에서 '
+                    '해당 기록이 선택됩니다.</div>',
+                    unsafe_allow_html=True,
+                )
+            if selected_minute is not None:
+                # 같은 선택이 fragment 주기 재실행마다 반복 처리되지 않게 가드
+                handled_key = f"monitor_map_sel_handled::{scenario_id}::{target}"
+                if st.session_state.get(handled_key) != selected_minute:
+                    st.session_state[handled_key] = selected_minute
+                    # 알림 로그의 목록(radio) 선택값을 클릭된 분으로 지정
+                    st.session_state[f"monitor_alert_sel::{scenario_id}::{target}"] = int(selected_minute)
+                    st.session_state["monitor_scroll_to_alert_log"] = True
         else:
             st.caption("위치 데이터가 연결되면 사용자의 현재 위치 지도가 표시됩니다.")
 
@@ -328,6 +410,16 @@ def _render_live_area(
 
     # 패널 배너 앞 간격: F1 패널 간 규격(96px)과 동일
     st.markdown('<div style="height:96px;"></div>', unsafe_allow_html=True)
+    # 지도 알림 지점 클릭 시 이동 목적지 앵커
+    st.markdown('<div id="monitor-alert-log-anchor"></div>', unsafe_allow_html=True)
+    if st.session_state.pop("monitor_scroll_to_alert_log", False):
+        components.html(
+            """<script>
+            const el = window.parent.document.getElementById('monitor-alert-log-anchor');
+            if (el) { el.scrollIntoView({behavior: 'smooth', block: 'start'}); }
+            </script>""",
+            height=0,
+        )
     _render_alert_log(dto5_sequence, features, pos, scenario_id, target)
 
     st.markdown('<div style="height:96px;"></div>', unsafe_allow_html=True)
