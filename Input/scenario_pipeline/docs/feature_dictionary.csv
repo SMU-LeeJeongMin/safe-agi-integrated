@@ -27,3 +27,11 @@ past_load,context,last,1,F4
 sighting_recency_h,context,last,1,A2
 animal_risk_grade,context,last,1,A2
 hour_of_day,context,last,1,A2·E1
+stress_index,dynamic,mean/max/min/std/slope,5,F2
+descent_speed_mpm,dynamic,mean/max/min/std/slope,5,F3
+dist_to_accident_cluster_m,dynamic,mean/max/min/std/slope,5,A5(작을수록위험)
+altitude_m,context,last,1,F2·A5
+min_to_sunset,context,last,1,F3(작을수록위험)
+expected_descent_min,context,last,1,F3
+accident_cluster_density,context,last,1,A5
+accident_severity,context,last,1,A5

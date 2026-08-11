@@ -29,10 +29,17 @@ RESTING_HR = {
     ("80s", "M"): (60.7, 15.1, 157), ("80s", "F"): ( 69.6, 18.9, 124),
 }
 
-# 연령대별 최대심박 (Fox 220 - 대표나이)
+# 연령대별 최대심박
+#   [변경 2026-08-10] Fox(220-age) → Tanaka(208-0.7·age) 전환.
+#   근거: Fox 는 고연령·고심박군에서 max_hr 과추정 → hr_ratio_maxhr 상향 → 상시 오경보.
+#     60대 평소 144bpm 정상 산행의 '주의' 오경보율 Fox 51% → Tanaka 24% (Phase 3 판단자료).
+#   Fox 는 비교/롤백용으로 보존. 전환 시 F1 feature(hr_ratio_maxhr) 재생성 필요(효준님).
 REP_AGE = {"10s": 15, "20s": 25, "30s": 35, "40s": 45,
            "50s": 55, "60s": 65, "70s": 75, "80s": 85}
-MAX_HR = {band: 220 - age for band, age in REP_AGE.items()}
+MAX_HR_METHOD = "tanaka"        # "tanaka"(active) | "fox"(비교/롤백)
+MAX_HR_FOX = {band: 220 - age for band, age in REP_AGE.items()}
+MAX_HR_TANAKA = {band: int(208 - 0.7 * age + 0.5) for band, age in REP_AGE.items()}
+MAX_HR = MAX_HR_TANAKA if MAX_HR_METHOD == "tanaka" else MAX_HR_FOX
 
 # 프로필 null fallback (성인 20+ 전체, KNHANES 2020-2024)
 FALLBACK = {
@@ -40,10 +47,11 @@ FALLBACK = {
     "M":   (58.5, 13.3, 1586),
     "F":   (60.9, 15.6, 1299),
 }
-FALLBACK_MAX_HR = 155  # 프로젝트 타겟 연령대(60대) 기준. 가정값.
+FALLBACK_MAX_HR = MAX_HR["60s"]  # 프로젝트 타겟 연령대(60대) 기준. 가정값(방식 따라감).
 
 RESTING_SOURCE = "KNHANES 2020-2024 HE_mPLS (60s male: mean58.4 std13.5 n396)"
-MAX_HR_SOURCE = "Fox 220 - representative age"
+MAX_HR_SOURCE = ("Tanaka 208-0.7·age (representative)" if MAX_HR_METHOD == "tanaka"
+                 else "Fox 220 - representative age")
 
 
 def get_baseline(age_band=None, gender=None):

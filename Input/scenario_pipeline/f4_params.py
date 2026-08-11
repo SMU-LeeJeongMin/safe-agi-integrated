@@ -34,9 +34,29 @@ W_DEMAND = {"slope": 0.50, "remaining": 0.30, "difficulty": 0.20}
 # ── capacity (개인 수용력) ────────────────────────────────
 # [PENDING] 국민체력100 체력분포 확인 후 fitness_level 정의 확정.
 ACCU_REF_MIN = 120.0     # F1 rule_ref 와 동일 스케일(동일 입력·동일 해석 원칙)
-CAP_DECAY = 0.40         # 누적 산행으로 수용력이 최대 40% 감쇠
+CAP_DECAY = 0.40         # 누적 산행으로 수용력이 최대 40% 감쇠 (상수 v0)
 CAP_GAIN_LO = 0.60       # 체력 1.0 → demand × 0.60
 CAP_GAIN_HI = 1.40       # 체력 0.0 → demand × 1.40
+
+# ── 체력 감소율 함수 (효준님 담당 항목의 자리) ─────────────
+# [PENDING] 효준님 산출식으로 교체 예정. 아래는 Role A 제안 v0(방향성만).
+#   현재 F4 는 상수 CAP_DECAY(0.40)를 쓴다. 나이·성별별 감쇠가 확정되면
+#   USE_CAP_DECAY_FN=True 로 켜고 이 함수만 교체하면 파이프라인이 따라온다.
+#   ⚠ 기본값은 False — 상수 경로와 수치까지 동일(기존 학습셋/테스트 무회귀).
+#   ⚠ 완전 반영에는 F4_CONTEXT 에 age/gender 추가 + 세션 synth 방출이 선행돼야 한다.
+USE_CAP_DECAY_FN = False
+
+def cap_decay_rate(age, gender, past_load):
+    """나이·성별·누적부하 → 수용력 감쇠율(0~CAP_DECAY_MAX). 클수록 빨리 지침.
+
+    PLACEHOLDER (효준님 교체 지점). 반환은 _f4_scores 의 CAP_DECAY 자리에 들어간다.
+      cap_eff = fit * (1 - decay * accu)
+    """
+    base = CAP_DECAY
+    age_adj = max(0.0, (int(age) - 40)) * 0.004        # 40세 초과분당 감쇠 가속
+    load_adj = max(0.0, min(float(past_load), 1.0)) * 0.10
+    decay = base + age_adj + load_adj
+    return float(min(0.65, decay))                     # 상한(퇴화 방지)
 
 # ── 생체 부담 (F1 재활용) ─────────────────────────────────
 # [CONFIRMED] 규격 임계 준수: 과부하 0.6~0.8, SpO2 95/90.
