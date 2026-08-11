@@ -492,11 +492,12 @@ E1 = ScenarioSpec(
 # ══════════════════════════════════════════════════════════════════
 #  F2 · 위험 점수 임계 초과 → 회복 산행 유도  (상수: f2_params)
 # ══════════════════════════════════════════════════════════════════
-# f2_1 = 0.50·hr_over + 0.30·hr_z + 0.20·stress            (생체·심리)
-# f2_2 = 0.55·f2_1 + 0.20·heat + 0.15·alt + 0.10·accu, ×체력보정 (환경·수용력)
+# f2_1 = 0.30·hr_over + 0.20·hr_z + 0.20·stress + 0.30·fatigue   (생체·심리·피로)
+# f2_2 = 0.60·f2_1 + 0.22·heat + 0.18·alt, ×체력보정                (환경·수용력)
+#        fatigue = 0.55·spo2_drop + 0.45·accu  (검증표 '피로도' 축 — 9차 추가)
 # rep  = max(f2_1, f2_2) → risk level.  ※ y_e2(F1) 회피: y_f2_*
 # ------------------------------------------------------------------
-F2_DYNAMIC = ["hr_ratio_maxhr", "hr_z_personal", "stress_index"]
+F2_DYNAMIC = ["hr_ratio_maxhr", "hr_z_personal", "stress_index", "spo2_min_pct"]
 F2_CONTEXT = ["heat_index", "altitude_m", "fitness_level", "cumulative_min"]
 
 
@@ -504,17 +505,24 @@ def _f2_scores(sig):
     hr_over = _clipv((sig["hr_ratio_maxhr"] - F2P.HR_OVER_LO)
                      / (F2P.HR_OVER_HI - F2P.HR_OVER_LO))
     hr_z = _clipv(sig["hr_z_personal"] / F2P.Z_MAX)
-    stress = _clipv(sig["stress_index"] / F2P.STRESS_REF)
+    # 기기 규격 0~100 → 안정 상한(LO) 이하 0, 높음 하한(HI) 이상 1 포화
+    stress = _clipv((sig["stress_index"] - F2P.STRESS_LO)
+                    / (F2P.STRESS_HI - F2P.STRESS_LO))
+    # 피로도 축 — F1 의 피로 정의에서 저산소·누적시간만 취한다(f2_params 참조)
+    spo2_drop = _clipv((SPO2_REF - sig["spo2_min_pct"]) / SPO2_FLOOR_RANGE)
+    accu = _clipv(sig["cumulative_min"] / ACCU_REF_MIN)
+    wf = F2P.W_F2_FATIGUE
+    fatigue = _clipv(wf["spo2"] * spo2_drop + wf["accu"] * accu)
     w1 = F2P.W_F2_1
-    f2_1 = _clipv(w1["hr"] * hr_over + w1["z"] * hr_z + w1["stress"] * stress)
+    f2_1 = _clipv(w1["hr"] * hr_over + w1["z"] * hr_z + w1["stress"] * stress
+                  + w1["fatigue"] * fatigue)
 
     heat = _clipv((sig["heat_index"] - F2P.HEAT_BASE) / F2P.HEAT_RANGE)
     alt = _clipv((sig["altitude_m"] - F2P.ALT_BASE) / F2P.ALT_SPAN)
-    accu = _clipv(sig["cumulative_min"] / ACCU_REF_MIN)
     fit = _clipv(sig["fitness_level"])
     fit_gain = F2P.FIT_GAIN_HI - (F2P.FIT_GAIN_HI - F2P.FIT_GAIN_LO) * fit
     w2 = F2P.W_F2_2
-    core = w2["bio"] * f2_1 + w2["heat"] * heat + w2["alt"] * alt + w2["accu"] * accu
+    core = w2["bio"] * f2_1 + w2["heat"] * heat + w2["alt"] * alt
     f2_2 = _clipv(core * fit_gain)
     return {"y_f2_risk": _rnd4(f2_1), "y_f2_combined": _rnd4(f2_2)}
 
@@ -535,15 +543,26 @@ def _f2_label(rep):
     return np.vectorize(lambda v: F2P.LEVEL_LABEL[int(v)], otypes=[object])(_f2_level(rep))
 
 
+def _f2_advice(rep):
+    """행동 라벨. 프론트 검증표 통과 기준이 '위험 점수 초과 시 회복 산행 안내'이므로
+    등급만으로 끝내지 않고 행동을 명시한다(F4 y_f4_action·F3 y_f3_action 과 동일 규약).
+    ⚠️ f2_params.RECOVERY_ADVISE_LEVEL 이 8차부터 정의만 되고 미사용이었다 — 9차 Phase 2 연결."""
+    lv = _f2_level(rep)
+    return np.where(lv >= F2P.RECOVERY_ADVISE_LEVEL,
+                    F2P.ADVICE_LABEL[1], F2P.ADVICE_LABEL[0]).astype(object)
+
+
 F2 = ScenarioSpec(
     id="F2", score_fn=_f2_scores,
     score_output_cols=["y_f2_risk", "y_f2_combined"],
     rep_fn=_f2_rep,
-    grades=[("y_f2_level", _f2_level), ("y_f2_label", _f2_label)],
+    grades=[("y_f2_level", _f2_level), ("y_f2_label", _f2_label),
+            ("y_f2_advice", _f2_advice)],
     required_dynamic=F2_DYNAMIC, required_context=F2_CONTEXT,
     rep_col="y_f2_rep",
     note=("복합 위험(심박·스트레스·기상·고도) → 회복 산행. y_e2(F1) 회피 위해 "
-          f"y_f2_* 사용. 컷오프 v0 역산 대기 ({F2P.F2_PARAM_VERSION})."),
+          f"y_f2_* 사용. 컷오프 v0 역산 대기(Phase 3). {F2P.F2_ANCHOR_STATUS} "
+          f"({F2P.F2_PARAM_VERSION})."),
 )
 
 
@@ -699,6 +718,6 @@ REGISTRY = {"F1": F1, "A1": A1, "F4": F4, "A2": A2, "E1": E1,
             "F2": F2, "F3": F3, "A5": A5}
 
 # 정박점이 확보된(=모델 학습에 바로 쓸 수 있는) 시나리오만 추린 뷰
-READY = {"F1": F1, "A1": A1, "F4": F4, "F3": F3}
+READY = {"F1": F1, "A1": A1, "F4": F4, "F3": F3, "F2": F2}
 # 구조 검증용(정박점/신호 미확보) — F2·A5 는 synth 신호 방출 전까지 여기.
-STRUCTURAL_ONLY = {"A2": A2, "E1": E1, "F2": F2, "A5": A5}
+STRUCTURAL_ONLY = {"A2": A2, "E1": E1, "A5": A5}
