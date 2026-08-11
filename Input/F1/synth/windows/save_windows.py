@@ -9,7 +9,22 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _SYNTH = os.path.dirname(_HERE)
 
 # 입력: 이웃한 sessions/ 의 합성 세션, 출력: 이 windows/ 폴더
-SESSIONS_CSV = os.path.join(_SYNTH, "sessions", "synth_sessions.csv")
+# save_sessions.py 는 OUT_DIR = sessions/out/ 에 쓰는데 여기서는 sessions/ 를 읽고
+# 있었다 → 신규 클론에서 재생성이 끊겼다(9차 수정). 환경변수 SESSIONS_OUT 도
+# 존중하고, 구 경로에 파일이 있으면 그것도 받아들인다(기존 로컬 무회귀).
+_CANDIDATES = [
+    os.environ.get("SESSIONS_CSV"),
+    os.path.join(os.environ.get("SESSIONS_OUT",
+                                os.path.join(_SYNTH, "sessions", "out")),
+                 "synth_sessions.csv"),
+    os.path.join(_SYNTH, "sessions", "synth_sessions.csv"),   # 구 경로
+]
+SESSIONS_CSV = next((p for p in _CANDIDATES if p and os.path.exists(p)), None)
+if SESSIONS_CSV is None:
+    raise FileNotFoundError(
+        "합성 세션 CSV 를 찾을 수 없습니다. 먼저 sessions/save_sessions.py 를 "
+        "실행하십시오.\n  탐색 경로: "
+        + "\n             ".join(p for p in _CANDIDATES if p))
 OUT = _HERE
 
 rows = build_windows(SESSIONS_CSV)

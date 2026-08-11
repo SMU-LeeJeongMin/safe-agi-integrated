@@ -310,16 +310,196 @@ def test_e1():
                < list(labels["y_e1_trigger"]).index("T-3"))
 
 
+# ══════════════════════════════════════════════════════════
+#  F3 수용 시나리오 (일몰 → 하산 권고)  · 컷오프 [제안] 검산
+# ══════════════════════════════════════════════════════════
+#  margin = min_to_sunset − expected_descent_min
+#  기대 등급은 f3_params 컷오프를 수식에서 역산한 값이므로, 이 표가 깨지면
+#  컷오프 또는 정규화 폭 중 하나가 바뀐 것이다.
+F3_CASES = [
+    # 이름,               min_to_sunset, expected_descent, 이동속도, 기대라벨
+    ("여유 충분",                170.0,  30.0, 45.0, "정상"),
+    ("여유 잠식 시작",            48.0,  30.0, 45.0, "정상"),      # margin +18
+    ("안전여유 2/3 소진",          39.0,  30.0, 45.0, "하산 준비"),  # margin +9
+    ("일몰 전 하산 불가 경계",      30.0,  30.0, 45.0, "지금 하산"),  # margin 0
+    ("박명 종료 후 하산 확정",       5.0,  30.0, 45.0, "즉시 하산"),  # margin −25
+    ("여유 있으나 급감속",         44.0,  30.0,  9.0, "하산 준비"),  # slow 항 기여
+]
+
+
+def test_f3():
+    from scenario_spec import F3, _f3_scores, _f3_level
+    import f3_params as F3P
+    print("\n[9] F3 수용 시나리오 (일몰 하산 권고)")
+    print(f"     ⚠️ 정박점 상태: {F3P.F3_ANCHOR_STATUS}")
+    mts = np.array([c[1] for c in F3_CASES], float)
+    exd = np.array([c[2] for c in F3_CASES], float)
+    sig = {"min_to_sunset": mts, "expected_descent_min": exd,
+           "sunset_margin_min": mts - exd,
+           "descent_speed_mpm": np.array([c[3] for c in F3_CASES], float)}
+    sc = _f3_scores(sig)
+    rep = sc["y_f3"]
+    lv = _f3_level(rep)
+    # 분단위 검산이므로 window=1 과 동일 (dynamic 이므로 __min/__max 존재)
+    feats = {"sunset_margin_min__min": mts - exd}
+    labels = F3.override_fn(
+        {"y_f3_level": lv,
+         "y_f3_action": np.vectorize(lambda v: F3P.LEVEL_LABEL[int(v)],
+                                     otypes=[object])(lv)}, rep, feats, sc)
+    hits = 0
+    for i, c in enumerate(F3_CASES):
+        got = labels["y_f3_action"][i]; exp = c[-1]; ok = got == exp; hits += ok
+        print(f"     {'o' if ok else 'x'} {c[0]:<22} margin={mts[i]-exd[i]:>6.0f}분 "
+              f"y={rep[i]:.4f} → {got} (기대 {exp})")
+    _check(f"F3 수용 시나리오 {hits}/{len(F3_CASES)}", hits == len(F3_CASES))
+
+    # 단조성: margin 감소 → y 단조 증가
+    sweep = np.arange(140.0, -60.1, -10.0)
+    sw = _f3_scores({"sunset_margin_min": sweep,
+                     "descent_speed_mpm": np.full(len(sweep), 45.0)})["y_f3"]
+    _check("margin 스윕 y 단조 증가(비감소)", bool((np.diff(sw) >= 0).all()))
+
+    # 하드룰: margin ≤ 0 → level ≥ 2 (점수가 낮아도 무조건)
+    mts2 = np.array([30.0, 30.0], float); exd2 = np.array([30.0, 10.0], float)
+    rep2 = np.array([0.0, 0.0])
+    lv2 = _f3_level(rep2)
+    out = F3.override_fn(
+        {"y_f3_level": lv2,
+         "y_f3_action": np.vectorize(lambda v: F3P.LEVEL_LABEL[int(v)],
+                                     otypes=[object])(lv2)}, rep2,
+        {"sunset_margin_min__min": mts2 - exd2}, {})
+    _check("하드룰 margin ≤ 0 → level ≥ 2 (점수 무관)",
+           int(out["y_f3_level"][0]) >= 2 and int(out["y_f3_level"][1]) == 0,
+           f"margin 0 → level {int(out['y_f3_level'][0])} / "
+           f"margin +20 → level {int(out['y_f3_level'][1])}")
+
+    # 하드룰이 조용히 무동작하지 않는가 (8차 결함 재발 방지)
+    try:
+        F3.override_fn({"y_f3_level": lv2, "y_f3_action": np.array(["정상", "정상"], object)},
+                       rep2, {"sunset_margin_min__last": mts2}, {})
+        ok = False
+    except KeyError:
+        ok = True
+    _check("하드룰 집계 컬럼 누락 시 즉시 실패(조용한 무동작 방지)", ok)
+
+
+def test_f3_reachability():
+    """[2b] F3 컷오프 도달 가능성 — 각 등급이 산술적으로 도달 가능한가."""
+    import f3_params as F3P
+    print("\n[2b-F3] F3 컷오프 도달 가능성")
+    wm, ws = F3P.W_F3["margin"], F3P.W_F3["slow"]
+    ymax = wm + ws
+    _check(f"y_f3 이론 최대 {ymax:.2f} ≥ 최상위컷 {F3P.CUT_DANGER}",
+           ymax >= F3P.CUT_DANGER, "margin·slow 동시 포화")
+    # margin 항 단독으로 각 컷에 도달하는 margin 값 역산
+    for nm, cut in (("하산 준비", F3P.CUT_CAUTION), ("지금 하산", F3P.CUT_WARNING),
+                    ("즉시 하산", F3P.CUT_DANGER)):
+        need = cut / wm
+        reach = need <= 1.0
+        mg = F3P.SAFETY_BUFFER_MIN - need * F3P.MARGIN_SPAN
+        _check(f"{nm} 컷 {cut} — margin 단독 도달 {'가능' if reach else '불가'}",
+               reach, f"필요 m_risk={need:.3f} → margin ≤ {mg:.1f}분")
+    # 하드룰과 CUT_WARNING 의 정합: margin 0 이 곧 '지금 하산' 컷이어야 규칙 충돌 없음
+    m0 = wm * ((F3P.SAFETY_BUFFER_MIN - 0.0) / F3P.MARGIN_SPAN)
+    # 불변식: 이동 지연(slow)은 보조 항이므로 단독으로 등급을 올릴 수 없어야 한다
+    _check("slow 항 단독 최대 기여 < CUT_CAUTION",
+           ws < F3P.CUT_CAUTION,
+           f"slow 최대 {ws:.2f} vs 주의컷 {F3P.CUT_CAUTION} "
+           f"(여유 충분한데 정지만으로 하산 권고 방지)")
+    _check("하드룰(margin ≤ 0) ↔ CUT_WARNING 정합",
+           abs(m0 - F3P.CUT_WARNING) < 1e-9,
+           f"margin=0 의 y={m0:.4f} vs CUT_WARNING={F3P.CUT_WARNING}")
+
+
+def test_f3_label_semantics(session_csv=None):
+    """
+    [9c] F3 라벨 성격 판정 — 단조감소 요건 적용 대상인가.
+
+    배경: E1 의 y_e1_action 은 위험등급이 아니라 '에스컬레이션 단계'라서 분포
+    단조감소를 적용하지 않고 **순서(단조 비감소)**를 수용 기준으로 삼았다.
+    F3 의 descent_warning 도 행동 라벨이므로 같은 판단이 필요했다.
+
+    판정: **단조감소 적용**. 근거 2가지.
+      ① descent_warning 은 '여유 소진 정도'와 단조 대응한다 → 위험등급 성격.
+         F4 의 y_f4_action(행동 라벨이지만 단조감소 적용)과 같은 부류.
+      ② 합성 세션 500개에서 세션 내 등급 역행이 0건 → 순서 요건도 동시에 만족.
+         즉 둘 중 어느 기준을 써도 통과하므로 더 엄격한 단조감소를 적용한다.
+
+    ⚠️ 단, ②는 **synth 의 성질**이다. 합성 하이커는 계속 들머리에서 멀어지므로
+    margin 이 단조 감소한다. 실제로는 되돌아서면 margin 이 회복돼 등급이 내려간다.
+    그리고 그것은 정당한 완화다 — E1 의 에스컬레이션 역행(버그)과 성격이 다르다.
+    아래 (b)에서 '하강 허용'을 명시적으로 고정해 둔다.
+    """
+    from scenario_spec import F3, _f3_scores, _f3_level
+    import f3_params as F3P
+    print("\n[9c] F3 라벨 성격 (단조감소 적용 판정)")
+
+    def grade(margin, speed=45.0):
+        sig = {"sunset_margin_min": np.asarray(margin, float),
+               "descent_speed_mpm": np.full(len(margin), speed)}
+        sc = _f3_scores(sig); rep = sc["y_f3"]; lv = _f3_level(rep)
+        out = F3.override_fn(
+            {"y_f3_level": lv,
+             "y_f3_action": np.vectorize(lambda v: F3P.LEVEL_LABEL[int(v)],
+                                         otypes=[object])(lv)},
+            rep, {"sunset_margin_min__min": np.asarray(margin, float)}, sc)
+        return np.asarray(out["y_f3_level"], int)
+
+    # (a) margin 단조 감소 → 등급 단조 비감소 (순서 요건)
+    seq = grade(np.arange(60.0, -40.1, -4.0))
+    _check("margin 단조 감소 시 등급 단조 비감소", bool((np.diff(seq) >= 0).all()),
+           f"{list(seq)}")
+
+    # (b) 되돌아서 margin 회복 → 등급 하강이 **허용**돼야 한다 (E1 과 다른 점)
+    back = np.concatenate([np.arange(20.0, -20.1, -8.0), np.arange(-12.0, 40.1, 8.0)])
+    sq = grade(back)
+    _check("margin 회복 시 등급 하강 허용(정당한 완화)", bool((np.diff(sq) < 0).any()),
+           f"최고 level {sq.max()} → 종료 level {sq[-1]} (E1 역행 버그와 성격 다름)")
+
+    # (c) 실제 세션에서 역행이 발생하는지 — 판정 근거 ②
+    if session_csv and os.path.exists(session_csv):
+        from scenario_spec import REGISTRY
+        out_csv = os.path.join(os.path.dirname(session_csv) or ".", "_f3_sem.csv")
+        try:
+            eng.build_windows_to_csv(session_csv, out_csv, specs=(REGISTRY["F3"],))
+        except KeyError as e:
+            _check("합성 세션 내 등급 역행", False,
+                   f"세션 CSV에 F3 신호 없음(구 사이클 파일?) — 스킵: {str(e)[:80]}")
+            return
+        per = {}
+        with open(out_csv, encoding="utf-8") as fp:
+            for r in csv.DictReader(fp):
+                if int(r["window_size"]) != 5:
+                    continue
+                per.setdefault(r["session_id"], []).append(
+                    (int(r["start_min"]), int(r["y_f3_level"])))
+        bad = 0
+        for v in per.values():
+            v.sort()
+            if (np.diff([x[1] for x in v]) < 0).any():
+                bad += 1
+        _check(f"합성 세션 내 등급 역행 {bad}/{len(per)}", bad == 0,
+               "역행 0 → 순서 요건도 동시 만족 → 단조감소 적용이 타당")
+        os.remove(out_csv)
+    else:
+        _check("세션 CSV 기반 역행 검사", False, "세션 CSV 없음 — 스킵")
+
+
 def test_joint_distributions(session_csv):
     """5개 시나리오 동시 부착 + 등급 분포 요건 확인."""
     from scenario_spec import REGISTRY
-    print("\n[8] 5종 동시 부착 · 등급 분포")
+    print("\n[8] 6종 동시 부착 · 등급 분포")
     if not (session_csv and os.path.exists(session_csv)):
         _check("통합 세션 CSV", False, "없음 — 스킵")
         return
-    specs = tuple(REGISTRY[k] for k in ("F1", "A1", "F4", "A2", "E1"))
+    specs = tuple(REGISTRY[k] for k in ("F1", "A1", "F4", "A2", "E1", "F3"))
     out = os.path.join(os.path.dirname(session_csv), "_joint_check.csv")
-    n, dists = eng.build_windows_to_csv(session_csv, out, specs=specs)
+    try:
+        n, dists = eng.build_windows_to_csv(session_csv, out, specs=specs)
+    except KeyError as e:
+        _check("6종 동시 부착", False,
+               f"세션 CSV 신호 부족(구 사이클 파일?) — 스킵: {str(e)[:80]}")
+        return
     print(f"     windows={n}")
     _grade_dist_check("F1", dists, "y_risk_level", ["정상", "주의", "경고", "위험"])
     _grade_dist_check("A1", dists, "y_a1_label", ["정상", "주의", "경고", "위험"])
@@ -332,6 +512,10 @@ def test_joint_distributions(session_csv):
         xfail=True,
         note="에스컬레이션은 위험등급이 아니라 '단계별 체류시간' — 단조감소 요건 비적용 "
              "(순서는 [7]에서 검증)")
+    # F3 는 행동 라벨이나 '여유 소진 정도'와 단조 대응하므로 단조감소를 적용한다
+    # (F4 의 y_f4_action 과 같은 판단. E1 처럼 체류시간 라벨이 아님)
+    _grade_dist_check("F3", dists, "y_f3_action",
+                      ["정상", "하산 준비", "지금 하산", "즉시 하산"])
     if os.path.exists(out):
         os.remove(out)
 
@@ -352,6 +536,9 @@ def main():
     test_f4()
     test_a2()
     test_e1()
+    test_f3()
+    test_f3_reachability()
+    test_f3_label_semantics(joint)
     test_joint_distributions(joint)
     ok = sum(1 for _, o in _results if o)
     print("\n" + "=" * 66)

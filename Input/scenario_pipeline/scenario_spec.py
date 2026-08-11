@@ -68,6 +68,25 @@ def _rnd4(a):
     return np.vectorize(lambda v: round(float(v), 4))(a)
 
 
+def _require_feats(scenario_id, rule_name, feats, *keys):
+    """
+    하드 룰이 요구하는 집계 컬럼이 실제로 있는지 확인한다.
+
+    ⚠️ 8차 F3 사고 방지용. `if "x__min" in feats:` 형태의 관용구는 신호가 dynamic
+    이 아니라 context 로 분류돼 __min/__max 가 아예 만들어지지 않을 때 **조용히
+    아무 일도 하지 않는다**(하드룰 미발동). 엔진의 _check_columns 와 같은 원칙으로
+    명시적으로 실패시킨다.
+    """
+    miss = [k for k in keys if k not in feats]
+    if miss:
+        raise KeyError(
+            f"[{scenario_id}] 하드룰 '{rule_name}' 이 요구하는 집계 컬럼 없음: "
+            f"{', '.join(miss)}\n"
+            f"  → 해당 신호가 required_context(집계 last)로 분류돼 있지 않은지 확인. "
+            f"__min/__max 를 쓰려면 required_dynamic 이어야 합니다."
+        )
+
+
 @dataclass
 class ScenarioSpec:
     id: str
@@ -197,11 +216,15 @@ def _a1_override(labels, rep, feats, win_scores):
     """
     lv = np.asarray(labels["y_a1_level"], dtype=int).copy()
 
-    if AP.HARD_RULE_AWAY_DOWNGRADE and "approaching_flag__max" in feats:
+    if AP.HARD_RULE_AWAY_DOWNGRADE:
+        _require_feats("A1", "approaching=false → 1단 하향", feats,
+                       "approaching_flag__max")
         away = np.asarray(feats["approaching_flag__max"]) <= 0.0
         lv[away] = np.maximum(lv[away] - 1, 0)
 
-    if AP.HARD_RULE_INNER_RADIUS and "dist_to_hazard_m__min" in feats:
+    if AP.HARD_RULE_INNER_RADIUS:
+        _require_feats("A1", "R_INNER 진입 → level 4", feats,
+                       "dist_to_hazard_m__min")
         inner = np.asarray(feats["dist_to_hazard_m__min"]) <= AP.R_INNER
         lv[inner] = 4
 
@@ -285,7 +308,8 @@ def _f4_action(rep):
 def _f4_override(labels, rep, feats, win_scores):
     """규격 하드 룰: SpO2 위험(90 미만)이면 완화가 아니라 하산."""
     code = np.asarray(labels["y_f4_action_code"], dtype=int).copy()
-    if FP.HARD_RULE_SPO2_DESCEND and "spo2_min_pct__min" in feats:
+    if FP.HARD_RULE_SPO2_DESCEND:
+        _require_feats("F4", "SpO2 하한 → 하산 코스", feats, "spo2_min_pct__min")
         danger = np.asarray(feats["spo2_min_pct__min"]) < FP.SPO2_DANGER
         code[danger] = 2
     labels["y_f4_action_code"] = code
@@ -356,7 +380,9 @@ def _a2_label(rep):
 def _a2_override(labels, rep, feats, win_scores):
     """프론트 통과 기준: 출몰 반경 진입 시 알림 발생 → level ≥ 2(경고)."""
     lv = np.asarray(labels["y_a2_level"], dtype=int).copy()
-    if AP2.HARD_RULE_SIGHT_RADIUS and "dist_to_sighting_m__min" in feats:
+    if AP2.HARD_RULE_SIGHT_RADIUS:
+        _require_feats("A2", "출몰 반경 진입 → level ≥ 2", feats,
+                       "dist_to_sighting_m__min")
         inside = np.asarray(feats["dist_to_sighting_m__min"]) <= AP2.R_SIGHT_INNER
         lv[inside] = np.maximum(lv[inside], 2)
     labels["y_a2_level"] = lv
@@ -435,7 +461,9 @@ def _e1_override(labels, rep, feats, win_scores):
     if EP.HARD_RULE_TWO_SIGNALS:
         lv[multi] = np.maximum(lv[multi], 2)
 
-    if EP.HARD_RULE_NO_RESPONSE and "no_response_dur_min__max" in feats:
+    if EP.HARD_RULE_NO_RESPONSE:
+        _require_feats("E1", "무응답 지속 → 에스컬레이션", feats,
+                       "no_response_dur_min__max")
         nr = np.asarray(feats["no_response_dur_min__max"])
         lv[multi & (nr >= EP.T2_NO_RESPONSE_MIN)] = 3
         lv[multi & (nr >= EP.T3_NO_RESPONSE_MIN)] = 4
@@ -525,12 +553,26 @@ F2 = ScenarioSpec(
 # margin = min_to_sunset − expected_descent_min
 # f3 = 0.80·clip((BUFFER−margin)/SPAN) + 0.20·느린이동 ; 하드룰 margin≤0 → level≥2
 # ------------------------------------------------------------------
-F3_DYNAMIC = ["descent_speed_mpm"]
-F3_CONTEXT = ["min_to_sunset", "expected_descent_min"]
+# min_to_sunset·expected_descent_min 은 분마다 변하는 시변 신호이며, 하드룰이
+# __min/__max 를 참조한다 → context(집계 last)가 아니라 dynamic 이어야 한다.
+# (8차 v0 은 context 로 등록해 하드룰이 무동작했다. f3_params 상단 변경 이력 참조)
+# margin 을 상류에서 신호로 방출받는다(E1 impact_latch 원칙 계승). 이유 2가지.
+#  (a) 하드룰이 정확해진다 — feats 로 min(a)−max(b) 를 쓰면 min(a−b) 의 하한이라
+#      위험 방향으로 과대 발동한다(창 13분에서 실측 146건). __min 이 곧 최악 분.
+#  (b) 컬럼 낭비 제거 — min_to_sunset 은 창 안에서 기울기 −1 직선이라 mean/max/min
+#      이 사실상 동일했다(실측 std 232.22 동일, |corr(y)| 0.283~0.284).
+F3_DYNAMIC = ["descent_speed_mpm", "sunset_margin_min"]
+# 원 신호는 context(last)로 유지 — margin 이 같아도 '늦은 시각'과 '먼 거리'는 다른
+# 상황이므로 모델에 분리해 준다. hour_of_day 는 시각 맥락.
+# ⚠️ required_context 를 빈 리스트로 두면 ScenarioSpec.signals() 의
+#    `required_context or CONTEXT_SIGNALS` 때문에 F1 기본 context 를 조용히 요구한다.
+F3_CONTEXT = ["min_to_sunset", "expected_descent_min", "hour_of_day"]
 
 
 def _f3_scores(sig):
-    margin = sig["min_to_sunset"] - sig["expected_descent_min"]
+    # margin 은 상류 신호. min_to_sunset − expected_descent_min 을 여기서 다시
+    # 계산하지 않는다(정의 이중화 금지 — 상류/오라클이 어긋나면 추적 불가).
+    margin = sig["sunset_margin_min"]
     m_risk = _clipv((F3P.SAFETY_BUFFER_MIN - margin) / F3P.MARGIN_SPAN)
     slow = _clipv((F3P.DESCENT_SLOW_REF_MPM - sig["descent_speed_mpm"])
                   / F3P.DESCENT_SLOW_REF_MPM)
@@ -556,12 +598,17 @@ def _f3_action(rep):
 
 
 def _f3_override(labels, rep, feats, win_scores):
-    """하드 룰: 일몰 전 하산 불가(margin ≤ 0) → level ≥ 2(지금 하산)."""
+    """
+    하드 룰: 일몰 전 하산 불가(margin ≤ 0) → level ≥ 2(지금 하산).
+
+    윈도우 내 **최악 분**을 기준으로 본다. margin 이 상류 신호이므로
+    sunset_margin_min__min 이 곧 min(margin) — 근사 없는 정확식이다.
+    """
     lv = np.asarray(labels["y_f3_level"], dtype=int).copy()
-    if F3P.HARD_RULE_PAST_SUNSET \
-            and "min_to_sunset__min" in feats and "expected_descent_min__max" in feats:
-        past = (np.asarray(feats["min_to_sunset__min"])
-                - np.asarray(feats["expected_descent_min__max"])) <= 0
+    if F3P.HARD_RULE_PAST_SUNSET:
+        _require_feats("F3", "margin ≤ 0 → level ≥ 2", feats,
+                       "sunset_margin_min__min")
+        past = np.asarray(feats["sunset_margin_min__min"]) <= 0
         lv[past] = np.maximum(lv[past], 2)
     labels["y_f3_level"] = lv
     labels["y_f3_action"] = np.vectorize(
@@ -575,8 +622,9 @@ F3 = ScenarioSpec(
     grades=[("y_f3_level", _f3_level), ("y_f3_action", _f3_action)],
     required_dynamic=F3_DYNAMIC, required_context=F3_CONTEXT,
     override_fn=_f3_override, rep_col="y_f3_rep",
-    note=("일몰 여유(margin) 기반 하산 권고 → descent_warning. "
-          f"KASI 일몰 앵커, synth 방출 대기 ({F3P.F3_PARAM_VERSION})."),
+    note=("일몰 여유(margin) 기반 하산 권고 → descent_warning. synth 방출 완료. "
+          "일몰 정박점은 KASI API 미연결(PLACEHOLDER), 컷오프는 [제안]·승인 대기 "
+          f"({F3P.F3_PARAM_VERSION})."),
 )
 
 
@@ -625,7 +673,9 @@ def _a5_label(rep):
 def _a5_override(labels, rep, feats, win_scores):
     """하드 룰: 사고 클러스터 핵심 반경 진입 → level ≥ 2(경고)."""
     lv = np.asarray(labels["y_a5_level"], dtype=int).copy()
-    if A5P.HARD_RULE_CLUSTER_RADIUS and "dist_to_accident_cluster_m__min" in feats:
+    if A5P.HARD_RULE_CLUSTER_RADIUS:
+        _require_feats("A5", "클러스터 핵심 반경 진입 → level ≥ 2", feats,
+                       "dist_to_accident_cluster_m__min")
         inner = np.asarray(feats["dist_to_accident_cluster_m__min"]) <= A5P.R_CLUSTER_INNER
         lv[inner] = np.maximum(lv[inner], 2)
     labels["y_a5_level"] = lv
@@ -649,6 +699,6 @@ REGISTRY = {"F1": F1, "A1": A1, "F4": F4, "A2": A2, "E1": E1,
             "F2": F2, "F3": F3, "A5": A5}
 
 # 정박점이 확보된(=모델 학습에 바로 쓸 수 있는) 시나리오만 추린 뷰
-READY = {"F1": F1, "A1": A1, "F4": F4}
-# 구조 검증용(정박점/신호 미확보) — F2·F3·A5 는 synth 신호 방출 전까지 여기.
-STRUCTURAL_ONLY = {"A2": A2, "E1": E1, "F2": F2, "F3": F3, "A5": A5}
+READY = {"F1": F1, "A1": A1, "F4": F4, "F3": F3}
+# 구조 검증용(정박점/신호 미확보) — F2·A5 는 synth 신호 방출 전까지 여기.
+STRUCTURAL_ONLY = {"A2": A2, "E1": E1, "F2": F2, "A5": A5}
