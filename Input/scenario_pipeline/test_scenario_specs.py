@@ -578,8 +578,10 @@ def test_f2_reachability(session_csv):
         contrib_max = min(max((edge - lo) / (hi - lo), 0.0), 1.0)
         if contrib_max <= 0.0:
             dead.append(k)
+        # 감소 방향 축은 '상한'이 아니라 '하한'이 부하 방향이므로 표기를 구분한다
+        label = "실측 상한" if hi > lo else "실측 하한"
         _check(f"축 발동 가능 {k}", contrib_max > 0.0,
-               f"실측 상한 {o_hi:.1f} vs 기여0 지점 {lo:.1f}/포화 {hi:.1f} "
+               f"{label} {edge:.1f} vs 기여0 지점 {lo:.1f}/포화 {hi:.1f} "
                f"→ 최대 기여 {contrib_max:.3f}",
                xfail=(contrib_max <= 0.0))
     if dead:
