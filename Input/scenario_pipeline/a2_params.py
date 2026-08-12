@@ -55,3 +55,38 @@ CUT_DANGER = 0.70
 LEVEL_LABEL = {0: "정상", 1: "주의", 2: "경고", 3: "위험"}
 
 HARD_RULE_SIGHT_RADIUS = True   # R_SIGHT_INNER 진입 → level ≥ 2(경고)
+
+
+# ══════════════════════════════════════════════════════════════
+#  동물 위험등급 표 — animal_risk_grade(0~1) 입력 정의
+# ══════════════════════════════════════════════════════════════
+# [TEAM_DEFINED] 외부 확보 대기가 풀려 Role A가 정의(A1/F4 팀정의 상수와 동일 취급).
+#   _a2_scores 의 animal_risk_grade 입력을 이 표에서 유도한다(현재 그 입력의 출처가 없었음).
+#   축: 종별 기본위험 × 공격성 × 개체수 × 계절가중.  ※ A2 는 여전히 STRUCTURAL_ONLY
+#   (등급표만으로는 dist_to_sighting_m 공간신호를 못 만든다 — 목격 좌표 확보 후 y 생성).
+BASE_RISK   = {"high": 1.00, "mid": 0.60, "low": 0.30}
+AGGR_FACTOR = {"active": 1.00, "avoid": 0.70}   # 회피종 하향
+HERD_FACTOR = {"solo": 1.00, "group": 1.20}     # 무리 상향(상한 클립)
+SEASON_BOOST, SEASON_BASE = 1.25, 1.00          # 번식기·동면 전후·활동기 가중
+
+ANIMAL_RISK_TABLE = {
+    "곰":     dict(base="high", aggr="active", herd="solo",  active_months=[6, 7, 8, 10, 11], note="반달가슴곰. 새끼 동반 시 특히 위험."),
+    "멧돼지": dict(base="high", aggr="active", herd="group", active_months=[11, 12, 1],       note="새끼 동반·무리 시 돌진."),
+    "들개":   dict(base="mid",  aggr="active", herd="group", active_months=[],               note="유기견 무리. 규모에 비례."),
+    "독사":   dict(base="mid",  aggr="avoid",  herd="solo",  active_months=[4, 5, 6, 7, 8, 9, 10], note="살모사 등. 접근 시 방어 교상."),
+    "고라니": dict(base="low",  aggr="avoid",  herd="solo",  active_months=[],               note="대개 회피."),
+    "너구리": dict(base="low",  aggr="avoid",  herd="solo",  active_months=[],               note="회피종. 질병 매개 참고."),
+}
+GRADE_BINS   = (0.50, 0.85)          # 저<0.50 / 중 / 고≥0.85
+GRADE_LABELS = ("저", "중", "고")
+
+def animal_risk_grade(species, month=None):
+    """종·월 → animal_risk_grade [0,1] (_a2_scores 입력을 유도). [TEAM_DEFINED]"""
+    sp = ANIMAL_RISK_TABLE[species]
+    g = BASE_RISK[sp["base"]] * AGGR_FACTOR[sp["aggr"]] * HERD_FACTOR[sp["herd"]]
+    g *= SEASON_BOOST if (month is not None and month in sp["active_months"]) else SEASON_BASE
+    return min(1.0, g)
+
+def animal_risk_label(species, month=None):
+    g = animal_risk_grade(species, month)
+    return GRADE_LABELS[2] if g >= GRADE_BINS[1] else (GRADE_LABELS[1] if g >= GRADE_BINS[0] else GRADE_LABELS[0])

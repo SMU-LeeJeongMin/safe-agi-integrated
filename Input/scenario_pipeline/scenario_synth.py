@@ -6,6 +6,14 @@ scenario_synth.py — 5개 시나리오 통합 세션 합성
 아키타입이 어느 시나리오를 '발동'시킬지 정하고, 나머지 신호는 정상 baseline 을
 유지한다. 덕분에 specs 를 어떻게 조합해도 같은 세션 CSV 를 쓸 수 있다.
 
+⚠️ 불변식의 적용 범위 (9차 정정)
+  '한 세션은 한 시나리오만 발동' 은 **공간 앵커에만** 성립한다. A2 출몰 지점은
+  경로 밖 2~5km 에 두면 되지만, **해는 모든 세션이 공유한다**. 시각을 조작해
+  격리하려 하면 일몰이 정오로 오는 비현실적 데이터가 나온다(9차에 실제로 발생).
+  → F3 는 시각 기반 시나리오이므로, 늦은 시각에 입산한 세션은 아키타입과 무관하게
+    정당하게 F3 하산 권고 대상이다. 이는 오염이 아니라 시나리오 간 정합이다.
+    발생 건수는 meta.f3_risk_from_other_archetypes 에 감사 기록한다.
+
   build_windows_to_csv(sessions.csv, out.csv, specs=(F1, A1, F4, A2, E1))
 
 공간 신호(A1)와 지형·고도는 a1_session_synth 를 그대로 재사용한다(중복 구현 금지).
@@ -34,6 +42,9 @@ import a1_params as AP
 import f4_params as FP
 import a2_params as AP2
 import e1_params as EP
+import f3_params as F3P
+import f2_params as F2P
+import kasi_sunset as KASI
 
 # ── 아키타입: 어느 시나리오를 발동시키는가 ────────────────
 ARCHETYPES = [
@@ -44,23 +55,35 @@ ARCHETYPES = [
     ("overload_course",    0.17, "F4",  None),
     ("wildlife_zone",      0.15, "A2",  None),
     ("fall_unresponsive",  0.15, "E1",  None),
+    # F3 — 세션 시작 margin 을 목표대로 역산해 배치(f3_params.MARGIN_TARGET_*)
+    ("sunset_delayed",     0.12, "F3",  None),   # 지연 → 하산 준비 대역
+    ("sunset_critical",    0.05, "F3",  None),   # 심각 → 지금/즉시 하산 대역
+    # F2 — 목표 점수를 컷오프에서 역산해 부하 궤적을 만든다(f2_params.TARGET_SCORE_AT_CUT).
+    #      생체는 부분 부하로 묶여 있으므로 F1 경고 대역에 들어가지 않는다.
+    ("f2_moderate",        0.12, "F2",  None),   # 주의 대역 (복합 부하 경미)
+    ("f2_combined",        0.08, "F2",  None),   # 경고~위험 대역 (복합 부하 누적)
 ]
 
 # 전 시나리오 신호 (엔진이 스펙 합집합으로 골라 쓴다)
 DYN = ["hr_mean_bpm", "hr_ratio_maxhr", "hr_z_personal", "spo2_min_pct",
+       "stress_index",
        "steps_1min", "speed_mean_mpm",
        "dist_to_hazard_m", "off_trail_dist_m", "slope_deg", "approaching_flag",
        "accident_density",
        "remaining_dist_m", "trail_difficulty",
        "dist_to_sighting_m", "motion_anomaly",
        "impact_g", "impact_peak_g", "impact_recency_min",
-       "no_motion_dur_min", "no_response_dur_min"]
+       "no_motion_dur_min", "no_response_dur_min",
+       "min_to_sunset", "expected_descent_min", "descent_speed_mpm",
+       "sunset_margin_min"]
 CTX = ["cumulative_min", "heat_index", "accident_prior", "age_risk_weight",
        "fitness_level", "past_load",
        "sighting_recency_h", "animal_risk_grade", "hour_of_day"]
 META = ["session_id", "minute_idx", "persona_name", "age", "gender", "situation",
         "active_scenario", "user_lat", "user_lon", "altitude_m", "hazard_type",
-        "label_origin", "param_versions"]
+        "label_origin", "param_versions",
+        "clock_min", "sunset_clock_min", "twilight_end_clock_min",
+        "descent_dist_m"]
 
 ANCHORS = {
     "A1_hazard_poi": "PLACEHOLDER (청계산 POI CATE_CD 재검증 대기)",
@@ -73,7 +96,158 @@ ANCHORS = {
     "A2_animal_grade": "PENDING (동물 위험등급 safe_db 부재 — 외부 확보 필요)",
     "E1_impact": "PENDING (낙상 실측 없음, 공개 낙상 3종 상업 라이선스 제외)",
     "E1_no_response": "PENDING (앱 응답 로그 없음 — iNavi 필수)",
+    "F3_sunset": KASI.ACTIVE_PROVIDER.anchor_origin,
+    "F3_civil_twilight": "PLACEHOLDER (시민박명 종료 = 일몰+30분 근사)",
+    "F3_terrain_shade": ("PLACEHOLDER (지형 차폐 상수 −20분, 근거 없음. "
+                         "f3_params.terrain_shade_min 스텁 대기 — DEM 음영 별건)"),
+    "F3_descent_speed": ("PROJECT_DERIVED (GPS 관측 속도 × 1.0. GIS FLINK 방향별 "
+                         "소요시간 FW_TM/BW_TM 확인 전 배수 미적용)"),
+    "F3_descent_dist": "PROJECT_DERIVED (등산로 폴리라인 호장 기준 들머리 잔여거리)",
+    "F2_stress": F2P.F2_ANCHOR_STATUS,
+    "max_hr": ("OFFICIAL_DERIVED:Tanaka 208−0.7·age "
+               "(정본 baseline_reference.MAX_HR_METHOD, Fox 롤백 가능)"),
 }
+
+
+def _rolling_mean(a, w):
+    """관측 하산 속도 평활. 앞쪽은 첫 값으로 패딩(창 길이 유지)."""
+    if w <= 1:
+        return np.asarray(a, float).copy()
+    a = np.asarray(a, float)
+    pad = np.concatenate([np.full(w - 1, a[0]), a])
+    return np.convolve(pad, np.ones(w) / w, mode="valid")
+
+
+def _causal_speed_estimate(sp, min_samples):
+    """시점 t 까지의 관측만으로 개인 이동속도를 추정(확장 중위). 길이 n 배열 반환.
+
+    비인과 추정(세션 전체 중위)을 쓰면 학습셋에 미래 정보가 새고 실서비스에서
+    재현되지 않는다. 표본이 min_samples 미만인 초반은 관측 평균으로 대체한다.
+    """
+    sp = np.asarray(sp, float)
+    out = np.empty(len(sp))
+    for t in range(len(sp)):
+        seen = sp[:t + 1]
+        pos = seen[seen > 0]
+        if pos.size >= min_samples:
+            out[t] = float(np.median(pos))
+        elif pos.size:
+            out[t] = float(pos.mean())
+        else:
+            # 아직 이동 관측 없음 → 실측 기준 보행속도로 대체(매직넘버 금지)
+            out[t] = F3P.GIS_FLINK_WALK_SPEED_MPM
+    return out
+
+
+def _stress_index(rng_s, hr_ratio, psycho=None):
+    """기기(Galaxy Watch/삼성헬스) 산출 스트레스 점수 0~100 를 모사해 방출한다.
+
+    ⚠️ HRV 로 유도하지 않는다. 파이프라인에 RR/RMSSD 신호가 없고, 심박에서 유도하면
+       f2_1 이 심박 단독함수로 붕괴해 F2 가 F1 과 구별되지 않는다(f2_params §정의 참조).
+       따라서 '부분 결합 + 독립 성분' 2성분으로 방출한다.
+         · 부하 결합분 : 기기 지표가 등산 부하에 혼입되는 실제 특성(계수 < 1)
+         · 독립 성분   : 자율신경/심리 변동 — 심박과 무상관. F2 축의 존재 근거
+    ⚠️ 인과성: 시점 t 는 t 이하 관측만 참조한다(후행창 평활). 세션 전체 통계 금지.
+
+    rng_s  : **세션 전용 독립 스트림**. 공용 rng 를 쓰면 이후 추첨이 밀려 기존
+             시나리오 신호가 전부 바뀐다(F1 세션 동치 파괴).
+    psycho : 아키타입 고유 심리 부하 가산항(길이 n). None 이면 0.
+    """
+    n = len(hr_ratio)
+    base = float(rng_s.uniform(*F2P.STRESS_BASE_RANGE))
+    # 부하 결합: hr_ratio 를 F2 과부하 대역(LO~HI)으로 정규화한 값에 결합계수 적용
+    exert = np.clip((np.asarray(hr_ratio, float) - F2P.HR_OVER_LO)
+                    / (F2P.HR_OVER_HI - F2P.HR_OVER_LO), 0.0, 1.0)
+    coupled = (F2P.STRESS_EXERTION_COUPLING
+               * (F2P.STRESS_SCALE_MAX - base) * exert)
+    auto = rng_s.normal(0.0, F2P.STRESS_AUTONOMIC_SD, n)
+    raw = base + coupled + auto + (0.0 if psycho is None else np.asarray(psycho, float))
+    # 아키타입이 목표 궤적을 지정한 경우, 2성분 모델을 버리지 않고 **잔차만** 주입한다.
+    # (target 을 그대로 대입하면 부하 결합 특성이 사라져 실서비스 신호와 성격이 달라진다)
+    sm = _rolling_mean(raw, F2P.STRESS_SMOOTH_WINDOW_MIN)   # 후행창 → 인과적
+    return np.clip(sm, 0.0, F2P.STRESS_SCALE_MAX)
+
+
+def f2_load_signals(u, fitness=None, accu_min=None, altitude=None):
+    """복합 부하 계수 u∈[0,1] → F2 가 읽는 7신호 dict(길이 = len(u)).
+
+    각 축은 `F2P.LOAD_AXES` 의 (기여0, 포화) 단점을 `F2P.AXIS_LOAD_SHARE` 비율만큼
+    선형 이동한다. 생체 share < 1 인 이유는 F2 고유 영역 조건이다(f2_params 참조).
+    """
+    u = np.atleast_1d(np.asarray(u, float))
+    n = len(u)
+    out = {}
+    for k, (lo, hi) in F2P.LOAD_AXES.items():
+        out[k] = lo + F2P.AXIS_LOAD_SHARE[k] * u * (hi - lo)
+    # ⚠️ 고도는 국내 저산에서 실현 불가(실측 상한 791m < ALT_BASE 800m)이므로 역산에서
+    #    기여 0 으로 고정한다. 1500m 를 가정하면 세션이 목표 점수에 못 미친다.
+    out["altitude_m"] = np.full(
+        len(u), F2P.ALT_BASE if altitude is None else altitude, float)
+    out["fitness_level"] = np.full(
+        n, F2P.LOAD_FITNESS_REF if fitness is None else fitness, float)
+    out["cumulative_min"] = np.full(
+        n, F2P.LOAD_ACCU_REF_MIN if accu_min is None else accu_min, float)
+    return out
+
+
+def f2_rep_at_load(u, **kw):
+    """점수 공식은 scenario_spec 단일 출처를 그대로 호출한다(공식 이중 정의 금지)."""
+    from scenario_spec import _f2_scores, _f2_rep
+    return _f2_rep(_f2_scores(f2_load_signals(u, **kw)))
+
+
+def f2_load_for_score(target, tol=1e-4, **kw):
+    """목표 점수 → 부하 계수 u 역산(이분탐색). 도달 불가면 None 을 돌려준다.
+
+    ⚠️ 목표는 `F2P.TARGET_SCORE_AT_CUT` 처럼 **컷오프에서 유도된 값**을 넣는다.
+       점수를 직접 하드코딩하면 Phase 3 컷오프 역산 때 세션 설계가 무효가 된다.
+    """
+    if float(f2_rep_at_load(1.0, **kw)[0]) < target:
+        return None                     # 축을 다 밀어도 목표 미달 — 상수/컷오프 문제
+    lo, hi = 0.0, 1.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if float(f2_rep_at_load(mid, **kw)[0]) < target:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < tol:
+            break
+    return (lo + hi) / 2
+
+
+def f2_load_profile(rng_s, n, u_peak, recover_ratio=0.45, plateau=0.30):
+    """F2 부하 궤적 — 0 → 정점(u_peak) → 회복. F2 서사가 '복합 위험 → 회복 산행'이므로
+    정점 이후 강도를 낮춘 구간을 반드시 남긴다(등급 하강은 정당한 완화 — F3 [9c] 판정과
+    같은 성격이다). 정점 위치만 추첨하고 형상은 고정한다.
+    """
+    t = np.arange(n, dtype=float)
+    hold = plateau * (n - 1)                       # 목표 대역 체류 구간
+    p0 = float(rng_s.uniform(0.40, 0.55)) * (n - 1)
+    p1 = min(p0 + hold, n - 1.0)
+    up = np.clip(t / max(p0, 1.0), 0.0, 1.0)
+    down = np.clip((t - p1) / max(n - 1 - p1, 1.0), 0.0, 1.0)
+    u = u_peak * np.minimum(up, 1.0) * (1.0 - (1.0 - recover_ratio) * down)
+    return np.clip(u, 0.0, 1.0)
+
+
+def _trail_arc_length(tlat, tlon):
+    """등산로 폴리라인의 누적 호장(m). index 0 = 들머리로 간주.
+    ⚠️ 실측 trail_network.json 연결 시 노드 순서가 들머리→정상 방향인지 확인 필요."""
+    seg = haversine_m(tlat[:-1], tlon[:-1], tlat[1:], tlon[1:])
+    return np.concatenate([[0.0], np.cumsum(seg)])
+
+
+# 비발동 세션 입산 시각 가중 — 오전 집중.
+# ⚠️ PLACEHOLDER: 6~19시 균등은 '21%가 실효 일몰 이후 입산'이라는 비현실적 분포가
+#    되므로 교체. 실효 암전(≈19:30) 이후 입산은 1% 미만으로 둔다 — 드물지만 실재하는
+#    경우이며, 학습 표본으로는 --focus F3 보강셋에서 확보한다.
+#    국립공원 입산 시각 통계 확보 시 실분포로 대체(별건 과제).
+_START_HOURS = np.arange(6, 20)
+_START_W = np.array([3, 8, 12, 14, 13, 10, 8, 6, 5, 4, 2, 1, 0.5, 0.2], float)
+_START_W = _START_W / _START_W.sum()
+# A2 박명 시간대 — 새벽(5·6시) 4 : 해질녘(17·18시) 1
+_A2_TWILIGHT_HOURS = [5, 5, 5, 5, 6, 6, 6, 6, 17, 18]
 
 
 def _session_sighting(rng, lat, lon, active):
@@ -110,28 +284,68 @@ def _fitness_level(rng, age, past_load):
 
 
 def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
-                   data_dir="data", seed=20260804):
+                   data_dir="data", seed=20260804, focus=None, focus_boost=4.0):
+    """focus: 발동 시나리오 id 목록(예: ["F3"]). 해당 아키타입 비율을 focus_boost 배로
+    올려 **시나리오별 보강 학습셋**을 만든다. 상위 등급 표본이 얇은 문제(F3 즉시 하산
+    0.66%)를 클래스 밸런싱으로 풀기 위한 것 — 균형 세션셋과 별도로 생성해 쓴다.
+    ⚠️ 보강셋은 등급 분포 단조감소 요건 대상이 아니다(의도적 편향). meta 에 기록된다."""
     rng = np.random.default_rng(seed)
     ctx = A1S.load_geo_context(data_dir)
     trail_lon0 = float(ctx["trail_lon"][0])
-    probs = np.array([a[1] for a in ARCHETYPES], float); probs /= probs.sum()
+    tlat, tlon = ctx["trail_lat"], ctx["trail_lon"]
+    trail_arc = _trail_arc_length(tlat, tlon)
+    focus = [f.upper() for f in (focus or [])]
+    probs = np.array([a[1] for a in ARCHETYPES], float)
+    if focus:
+        # ⚠️ 오타·미구현 시나리오를 조용히 통과시키면 균형셋과 동일한 데이터가
+        #    '분포 요건 면제 보강셋'으로 잘못 표기된다(9차 Phase 2 발견).
+        known = {a[2] for a in ARCHETYPES if a[2]}
+        unknown = [f for f in focus if f not in known]
+        if unknown:
+            raise ValueError(
+                f"--focus 대상 아키타입이 없습니다: {unknown}\n"
+                f"  발동 시나리오를 가진 아키타입: {sorted(known)}\n"
+                f"  → 해당 시나리오의 아키타입을 ARCHETYPES 에 먼저 추가하세요.")
+        for i, a in enumerate(ARCHETYPES):
+            if a[2] in focus:
+                probs[i] *= focus_boost
+    probs = probs / probs.sum()
+
+    # ── 아키타입 배정: 확률 추첨 → 정원 배정 ─────────────────
+    # ⚠️ 9차 Phase 3: 확률 추첨의 표본 편차가 분포 요건을 흔든다. F2 아키타입 2종을
+    #    추가하자 sunset_delayed:critical 이 51:22(가중비 1.5 → 실현 2.32)로 치우쳐
+    #    F3 등급 단조감소가 깨졌다(지금 하산 1.43% < 즉시 하산 1.57%).
+    #    정원 배정은 가중치를 그대로 실현하므로 분포가 세션 수·시드에 흔들리지 않는다.
+    quota = np.floor(probs * n_sessions).astype(int)
+    rem = n_sessions - int(quota.sum())
+    if rem > 0:                        # 잔여는 소수부가 큰 순서로 배분(결정적)
+        frac = probs * n_sessions - np.floor(probs * n_sessions)
+        for i in np.argsort(-frac)[:rem]:
+            quota[i] += 1
+    plan = np.repeat(np.arange(len(ARCHETYPES)), quota)
+    plan = plan[rng.permutation(len(plan))]      # 순서만 추첨(세션 순서 편향 방지)
 
     cols = META + DYN + CTX
     os.makedirs(os.path.dirname(out_csv) or ".", exist_ok=True)
     counts = {a[0]: 0 for a in ARCHETYPES}
+    clamped = 0   # F3 입산시각 역산이 허용 범위에서 잘린 건수(목표 margin 미달성)
     pv = (f"{AP.A1_PARAM_VERSION}|{FP.F4_PARAM_VERSION}|"
-          f"{AP2.A2_PARAM_VERSION}|{EP.E1_PARAM_VERSION}")
+          f"{AP2.A2_PARAM_VERSION}|{EP.E1_PARAM_VERSION}|"
+          f"{F3P.F3_PARAM_VERSION}|{F2P.F2_PARAM_VERSION}")
 
     with open(out_csv, "w", newline="", encoding="utf-8") as fp:
         w = csv.DictWriter(fp, fieldnames=cols); w.writeheader()
         for sid in range(n_sessions):
-            arch = ARCHETYPES[int(rng.choice(len(ARCHETYPES), p=probs))]
+            arch = ARCHETYPES[int(plan[sid])]
             name, _, active, target_rng = arch
             counts[name] += 1
             age = int(rng.integers(20, 80))
             gender = "M" if rng.random() < 0.62 else "F"
-            hour = int(rng.integers(6, 20)) if active != "A2" else \
-                int(rng.choice([5, 6, 17, 18, 19, 20, 21]))
+            # A2 출몰 시간대 = 박명. 20~21시는 박명이 아니라 야간이므로 제외하고,
+            # 박명 중에서도 새벽을 4:1 로 가중한다(새벽 입산은 흔하고 저녁 입산은
+            # 드문 실제 등산 행태). ⚠️ A2 설계 변경 — 분포 재검증 완료(9차).
+            hour = (int(rng.choice(_A2_TWILIGHT_HOURS)) if active == "A2"
+                    else int(rng.choice(_START_HOURS, p=_START_W)))
 
             # ── 궤적 (A1 아키타입만 이탈) ──
             lat, lon = A1S.build_track(rng, ctx, (name, 0.0, target_rng), n_min)
@@ -224,16 +438,109 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                 hr_z = hr_z + 3.2 * (no_motion > 0)
                 hr = np.minimum(hr + 18.0 * (no_motion > 0), maxhr * 0.99)
 
+            # ── F2 신호: 기기 산출 스트레스 점수(0~100) ──
+            # 공용 rng 를 쓰지 않는다. 추첨 순서가 밀리면 기존 8아키타입의 모든 신호가
+            # 바뀌어 F1 세션 동치가 깨진다 → 세션 전용 독립 스트림.
+            rng_stress = np.random.default_rng([int(seed), 0xF2, sid])
+            f2_psycho = None
+            if active == "F2":
+                # 목표 점수는 **컷오프에서 유도**한다(하드코딩 금지). 컷오프가 Phase 3
+                # 역산으로 바뀌면 이 궤적이 자동 추종한다.
+                u_peak = f2_load_for_score(F2P.TARGET_SCORE_AT_CUT[name])
+                if u_peak is None:
+                    raise ValueError(
+                        f"[{name}] 목표 {F2P.TARGET_SCORE_AT_CUT[name]:.3f} 도달 불가 — "
+                        f"축을 다 밀어도 최대 {float(f2_rep_at_load(1.0)[0]):.4f}. "
+                        f"컷오프 또는 축 상수를 먼저 조정하세요.")
+                u_t = f2_load_profile(rng_stress, n_min, u_peak)
+                ax = f2_load_signals(u_t)
+                # 생체를 목표 궤적으로 덮어쓴다(부분 부하이므로 F1 경고 대역 밖)
+                hr = np.minimum(ax["hr_ratio_maxhr"] * maxhr
+                                + rng_stress.normal(0, 1.8, n_min), maxhr * 0.98)
+                hr_z = np.clip(ax["hr_z_personal"]
+                               + rng_stress.normal(0, 0.18, n_min), 0.0, None)
+                f2_spo2 = np.clip(ax["spo2_min_pct"]
+                                  + rng_stress.normal(0, 0.35, n_min), 86, 100)
+                # 스트레스는 2성분 모델을 유지하고 잔차만 주입
+                base_mid = float(np.mean(F2P.STRESS_BASE_RANGE))
+                exert_est = np.clip((ax["hr_ratio_maxhr"] - F2P.HR_OVER_LO)
+                                    / (F2P.HR_OVER_HI - F2P.HR_OVER_LO), 0, 1)
+                f2_psycho = ax["stress_index"] - (
+                    base_mid + F2P.STRESS_EXERTION_COUPLING
+                    * (F2P.STRESS_SCALE_MAX - base_mid) * exert_est)
+                # 체력은 역산 기준값 근방으로 둔다(목표 점수가 이 값을 전제로 계산됨)
+                fitness = float(np.clip(
+                    F2P.LOAD_FITNESS_REF + rng_stress.normal(0, 0.06), 0.05, 1.0))
+            hr_ratio_v = np.minimum(hr / maxhr, 1.2)
+            stress = _stress_index(rng_stress, hr_ratio_v, psycho=f2_psycho)
+
             heat = float(rng.uniform(18, 34))
+            if active == "F2":
+                # 기상은 세션 상수이므로 정점 u 에 해당하는 값으로 고정한다.
+                # heat 단독으로는 등급이 오르지 않는다(불변식 [2b-F2] 로 검사).
+                lo_h, hi_h = F2P.LOAD_AXES["heat_index"]
+                heat = float(np.clip(lo_h + u_peak * (hi_h - lo_h), 18.0, 34.0))
             spo2 = np.clip(98.0 - 2.4 * np.clip(hr_z / 6.0, 0, 1)
                            + rng.normal(0, 0.6, n_min), 86, 100)
             if active == "F4":
                 spo2 = np.clip(spo2 - rng.uniform(1.5, 4.5), 84, 100)
+            if active == "F2":
+                spo2 = f2_spo2          # 피로도 축 목표 궤적(검증표 '피로도')
             speed = np.concatenate([[0.0], haversine_m(lat[:-1], lon[:-1],
                                                        lat[1:], lon[1:])])
             speed = np.where(no_motion > 0, 0.0, speed)
             steps = np.clip(speed * rng.uniform(1.5, 1.9) + rng.normal(0, 6, n_min), 0, None)
             acc_prior = float(np.clip(dens.mean() * 1.2, 0, 1))
+
+            # ── F3 신호 (일몰 → 하산 권고) ──
+            # ① 들머리까지 잔여거리: 최근접 등산로 노드의 호장 + 복귀(이탈) 거리
+            _, j_tv, _ = nearest_hazard(lat, lon, tlat, tlon)
+            descent_dist = trail_arc[np.asarray(j_tv, int)] + off
+            # ② 관측 하산 속도(최근 N분 평활) — 급감속 조기 포착용 보조 신호
+            #    speed[0] 은 차분 구조상 무조건 0 이다(관측 없음 ≠ 정지) → 인공물 제거.
+            #    no_motion 으로 인한 진짜 0 은 그대로 남긴다.
+            sp_obs = speed.copy()
+            if n_min > 1:
+                sp_obs[0] = sp_obs[1]
+            desc_speed = _rolling_mean(sp_obs, F3P.DESCENT_SPEED_WINDOW_MIN)
+            if active == "F3" and name == "sunset_critical":
+                # 심각 아키타입: 후반 지연(주저앉음) — expected_descent 를 밀어올린다
+                t_slow = int(rng.integers(n_min // 3, max(n_min - 6, n_min // 3 + 1)))
+                desc_speed[t_slow:] *= rng.uniform(0.35, 0.70)
+            # ③ 개인 하산 속도 추정 — **인과적**(시점 t 까지만 본다). × FACTOR(=1.0)
+            pers_speed = _causal_speed_estimate(sp_obs, F3P.DESCENT_SPEED_MIN_SAMPLES)
+            pers_speed = np.maximum(pers_speed * F3P.DESCENT_SPEED_FACTOR,
+                                    F3P.DESCENT_SPEED_FLOOR_MPM)
+            expected_descent = descent_dist / pers_speed
+            # ④ 일몰 정박점 — 공급자 경유(KASI 연결 시 ACTIVE_PROVIDER 만 교체).
+            #    아키타입과 무관하게 **현실 범위에서** 뽑는다. 시각은 공유축이므로
+            #    여기를 조작해 격리하면 일몰이 정오로 오는 비현실 데이터가 된다.
+            dark_eff_clock = KASI.ACTIVE_PROVIDER.dark_eff_clock_min(
+                rng, float(lat[0]), float(lon[0]))
+            twilight_end_clock = dark_eff_clock + F3P.terrain_shade_min(
+                float(lat[0]), float(lon[0]))
+            sunset_clock = twilight_end_clock - F3P.CIVIL_TWILIGHT_MIN
+            # ⑤ F3 아키타입은 목표 margin 에서 **입산 시각**을 역산한다.
+            #    최악 분 margin = dark_eff − start_clock − K,  K = max(t + expected[t])
+            #    (초기 구현은 expected[0] 을 K 로 잘못 써서 대역이 흘러갔다)
+            if active == "F3":
+                K = float(np.max(np.arange(n_min, dtype=float) + expected_descent))
+                tgt = float(rng.uniform(*(F3P.MARGIN_TARGET_DELAYED
+                                          if name == "sunset_delayed"
+                                          else F3P.MARGIN_TARGET_CRITICAL)))
+                sc = dark_eff_clock - K - tgt
+                lo, hi = F3P.START_CLOCK_RANGE
+                start_clock = float(np.clip(sc, lo, hi))
+                if abs(start_clock - sc) > 1e-9:
+                    clamped += 1        # 목표 margin 미달성 — 감사 기록
+                hour = int(np.clip(start_clock // 60, 0, 23))
+            else:
+                start_clock = hour * 60.0 + float(rng.integers(0, 60))
+            clock = start_clock + np.arange(n_min, dtype=float)
+            min_to_sunset = dark_eff_clock - clock
+            # 하드룰·오라클이 쓰는 정본 margin — 상류에서 1회만 정의한다
+            sunset_margin = min_to_sunset - expected_descent
+
 
             for t in range(n_eff):
                 w.writerow({
@@ -245,10 +552,15 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                     "altitude_m": round(float(alt[t]), 2),
                     "hazard_type": (hztype[t] if hztype is not None else ""),
                     "label_origin": "SCENARIO_VIRTUAL", "param_versions": pv,
+                    "clock_min": round(float(clock[t]), 1),
+                    "sunset_clock_min": round(sunset_clock, 1),
+                    "twilight_end_clock_min": round(twilight_end_clock, 1),
+                    "descent_dist_m": round(float(descent_dist[t]), 1),
                     "hr_mean_bpm": round(float(hr[t]), 2),
                     "hr_ratio_maxhr": round(float(min(hr[t] / maxhr, 1.2)), 4),
                     "hr_z_personal": round(float(hr_z[t]), 4),
                     "spo2_min_pct": round(float(spo2[t]), 2),
+                    "stress_index": round(float(stress[t]), 2),
                     "steps_1min": round(float(steps[t]), 1),
                     "speed_mean_mpm": round(float(speed[t]), 2),
                     "dist_to_hazard_m": round(float(dist[t]), 2),
@@ -265,6 +577,10 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                     "impact_recency_min": round(float(impact_recency[t]), 2),
                     "no_motion_dur_min": round(float(no_motion[t]), 2),
                     "no_response_dur_min": round(float(no_resp[t]), 2),
+                    "min_to_sunset": round(float(min_to_sunset[t]), 2),
+                    "expected_descent_min": round(float(expected_descent[t]), 2),
+                    "descent_speed_mpm": round(float(desc_speed[t]), 2),
+                    "sunset_margin_min": round(float(sunset_margin[t]), 2),
                     "cumulative_min": t,
                     "heat_index": round(heat, 2),
                     "accident_prior": round(acc_prior, 4),
@@ -277,10 +593,16 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                 })
 
     meta = {"n_sessions": n_sessions, "n_min": n_min, "seed": seed,
+            "max_hr_method": A1S.MAX_HR_METHOD,
             "archetype_counts": counts, "param_versions": pv,
+            "f3_start_clock_clamped": clamped,
+            "focus": focus or None,
+            "focus_boost": (focus_boost if focus else None),
+            "distribution_requirement": ("면제(보강셋 — 의도적 편향)" if focus
+                                        else "등급 분포 단조감소 적용"),
             "a1_profile": AP.A1_PROFILE,
             "label_origin": "SCENARIO_VIRTUAL", "anchor_origin": ANCHORS,
-            "ready_for_training": ["F1", "A1", "F4"],
+            "ready_for_training": ["F1", "A1", "F4", "F3", "F2"],
             "structural_only": ["A2", "E1"]}
     json.dump(meta, open(os.path.splitext(out_csv)[0] + "_meta.json", "w",
                          encoding="utf-8"), ensure_ascii=False, indent=2)
@@ -294,11 +616,20 @@ def main():
     ap.add_argument("--out", default="out/all_sessions.csv")
     ap.add_argument("--data-dir", default="data")
     ap.add_argument("--seed", type=int, default=20260804)
+    ap.add_argument("--focus", default="",
+                    help="발동 아키타입을 가중할 시나리오(쉼표구분, 예: F3). "
+                         "시나리오별 보강 학습셋용.")
+    ap.add_argument("--focus-boost", type=float, default=4.0)
     a = ap.parse_args()
-    path, meta = build_sessions(a.sessions, a.minutes, a.out, a.data_dir, a.seed)
+    foc = [x.strip() for x in a.focus.split(",") if x.strip()]
+    path, meta = build_sessions(a.sessions, a.minutes, a.out, a.data_dir,
+                                a.seed, focus=foc, focus_boost=a.focus_boost)
     print(f"wrote {path}")
     print(f"  archetypes: {meta['archetype_counts']}")
     print(f"  학습 가능: {meta['ready_for_training']} / 구조 검증만: {meta['structural_only']}")
+    if meta.get("focus"):
+        print(f"  ⚠️ 보강셋(focus={meta['focus']}, x{meta['focus_boost']}) — "
+              f"분포 요건 {meta['distribution_requirement']}")
 
 
 if __name__ == "__main__":

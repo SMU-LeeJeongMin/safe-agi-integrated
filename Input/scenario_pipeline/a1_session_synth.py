@@ -226,13 +226,37 @@ def build_track(rng, ctx, archetype, n_min):
     return lat + jit[:, 0], lon + jit[:, 1]
 
 
+# ══════════════════════════════════════════════════════════
+#  최대심박 공식
+# ══════════════════════════════════════════════════════════
+# 정본: Input/F1/features/baseline_reference.py 의 MAX_HR_METHOD.
+#   거기서는 연령대 대표나이 기반 테이블(MAX_HR_TANAKA)을 쓰고, 세션 synth 는
+#   개인 나이가 있으므로 같은 **공식**을 개별 적용한다. 플래그 이름을 일치시켜
+#   두 곳이 어긋나면 눈에 띄게 한다.
+# 근거: Fox(220−age)는 고연령에서 max_hr 을 과추정 → hr_ratio_maxhr 상향 →
+#   고연령 상시 오경보. 8차에서 F1 기준값을 Tanaka 로 전환했으나 **세션 synth
+#   분모는 Fox 로 남아 있었다**(9차 발견). 전환 전 측정: on_trail 세션 F1 오경보율
+#   20-39세 0.00% / 40-59세 0.41% / 60-79세 9.84%.
+MAX_HR_METHOD = "tanaka"        # "tanaka"(active) | "fox"(비교/롤백)
+
+
+def max_hr_from_age(age, method=None):
+    """개인 나이 → 최대심박. method 미지정 시 MAX_HR_METHOD 를 따른다."""
+    m = method or MAX_HR_METHOD
+    if m == "tanaka":
+        return 208.0 - 0.7 * float(age)      # Tanaka et al. 2001
+    if m == "fox":
+        return 220.0 - float(age)            # Fox 1971
+    raise ValueError(f"알 수 없는 MAX_HR_METHOD: {m}")
+
+
 def build_biometrics(rng, age, dist_m, off_m, n_min):
     """
     접근 시 생체 반응 (확신도 보조). 위험 접근·이탈에 비례해 심박 상승.
     hr_z_personal 은 노이즈 주입 전 값으로 계산 (기존 F1 파이프라인 원칙 계승).
     """
     rest = 62 + (age - 45) * 0.12
-    maxhr = 220 - age
+    maxhr = max_hr_from_age(age)
     walk = rest + rng.uniform(28, 42)
     # 접근 자극: 반경 밖에서 0, R_INNER 부근에서 최대
     arouse = np.clip(1.0 - dist_m / 200.0, 0.0, 1.0) ** 1.6

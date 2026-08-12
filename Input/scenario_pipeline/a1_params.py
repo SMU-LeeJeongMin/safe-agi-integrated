@@ -33,13 +33,15 @@ DTO-5 호환 논거: 대시보드·규격이 소비하는 것은 level/label 이
 호환은 level 단계에서 유지된다.
 """
 
-A1_PARAM_VERSION = "a1-v0.2-timeline-calibrated-20260804"
+A1_PARAM_VERSION = "a1-v1.0-timeline-calibrated-CONFIRMED-20260810"
 
 # ══════════════════════════════════════════════════════════════
 #  프로필 선택
 # ══════════════════════════════════════════════════════════════
-# [PENDING] 회의 확정 대기 — 가장 상위 안건.
-A1_PROFILE = "timeline_calibrated"   # "timeline_calibrated" | "meeting_verbatim"
+# [CONFIRMED] 교수님 승인(2026-08-10): timeline_calibrated 를 기본 확정.
+#   근거: 07/10 회의록 §1 타임라인 T0~T4 를 5/5 재현(meeting_verbatim 은 T1·T2·T3 재현 실패).
+#   meeting_verbatim 은 비교·검산 근거로 계속 보존(use_profile 로 전환 가능).
+A1_PROFILE = "timeline_calibrated"   # "timeline_calibrated"(확정) | "meeting_verbatim"(비교용)
 
 _PROFILES = {
     # 회의록 값 그대로 (근거: 07/10 회의록 §5)
@@ -126,7 +128,7 @@ def pending_summary():
     """확정 대기 항목 — 회의자료·보고서용."""
     return [
         ("A1_PROFILE", A1_PROFILE,
-         "회의록 값 그대로 vs 타임라인 재현 보정 — 최상위 안건"),
+         "[확정 2026-08-10 교수님 승인] timeline_calibrated. meeting_verbatim 비교용 보존"),
         ("R_OUTER / R_INNER", f"{R_OUTER:.0f}m / {R_INNER:.0f}m",
          "사고 좌표 반경 분포 분석으로 근거화"),
         ("컷오프", f"{CUT_CAUTION}/{CUT_WARNING}/{CUT_DANGER}",

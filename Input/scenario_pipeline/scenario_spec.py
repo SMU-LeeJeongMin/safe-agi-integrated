@@ -43,6 +43,9 @@ import a1_params as AP
 import f4_params as FP
 import a2_params as AP2
 import e1_params as EP
+import f2_params as F2P
+import f3_params as F3P
+import a5_params as A5P
 
 # F1 기본 신호 — 기존 코드 호환용으로 이름 유지
 DYNAMIC_SIGNALS = ["hr_mean_bpm", "hr_ratio_maxhr", "hr_z_personal",
@@ -63,6 +66,25 @@ def _clipv(x, lo=0.0, hi=1.0):
 def _rnd4(a):
     """rule_ref 가 분단위 round4 후 반환하므로 동일 재현."""
     return np.vectorize(lambda v: round(float(v), 4))(a)
+
+
+def _require_feats(scenario_id, rule_name, feats, *keys):
+    """
+    하드 룰이 요구하는 집계 컬럼이 실제로 있는지 확인한다.
+
+    ⚠️ 8차 F3 사고 방지용. `if "x__min" in feats:` 형태의 관용구는 신호가 dynamic
+    이 아니라 context 로 분류돼 __min/__max 가 아예 만들어지지 않을 때 **조용히
+    아무 일도 하지 않는다**(하드룰 미발동). 엔진의 _check_columns 와 같은 원칙으로
+    명시적으로 실패시킨다.
+    """
+    miss = [k for k in keys if k not in feats]
+    if miss:
+        raise KeyError(
+            f"[{scenario_id}] 하드룰 '{rule_name}' 이 요구하는 집계 컬럼 없음: "
+            f"{', '.join(miss)}\n"
+            f"  → 해당 신호가 required_context(집계 last)로 분류돼 있지 않은지 확인. "
+            f"__min/__max 를 쓰려면 required_dynamic 이어야 합니다."
+        )
 
 
 @dataclass
@@ -194,11 +216,15 @@ def _a1_override(labels, rep, feats, win_scores):
     """
     lv = np.asarray(labels["y_a1_level"], dtype=int).copy()
 
-    if AP.HARD_RULE_AWAY_DOWNGRADE and "approaching_flag__max" in feats:
+    if AP.HARD_RULE_AWAY_DOWNGRADE:
+        _require_feats("A1", "approaching=false → 1단 하향", feats,
+                       "approaching_flag__max")
         away = np.asarray(feats["approaching_flag__max"]) <= 0.0
         lv[away] = np.maximum(lv[away] - 1, 0)
 
-    if AP.HARD_RULE_INNER_RADIUS and "dist_to_hazard_m__min" in feats:
+    if AP.HARD_RULE_INNER_RADIUS:
+        _require_feats("A1", "R_INNER 진입 → level 4", feats,
+                       "dist_to_hazard_m__min")
         inner = np.asarray(feats["dist_to_hazard_m__min"]) <= AP.R_INNER
         lv[inner] = 4
 
@@ -244,7 +270,12 @@ def _f4_scores(sig):
     accu = _clipv(sig["cumulative_min"] / FP.ACCU_REF_MIN)
     # 과거 부하가 높으면 수용력이 깎인다(회복 미완)
     fit = _clipv(sig["fitness_level"] * (1.0 - 0.25 * _clipv(sig["past_load"])))
-    cap_eff = _clipv(fit * (1.0 - FP.CAP_DECAY * accu))
+    # 체력 감쇠율: 기본은 상수 CAP_DECAY. 효준님 함수 확정 시 스위치로 교체(무회귀).
+    if getattr(FP, "USE_CAP_DECAY_FN", False) and "age" in sig:
+        decay = FP.cap_decay_rate(sig["age"], sig.get("gender", "M"), sig["past_load"])
+    else:
+        decay = FP.CAP_DECAY
+    cap_eff = _clipv(fit * (1.0 - decay * accu))
     gain = FP.CAP_GAIN_HI - (FP.CAP_GAIN_HI - FP.CAP_GAIN_LO) * cap_eff
     f4_1 = _clipv(demand * gain)
 
@@ -277,7 +308,8 @@ def _f4_action(rep):
 def _f4_override(labels, rep, feats, win_scores):
     """규격 하드 룰: SpO2 위험(90 미만)이면 완화가 아니라 하산."""
     code = np.asarray(labels["y_f4_action_code"], dtype=int).copy()
-    if FP.HARD_RULE_SPO2_DESCEND and "spo2_min_pct__min" in feats:
+    if FP.HARD_RULE_SPO2_DESCEND:
+        _require_feats("F4", "SpO2 하한 → 하산 코스", feats, "spo2_min_pct__min")
         danger = np.asarray(feats["spo2_min_pct__min"]) < FP.SPO2_DANGER
         code[danger] = 2
     labels["y_f4_action_code"] = code
@@ -348,7 +380,9 @@ def _a2_label(rep):
 def _a2_override(labels, rep, feats, win_scores):
     """프론트 통과 기준: 출몰 반경 진입 시 알림 발생 → level ≥ 2(경고)."""
     lv = np.asarray(labels["y_a2_level"], dtype=int).copy()
-    if AP2.HARD_RULE_SIGHT_RADIUS and "dist_to_sighting_m__min" in feats:
+    if AP2.HARD_RULE_SIGHT_RADIUS:
+        _require_feats("A2", "출몰 반경 진입 → level ≥ 2", feats,
+                       "dist_to_sighting_m__min")
         inside = np.asarray(feats["dist_to_sighting_m__min"]) <= AP2.R_SIGHT_INNER
         lv[inside] = np.maximum(lv[inside], 2)
     labels["y_a2_level"] = lv
@@ -427,7 +461,9 @@ def _e1_override(labels, rep, feats, win_scores):
     if EP.HARD_RULE_TWO_SIGNALS:
         lv[multi] = np.maximum(lv[multi], 2)
 
-    if EP.HARD_RULE_NO_RESPONSE and "no_response_dur_min__max" in feats:
+    if EP.HARD_RULE_NO_RESPONSE:
+        _require_feats("E1", "무응답 지속 → 에스컬레이션", feats,
+                       "no_response_dur_min__max")
         nr = np.asarray(feats["no_response_dur_min__max"])
         lv[multi & (nr >= EP.T2_NO_RESPONSE_MIN)] = 3
         lv[multi & (nr >= EP.T3_NO_RESPONSE_MIN)] = 4
@@ -453,8 +489,235 @@ E1 = ScenarioSpec(
 )
 
 
-REGISTRY = {"F1": F1, "A1": A1, "F4": F4, "A2": A2, "E1": E1}
+# ══════════════════════════════════════════════════════════════════
+#  F2 · 위험 점수 임계 초과 → 회복 산행 유도  (상수: f2_params)
+# ══════════════════════════════════════════════════════════════════
+# f2_1 = 0.30·hr_over + 0.20·hr_z + 0.20·stress + 0.30·fatigue   (생체·심리·피로)
+# f2_2 = 0.60·f2_1 + 0.22·heat + 0.18·alt, ×체력보정                (환경·수용력)
+#        fatigue = 0.55·spo2_drop + 0.45·accu  (검증표 '피로도' 축 — 9차 추가)
+# rep  = max(f2_1, f2_2) → risk level.  ※ y_e2(F1) 회피: y_f2_*
+# ------------------------------------------------------------------
+F2_DYNAMIC = ["hr_ratio_maxhr", "hr_z_personal", "stress_index", "spo2_min_pct"]
+F2_CONTEXT = ["heat_index", "altitude_m", "fitness_level", "cumulative_min"]
+
+
+def _f2_scores(sig):
+    hr_over = _clipv((sig["hr_ratio_maxhr"] - F2P.HR_OVER_LO)
+                     / (F2P.HR_OVER_HI - F2P.HR_OVER_LO))
+    hr_z = _clipv(sig["hr_z_personal"] / F2P.Z_MAX)
+    # 기기 규격 0~100 → 안정 상한(LO) 이하 0, 높음 하한(HI) 이상 1 포화
+    stress = _clipv((sig["stress_index"] - F2P.STRESS_LO)
+                    / (F2P.STRESS_HI - F2P.STRESS_LO))
+    # 피로도 축 — F1 의 피로 정의에서 저산소·누적시간만 취한다(f2_params 참조)
+    spo2_drop = _clipv((SPO2_REF - sig["spo2_min_pct"]) / SPO2_FLOOR_RANGE)
+    accu = _clipv(sig["cumulative_min"] / ACCU_REF_MIN)
+    wf = F2P.W_F2_FATIGUE
+    fatigue = _clipv(wf["spo2"] * spo2_drop + wf["accu"] * accu)
+    w1 = F2P.W_F2_1
+    f2_1 = _clipv(w1["hr"] * hr_over + w1["z"] * hr_z + w1["stress"] * stress
+                  + w1["fatigue"] * fatigue)
+
+    heat = _clipv((sig["heat_index"] - F2P.HEAT_BASE) / F2P.HEAT_RANGE)
+    alt = _clipv((sig["altitude_m"] - F2P.ALT_BASE) / F2P.ALT_SPAN)
+    fit = _clipv(sig["fitness_level"])
+    fit_gain = F2P.FIT_GAIN_HI - (F2P.FIT_GAIN_HI - F2P.FIT_GAIN_LO) * fit
+    w2 = F2P.W_F2_2
+    core = w2["bio"] * f2_1 + w2["heat"] * heat + w2["alt"] * alt
+    f2_2 = _clipv(core * fit_gain)
+    return {"y_f2_risk": _rnd4(f2_1), "y_f2_combined": _rnd4(f2_2)}
+
+
+def _f2_rep(ws):
+    return np.maximum(ws["y_f2_risk"], ws["y_f2_combined"])
+
+
+def _f2_level(rep):
+    lv = np.zeros(rep.shape, dtype=int)
+    lv[rep >= F2P.CUT_CAUTION] = 1
+    lv[rep >= F2P.CUT_WARNING] = 2
+    lv[rep >= F2P.CUT_DANGER] = 3
+    return lv
+
+
+def _f2_label(rep):
+    return np.vectorize(lambda v: F2P.LEVEL_LABEL[int(v)], otypes=[object])(_f2_level(rep))
+
+
+def _f2_advice(rep):
+    """행동 라벨. 프론트 검증표 통과 기준이 '위험 점수 초과 시 회복 산행 안내'이므로
+    등급만으로 끝내지 않고 행동을 명시한다(F4 y_f4_action·F3 y_f3_action 과 동일 규약).
+    ⚠️ f2_params.RECOVERY_ADVISE_LEVEL 이 8차부터 정의만 되고 미사용이었다 — 9차 Phase 2 연결."""
+    lv = _f2_level(rep)
+    return np.where(lv >= F2P.RECOVERY_ADVISE_LEVEL,
+                    F2P.ADVICE_LABEL[1], F2P.ADVICE_LABEL[0]).astype(object)
+
+
+F2 = ScenarioSpec(
+    id="F2", score_fn=_f2_scores,
+    score_output_cols=["y_f2_risk", "y_f2_combined"],
+    rep_fn=_f2_rep,
+    grades=[("y_f2_level", _f2_level), ("y_f2_label", _f2_label),
+            ("y_f2_advice", _f2_advice)],
+    required_dynamic=F2_DYNAMIC, required_context=F2_CONTEXT,
+    rep_col="y_f2_rep",
+    note=("복합 위험(심박·스트레스·기상·고도) → 회복 산행. y_e2(F1) 회피 위해 "
+          f"y_f2_* 사용. 컷오프 v0 역산 대기(Phase 3). {F2P.F2_ANCHOR_STATUS} "
+          f"({F2P.F2_PARAM_VERSION})."),
+)
+
+
+# ══════════════════════════════════════════════════════════════════
+#  F3 · 일몰 임박 → 하산 권고  (상수: f3_params)  DTO-5 descent_warning
+# ══════════════════════════════════════════════════════════════════
+# margin = min_to_sunset − expected_descent_min
+# f3 = 0.80·clip((BUFFER−margin)/SPAN) + 0.20·느린이동 ; 하드룰 margin≤0 → level≥2
+# ------------------------------------------------------------------
+# min_to_sunset·expected_descent_min 은 분마다 변하는 시변 신호이며, 하드룰이
+# __min/__max 를 참조한다 → context(집계 last)가 아니라 dynamic 이어야 한다.
+# (8차 v0 은 context 로 등록해 하드룰이 무동작했다. f3_params 상단 변경 이력 참조)
+# margin 을 상류에서 신호로 방출받는다(E1 impact_latch 원칙 계승). 이유 2가지.
+#  (a) 하드룰이 정확해진다 — feats 로 min(a)−max(b) 를 쓰면 min(a−b) 의 하한이라
+#      위험 방향으로 과대 발동한다(창 13분에서 실측 146건). __min 이 곧 최악 분.
+#  (b) 컬럼 낭비 제거 — min_to_sunset 은 창 안에서 기울기 −1 직선이라 mean/max/min
+#      이 사실상 동일했다(실측 std 232.22 동일, |corr(y)| 0.283~0.284).
+F3_DYNAMIC = ["descent_speed_mpm", "sunset_margin_min"]
+# 원 신호는 context(last)로 유지 — margin 이 같아도 '늦은 시각'과 '먼 거리'는 다른
+# 상황이므로 모델에 분리해 준다. hour_of_day 는 시각 맥락.
+# ⚠️ required_context 를 빈 리스트로 두면 ScenarioSpec.signals() 의
+#    `required_context or CONTEXT_SIGNALS` 때문에 F1 기본 context 를 조용히 요구한다.
+F3_CONTEXT = ["min_to_sunset", "expected_descent_min", "hour_of_day"]
+
+
+def _f3_scores(sig):
+    # margin 은 상류 신호. min_to_sunset − expected_descent_min 을 여기서 다시
+    # 계산하지 않는다(정의 이중화 금지 — 상류/오라클이 어긋나면 추적 불가).
+    margin = sig["sunset_margin_min"]
+    m_risk = _clipv((F3P.SAFETY_BUFFER_MIN - margin) / F3P.MARGIN_SPAN)
+    slow = _clipv((F3P.DESCENT_SLOW_REF_MPM - sig["descent_speed_mpm"])
+                  / F3P.DESCENT_SLOW_REF_MPM)
+    w = F3P.W_F3
+    f3 = _clipv(w["margin"] * m_risk + w["slow"] * slow)
+    return {"y_f3": _rnd4(f3)}
+
+
+def _f3_rep(ws):
+    return ws["y_f3"]
+
+
+def _f3_level(rep):
+    lv = np.zeros(rep.shape, dtype=int)
+    lv[rep >= F3P.CUT_CAUTION] = 1
+    lv[rep >= F3P.CUT_WARNING] = 2
+    lv[rep >= F3P.CUT_DANGER] = 3
+    return lv
+
+
+def _f3_action(rep):
+    return np.vectorize(lambda v: F3P.LEVEL_LABEL[int(v)], otypes=[object])(_f3_level(rep))
+
+
+def _f3_override(labels, rep, feats, win_scores):
+    """
+    하드 룰: 일몰 전 하산 불가(margin ≤ 0) → level ≥ 2(지금 하산).
+
+    윈도우 내 **최악 분**을 기준으로 본다. margin 이 상류 신호이므로
+    sunset_margin_min__min 이 곧 min(margin) — 근사 없는 정확식이다.
+    """
+    lv = np.asarray(labels["y_f3_level"], dtype=int).copy()
+    if F3P.HARD_RULE_PAST_SUNSET:
+        _require_feats("F3", "margin ≤ 0 → level ≥ 2", feats,
+                       "sunset_margin_min__min")
+        past = np.asarray(feats["sunset_margin_min__min"]) <= 0
+        lv[past] = np.maximum(lv[past], 2)
+    labels["y_f3_level"] = lv
+    labels["y_f3_action"] = np.vectorize(
+        lambda v: F3P.LEVEL_LABEL[int(v)], otypes=[object])(lv)
+    return labels
+
+
+F3 = ScenarioSpec(
+    id="F3", score_fn=_f3_scores, score_output_cols=["y_f3"],
+    rep_fn=_f3_rep,
+    grades=[("y_f3_level", _f3_level), ("y_f3_action", _f3_action)],
+    required_dynamic=F3_DYNAMIC, required_context=F3_CONTEXT,
+    override_fn=_f3_override, rep_col="y_f3_rep",
+    note=("일몰 여유(margin) 기반 하산 권고 → descent_warning. synth 방출 완료. "
+          "일몰 정박점은 KASI API 미연결(PLACEHOLDER), 컷오프는 [제안]·승인 대기 "
+          f"({F3P.F3_PARAM_VERSION})."),
+)
+
+
+# ══════════════════════════════════════════════════════════════════
+#  A5 · 사고 다발 지역 진입  (상수: a5_params)  DTO-5 alerts[], location
+# ══════════════════════════════════════════════════════════════════
+# a5_1 = 0.45·proximity + 0.25·density + 0.20·slope + 0.10·severity
+# a5_2 = 0.70·a5_1 + 0.20·env + 0.10·alt ; rep = max ; 하드룰 핵심반경 → level≥2
+# ------------------------------------------------------------------
+A5_DYNAMIC = ["dist_to_accident_cluster_m", "slope_deg"]
+A5_CONTEXT = ["accident_cluster_density", "accident_severity", "heat_index", "altitude_m"]
+
+
+def _a5_scores(sig):
+    prox = _clipv(1.0 - sig["dist_to_accident_cluster_m"] / A5P.R_CLUSTER_OUTER)
+    density = _clipv(sig["accident_cluster_density"])
+    slope = _clipv((sig["slope_deg"] - A5P.SLOPE_LO) / (A5P.SLOPE_HI - A5P.SLOPE_LO))
+    severity = _clipv(sig["accident_severity"])
+    w1 = A5P.W_A5_1
+    a5_1 = _clipv(w1["proximity"] * prox + w1["density"] * density
+                  + w1["slope"] * slope + w1["severity"] * severity)
+
+    heat = _clipv((sig["heat_index"] - A5P.HEAT_BASE) / A5P.HEAT_RANGE)
+    alt = _clipv((sig["altitude_m"] - A5P.ALT_BASE) / A5P.ALT_SPAN)
+    w2 = A5P.W_A5_2
+    a5_2 = _clipv(w2["a5_1"] * a5_1 + w2["env"] * heat + w2["alt"] * alt)
+    return {"y_a5_1": _rnd4(a5_1), "y_a5_2": _rnd4(a5_2)}
+
+
+def _a5_rep(ws):
+    return np.maximum(ws["y_a5_1"], ws["y_a5_2"])
+
+
+def _a5_level(rep):
+    lv = np.zeros(rep.shape, dtype=int)
+    lv[rep >= A5P.CUT_CAUTION] = 1
+    lv[rep >= A5P.CUT_WARNING] = 2
+    lv[rep >= A5P.CUT_DANGER] = 3
+    return lv
+
+
+def _a5_label(rep):
+    return np.vectorize(lambda v: A5P.LEVEL_LABEL[int(v)], otypes=[object])(_a5_level(rep))
+
+
+def _a5_override(labels, rep, feats, win_scores):
+    """하드 룰: 사고 클러스터 핵심 반경 진입 → level ≥ 2(경고)."""
+    lv = np.asarray(labels["y_a5_level"], dtype=int).copy()
+    if A5P.HARD_RULE_CLUSTER_RADIUS:
+        _require_feats("A5", "클러스터 핵심 반경 진입 → level ≥ 2", feats,
+                       "dist_to_accident_cluster_m__min")
+        inner = np.asarray(feats["dist_to_accident_cluster_m__min"]) <= A5P.R_CLUSTER_INNER
+        lv[inner] = np.maximum(lv[inner], 2)
+    labels["y_a5_level"] = lv
+    labels["y_a5_label"] = np.vectorize(
+        lambda v: A5P.LEVEL_LABEL[int(v)], otypes=[object])(lv)
+    return labels
+
+
+A5 = ScenarioSpec(
+    id="A5", score_fn=_a5_scores, score_output_cols=["y_a5_1", "y_a5_2"],
+    rep_fn=_a5_rep,
+    grades=[("y_a5_level", _a5_level), ("y_a5_label", _a5_label)],
+    required_dynamic=A5_DYNAMIC, required_context=A5_CONTEXT,
+    override_fn=_a5_override, rep_col="y_a5_rep",
+    note=("사고 다발 클러스터 근접(A1 구조 계승). 33k 사고데이터 군집 앵커 — "
+          f"클러스터 산출 후 READY 전환 ({A5P.A5_PARAM_VERSION})."),
+)
+
+
+REGISTRY = {"F1": F1, "A1": A1, "F4": F4, "A2": A2, "E1": E1,
+            "F2": F2, "F3": F3, "A5": A5}
 
 # 정박점이 확보된(=모델 학습에 바로 쓸 수 있는) 시나리오만 추린 뷰
-READY = {"F1": F1, "A1": A1, "F4": F4}
-STRUCTURAL_ONLY = {"A2": A2, "E1": E1}
+READY = {"F1": F1, "A1": A1, "F4": F4, "F3": F3, "F2": F2}
+# 구조 검증용(정박점/신호 미확보) — F2·A5 는 synth 신호 방출 전까지 여기.
+STRUCTURAL_ONLY = {"A2": A2, "E1": E1, "A5": A5}

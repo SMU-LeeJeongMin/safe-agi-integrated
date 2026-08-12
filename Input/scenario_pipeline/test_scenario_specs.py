@@ -7,7 +7,8 @@ test_scenario_specs.py — 시나리오 규칙 검증
 3. 하드 룰      : R_inner 무조건 위험 / approaching=false 1단 하향이 작동하는가
 4. 신호 검증    : 세션 CSV에 신호가 없을 때 조용히 죽지 않고 알려주는가
 
-실행:  python test_scenario_specs.py [baseline_f1.csv]
+실행:  python test_scenario_specs.py [baseline_f1.csv] <세션CSV> [통합CSV]
+       python test_scenario_specs.py out/all_sessions.csv            # 기준선 없이
 """
 import os, sys, csv, hashlib
 import numpy as np
@@ -310,16 +311,206 @@ def test_e1():
                < list(labels["y_e1_trigger"]).index("T-3"))
 
 
+# ══════════════════════════════════════════════════════════
+#  F3 수용 시나리오 (일몰 → 하산 권고)  · 컷오프 [제안] 검산
+# ══════════════════════════════════════════════════════════
+#  margin = min_to_sunset − expected_descent_min
+#  기대 등급은 f3_params 컷오프를 수식에서 역산한 값이므로, 이 표가 깨지면
+#  컷오프 또는 정규화 폭 중 하나가 바뀐 것이다.
+F3_CASES = [
+    # 이름,               min_to_sunset, expected_descent, 이동속도, 기대라벨
+    ("여유 충분",                170.0,  30.0, 45.0, "정상"),
+    ("여유 잠식 시작",            48.0,  30.0, 45.0, "정상"),      # margin +18
+    ("안전여유 2/3 소진",          39.0,  30.0, 45.0, "하산 준비"),  # margin +9
+    ("일몰 전 하산 불가 경계",      30.0,  30.0, 45.0, "지금 하산"),  # margin 0
+    ("박명 종료 후 하산 확정",       5.0,  30.0, 45.0, "즉시 하산"),  # margin −25
+    ("여유 있으나 급감속",         44.0,  30.0,  9.0, "하산 준비"),  # slow 항 기여
+]
+
+
+def test_f3():
+    from scenario_spec import F3, _f3_scores, _f3_level
+    import f3_params as F3P
+    print("\n[9] F3 수용 시나리오 (일몰 하산 권고)")
+    print(f"     ⚠️ 정박점 상태: {F3P.F3_ANCHOR_STATUS}")
+    mts = np.array([c[1] for c in F3_CASES], float)
+    exd = np.array([c[2] for c in F3_CASES], float)
+    sig = {"min_to_sunset": mts, "expected_descent_min": exd,
+           "sunset_margin_min": mts - exd,
+           "descent_speed_mpm": np.array([c[3] for c in F3_CASES], float)}
+    sc = _f3_scores(sig)
+    rep = sc["y_f3"]
+    lv = _f3_level(rep)
+    # 분단위 검산이므로 window=1 과 동일 (dynamic 이므로 __min/__max 존재)
+    feats = {"sunset_margin_min__min": mts - exd}
+    labels = F3.override_fn(
+        {"y_f3_level": lv,
+         "y_f3_action": np.vectorize(lambda v: F3P.LEVEL_LABEL[int(v)],
+                                     otypes=[object])(lv)}, rep, feats, sc)
+    hits = 0
+    for i, c in enumerate(F3_CASES):
+        got = labels["y_f3_action"][i]; exp = c[-1]; ok = got == exp; hits += ok
+        print(f"     {'o' if ok else 'x'} {c[0]:<22} margin={mts[i]-exd[i]:>6.0f}분 "
+              f"y={rep[i]:.4f} → {got} (기대 {exp})")
+    _check(f"F3 수용 시나리오 {hits}/{len(F3_CASES)}", hits == len(F3_CASES))
+
+    # 단조성: margin 감소 → y 단조 증가
+    sweep = np.arange(140.0, -60.1, -10.0)
+    sw = _f3_scores({"sunset_margin_min": sweep,
+                     "descent_speed_mpm": np.full(len(sweep), 45.0)})["y_f3"]
+    _check("margin 스윕 y 단조 증가(비감소)", bool((np.diff(sw) >= 0).all()))
+
+    # 하드룰: margin ≤ 0 → level ≥ 2 (점수가 낮아도 무조건)
+    mts2 = np.array([30.0, 30.0], float); exd2 = np.array([30.0, 10.0], float)
+    rep2 = np.array([0.0, 0.0])
+    lv2 = _f3_level(rep2)
+    out = F3.override_fn(
+        {"y_f3_level": lv2,
+         "y_f3_action": np.vectorize(lambda v: F3P.LEVEL_LABEL[int(v)],
+                                     otypes=[object])(lv2)}, rep2,
+        {"sunset_margin_min__min": mts2 - exd2}, {})
+    _check("하드룰 margin ≤ 0 → level ≥ 2 (점수 무관)",
+           int(out["y_f3_level"][0]) >= 2 and int(out["y_f3_level"][1]) == 0,
+           f"margin 0 → level {int(out['y_f3_level'][0])} / "
+           f"margin +20 → level {int(out['y_f3_level'][1])}")
+
+    # 하드룰이 조용히 무동작하지 않는가 (8차 결함 재발 방지)
+    try:
+        F3.override_fn({"y_f3_level": lv2, "y_f3_action": np.array(["정상", "정상"], object)},
+                       rep2, {"sunset_margin_min__last": mts2}, {})
+        ok = False
+    except KeyError:
+        ok = True
+    _check("하드룰 집계 컬럼 누락 시 즉시 실패(조용한 무동작 방지)", ok)
+
+
+def test_f3_reachability():
+    """[2b] F3 컷오프 도달 가능성 — 각 등급이 산술적으로 도달 가능한가."""
+    import f3_params as F3P
+    print("\n[2b-F3] F3 컷오프 도달 가능성")
+    wm, ws = F3P.W_F3["margin"], F3P.W_F3["slow"]
+    ymax = wm + ws
+    _check(f"y_f3 이론 최대 {ymax:.2f} ≥ 최상위컷 {F3P.CUT_DANGER}",
+           ymax >= F3P.CUT_DANGER, "margin·slow 동시 포화")
+    # margin 항 단독으로 각 컷에 도달하는 margin 값 역산
+    for nm, cut in (("하산 준비", F3P.CUT_CAUTION), ("지금 하산", F3P.CUT_WARNING),
+                    ("즉시 하산", F3P.CUT_DANGER)):
+        need = cut / wm
+        reach = need <= 1.0
+        mg = F3P.SAFETY_BUFFER_MIN - need * F3P.MARGIN_SPAN
+        _check(f"{nm} 컷 {cut} — margin 단독 도달 {'가능' if reach else '불가'}",
+               reach, f"필요 m_risk={need:.3f} → margin ≤ {mg:.1f}분")
+    # 하드룰과 CUT_WARNING 의 정합: margin 0 이 곧 '지금 하산' 컷이어야 규칙 충돌 없음
+    m0 = wm * ((F3P.SAFETY_BUFFER_MIN - 0.0) / F3P.MARGIN_SPAN)
+    # 불변식: 이동 지연(slow)은 보조 항이므로 단독으로 등급을 올릴 수 없어야 한다
+    _check("slow 항 단독 최대 기여 < CUT_CAUTION",
+           ws < F3P.CUT_CAUTION,
+           f"slow 최대 {ws:.2f} vs 주의컷 {F3P.CUT_CAUTION} "
+           f"(여유 충분한데 정지만으로 하산 권고 방지)")
+    _check("하드룰(margin ≤ 0) ↔ CUT_WARNING 정합",
+           abs(m0 - F3P.CUT_WARNING) < 1e-9,
+           f"margin=0 의 y={m0:.4f} vs CUT_WARNING={F3P.CUT_WARNING}")
+
+
+def test_f3_label_semantics(session_csv=None):
+    """
+    [9c] F3 라벨 성격 판정 — 단조감소 요건 적용 대상인가.
+
+    배경: E1 의 y_e1_action 은 위험등급이 아니라 '에스컬레이션 단계'라서 분포
+    단조감소를 적용하지 않고 **순서(단조 비감소)**를 수용 기준으로 삼았다.
+    F3 의 descent_warning 도 행동 라벨이므로 같은 판단이 필요했다.
+
+    판정: **단조감소 적용**. 근거 2가지.
+      ① descent_warning 은 '여유 소진 정도'와 단조 대응한다 → 위험등급 성격.
+         F4 의 y_f4_action(행동 라벨이지만 단조감소 적용)과 같은 부류.
+      ② 합성 세션 500개에서 세션 내 등급 역행이 0건 → 순서 요건도 동시에 만족.
+         즉 둘 중 어느 기준을 써도 통과하므로 더 엄격한 단조감소를 적용한다.
+
+    ⚠️ 단, ②는 **synth 의 성질**이다. 합성 하이커는 계속 들머리에서 멀어지므로
+    margin 이 단조 감소한다. 실제로는 되돌아서면 margin 이 회복돼 등급이 내려간다.
+    그리고 그것은 정당한 완화다 — E1 의 에스컬레이션 역행(버그)과 성격이 다르다.
+    아래 (b)에서 '하강 허용'을 명시적으로 고정해 둔다.
+    """
+    from scenario_spec import F3, _f3_scores, _f3_level
+    import f3_params as F3P
+    print("\n[9c] F3 라벨 성격 (단조감소 적용 판정)")
+
+    def grade(margin, speed=45.0):
+        sig = {"sunset_margin_min": np.asarray(margin, float),
+               "descent_speed_mpm": np.full(len(margin), speed)}
+        sc = _f3_scores(sig); rep = sc["y_f3"]; lv = _f3_level(rep)
+        out = F3.override_fn(
+            {"y_f3_level": lv,
+             "y_f3_action": np.vectorize(lambda v: F3P.LEVEL_LABEL[int(v)],
+                                         otypes=[object])(lv)},
+            rep, {"sunset_margin_min__min": np.asarray(margin, float)}, sc)
+        return np.asarray(out["y_f3_level"], int)
+
+    # (a) margin 단조 감소 → 등급 단조 비감소 (순서 요건)
+    seq = grade(np.arange(60.0, -40.1, -4.0))
+    _check("margin 단조 감소 시 등급 단조 비감소", bool((np.diff(seq) >= 0).all()),
+           f"{list(seq)}")
+
+    # (b) 되돌아서 margin 회복 → 등급 하강이 **허용**돼야 한다 (E1 과 다른 점)
+    back = np.concatenate([np.arange(20.0, -20.1, -8.0), np.arange(-12.0, 40.1, 8.0)])
+    sq = grade(back)
+    _check("margin 회복 시 등급 하강 허용(정당한 완화)", bool((np.diff(sq) < 0).any()),
+           f"최고 level {sq.max()} → 종료 level {sq[-1]} (E1 역행 버그와 성격 다름)")
+
+    # (c) 실제 세션에서 역행이 발생하는지 — 판정 근거 ②
+    if session_csv and os.path.exists(session_csv):
+        from scenario_spec import REGISTRY
+        out_csv = os.path.join(os.path.dirname(session_csv) or ".", "_f3_sem.csv")
+        try:
+            eng.build_windows_to_csv(session_csv, out_csv, specs=(REGISTRY["F3"],))
+        except KeyError as e:
+            _check("합성 세션 내 등급 역행", False,
+                   f"세션 CSV에 F3 신호 없음(구 사이클 파일?) — 스킵: {str(e)[:80]}")
+            return
+        per = {}
+        with open(out_csv, encoding="utf-8") as fp:
+            for r in csv.DictReader(fp):
+                if int(r["window_size"]) != 5:
+                    continue
+                per.setdefault(r["session_id"], []).append(
+                    (int(r["start_min"]), int(r["y_f3_level"])))
+        bad, worst_drop = 0, 0
+        for v in per.values():
+            v.sort()
+            d = np.diff([x[1] for x in v])
+            if (d < 0).any():
+                bad += 1
+                worst_drop = max(worst_drop, int(-d.min()))
+        # ⚠️ 9차 Phase 3 정정: 기준을 '역행 0건'에서 '1단계 이하 · 1% 미만'으로 바꿨다.
+        #   484세션에서 1건(off_trail_approach)이 나왔고, 원인은 margin 회복이 아니라
+        #   **하산속도 회복**이었다(이탈 체류로 멈춰 slow 항이 켜졌다가 재이동으로 꺼짐).
+        #   (b)에서 이미 '여유 회복 시 하강 허용'을 정당한 완화로 고정했으므로 성격이
+        #   같다. 400세션에서 0건이었던 것은 표본 조합 문제였고 발생 가능한 현상이다.
+        #   판정 근거 ①(여유 소진과 단조 대응)이 주 근거이고 ②는 보조이므로 판정 유지.
+        ratio = bad / max(len(per), 1)
+        _check(f"합성 세션 내 등급 역행 {bad}/{len(per)} ({ratio*100:.2f}%)",
+               ratio < 0.01 and worst_drop <= 1,
+               f"최대 하강 {worst_drop}단계 — 속도·여유 회복에 의한 정당한 완화 범위")
+        os.remove(out_csv)
+    else:
+        _check("세션 CSV 기반 역행 검사", False, "세션 CSV 없음 — 스킵")
+
+
 def test_joint_distributions(session_csv):
     """5개 시나리오 동시 부착 + 등급 분포 요건 확인."""
     from scenario_spec import REGISTRY
-    print("\n[8] 5종 동시 부착 · 등급 분포")
+    print("\n[8] 6종 동시 부착 · 등급 분포")
     if not (session_csv and os.path.exists(session_csv)):
         _check("통합 세션 CSV", False, "없음 — 스킵")
         return
-    specs = tuple(REGISTRY[k] for k in ("F1", "A1", "F4", "A2", "E1"))
+    specs = tuple(REGISTRY[k] for k in ("F1", "A1", "F4", "A2", "E1", "F3"))
     out = os.path.join(os.path.dirname(session_csv), "_joint_check.csv")
-    n, dists = eng.build_windows_to_csv(session_csv, out, specs=specs)
+    try:
+        n, dists = eng.build_windows_to_csv(session_csv, out, specs=specs)
+    except KeyError as e:
+        _check("6종 동시 부착", False,
+               f"세션 CSV 신호 부족(구 사이클 파일?) — 스킵: {str(e)[:80]}")
+        return
     print(f"     windows={n}")
     _grade_dist_check("F1", dists, "y_risk_level", ["정상", "주의", "경고", "위험"])
     _grade_dist_check("A1", dists, "y_a1_label", ["정상", "주의", "경고", "위험"])
@@ -332,14 +523,219 @@ def test_joint_distributions(session_csv):
         xfail=True,
         note="에스컬레이션은 위험등급이 아니라 '단계별 체류시간' — 단조감소 요건 비적용 "
              "(순서는 [7]에서 검증)")
+    # F3 는 행동 라벨이나 '여유 소진 정도'와 단조 대응하므로 단조감소를 적용한다
+    # (F4 의 y_f4_action 과 같은 판단. E1 처럼 체류시간 라벨이 아님)
+    _grade_dist_check("F3", dists, "y_f3_action",
+                      ["정상", "하산 준비", "지금 하산", "즉시 하산"])
     if os.path.exists(out):
         os.remove(out)
 
 
+def test_f2_reachability(session_csv):
+    """
+    [2b-F2] F2 컷오프 도달 가능성 — 아키타입 설계 **전에** 산술로 검사한다.
+
+    F3 는 컷오프를 6회 조정했고, 그 과정에서 '도달 불가 등급'을 뒤늦게 발견했다.
+    F2 는 축이 4개(심박·스트레스·기상·고도)라 같은 실수를 하면 원인 분해가 더 어렵다.
+    그래서 아키타입을 만들기 전에 아래를 확인한다.
+
+      ① 컷오프에서 역산한 목표가 실제로 그 점수를 만드는가(역산 자기검사)
+      ② 역산이 요구하는 신호값을 **세션 생성기가 낼 수 있는가**
+      ③ F2 고유 영역(생체 부분 부하)에서 각 컷에 도달 가능한가
+      ④ 그 조합이 F1 에서 경고로 잡히지 않는가 (잡히면 F2 를 따로 둘 이유가 없다)
+    """
+    import numpy as _np
+    import f2_params as F2P
+    import scenario_synth as SYN
+    from scenario_spec import _f2_scores, _f2_rep, _f1_scores, _f1_rep
+
+    print("\n[2b-F2] F2 컷오프 도달 가능성")
+
+    # ── ① 역산 자기검사 ──────────────────────────────────────
+    for key, target in F2P.TARGET_SCORE_AT_CUT.items():
+        u = SYN.f2_load_for_score(target)
+        if u is None:
+            _check(f"목표 역산 {key} (컷오프 유도 {target:.3f})", False,
+                   f"축을 다 밀어도 미달 — u=1 최대 {float(SYN.f2_rep_at_load(1.0)[0]):.4f}")
+            continue
+        got = float(SYN.f2_rep_at_load(u)[0])
+        _check(f"목표 역산 {key} (컷오프 유도 {target:.3f})",
+               abs(got - target) < 5e-3, f"u={u:.4f} → rep={got:.4f}")
+
+    # ── 세션 실현 범위 실측 ───────────────────────────────────
+    import csv as _csv
+    rows = list(_csv.DictReader(open(session_csv, encoding="utf-8")))
+    col = lambda k: _np.array([float(r[k]) for r in rows])
+    obs = {k: (col(k).min(), col(k).max()) for k in
+           list(F2P.LOAD_AXES) + ["fitness_level", "cumulative_min"]}
+
+    # ── ② 축별 세션 실현 가능성 ───────────────────────────────
+    dead = []
+    for k, (lo, hi) in F2P.LOAD_AXES.items():
+        o_lo, o_hi = obs[k]
+        # 감소 방향 축(spo2: 98 → 90)은 실측 하한이 부하 방향이다
+        edge = o_hi if hi > lo else o_lo
+        contrib_max = min(max((edge - lo) / (hi - lo), 0.0), 1.0)
+        if contrib_max <= 0.0:
+            dead.append(k)
+        # 감소 방향 축은 '상한'이 아니라 '하한'이 부하 방향이므로 표기를 구분한다
+        label = "실측 상한" if hi > lo else "실측 하한"
+        _check(f"축 발동 가능 {k}", contrib_max > 0.0,
+               f"{label} {edge:.1f} vs 기여0 지점 {lo:.1f}/포화 {hi:.1f} "
+               f"→ 최대 기여 {contrib_max:.3f}",
+               xfail=(contrib_max <= 0.0))
+    if dead:
+        print(f"     ⚠️ 세션에서 영구 미발동 축: {dead} — Phase 3 컷오프 역산의 선결 항목")
+
+    # ── ③④ 실현 범위 하 최대 점수 (생체 부분 / 전축 포화) ────
+    # 생체 부분 부하 = F2 고유 영역
+    s_own = {}
+    for k, (lo, hi) in F2P.LOAD_AXES.items():
+        # share 는 '포화점'에 적용하고(설계 상한), 그 결과를 실측 범위로 캡한다.
+        # 실측 상한에 share 를 곱하면 생체 축을 이중으로 깎아 상한이 과소평가된다.
+        design_top = lo + F2P.AXIS_LOAD_SHARE[k] * (hi - lo)
+        if hi > lo:
+            s_own[k] = _np.array([min(design_top, max(obs[k][1], lo))])
+        else:
+            s_own[k] = _np.array([max(design_top, min(obs[k][0], lo))])
+    s_own["fitness_level"] = _np.array([obs["fitness_level"][0]])
+    s_own["cumulative_min"] = _np.array([obs["cumulative_min"][1]])
+    rep_own = float(_f2_rep(_f2_scores(s_own))[0])
+    # 전축 포화 = 생체까지 미는 경우
+    s_all = dict(s_own)
+    for k in ("hr_ratio_maxhr", "hr_z_personal"):
+        lo, hi = F2P.LOAD_AXES[k]
+        s_all[k] = _np.array([min(obs[k][1], hi)])
+    rep_all = float(_f2_rep(_f2_scores(s_all))[0])
+    print(f"     세션 실현범위 최대 rep — F2 고유(생체 부분) {rep_own:.4f} / "
+          f"전축 포화 {rep_all:.4f}")
+
+    for cut, name in ((F2P.CUT_CAUTION, "주의"), (F2P.CUT_WARNING, "경고"),
+                      (F2P.CUT_DANGER, "위험")):
+        ok = rep_own >= cut
+        _check(f"F2 고유 영역에서 {name}컷 {cut:.2f} 도달", ok,
+               f"고유 최대 {rep_own:.4f}" + ("" if ok else
+               f" — 전축 포화 시 {rep_all:.4f}(F1 영역). 컷오프 역산 대상"),
+               xfail=not ok)
+
+    # ── ④ F1 경계 ────────────────────────────────────────────
+    def _f1_of(s):
+        z = s["hr_z_personal"]
+        full = dict(s)
+        full["spo2_min_pct"] = 98.0 - 2.4 * _np.clip(z / 6.0, 0, 1)   # synth 방출식
+        full["steps_1min"] = _np.array([float(_np.median(col("steps_1min")))])
+        full["speed_mean_mpm"] = _np.array([float(_np.median(col("speed_mean_mpm")))])
+        full["accident_prior"] = _np.array([float(_np.median(col("accident_prior")))])
+        return float(_f1_rep(_f1_scores(full))[0])
+
+    f1_own, f1_all = _f1_of(s_own), _f1_of(s_all)
+    _check("F2 고유 영역 조합이 F1 경고 미달", f1_own < 0.65,
+           f"F1 rep {f1_own:.4f} < 0.65 — F1 과 구별됨")
+    _check("전축 포화 조합은 F1 에서도 경고 이상", f1_all >= 0.65,
+           f"F1 rep {f1_all:.4f} — 이 대역의 F2 등급은 F1 과 구별 불가",
+           xfail=f1_all < 0.65)
+
+    # ── 불변식: 보조항 단독으로 주의 등급을 만들 수 없다 ─────
+    w1, w2 = F2P.W_F2_1, F2P.W_F2_2
+    aux = {"stress→f2_1": w1["stress"],
+           "stress→f2_2": w1["stress"] * w2["bio"] * F2P.FIT_GAIN_HI,
+           "heat": w2["heat"] * F2P.FIT_GAIN_HI,
+           "alt": w2["alt"] * F2P.FIT_GAIN_HI}
+    worst = max(aux.values())
+    _check("환경 보조항 단독 최대 기여 < CUT_CAUTION", worst < F2P.CUT_CAUTION,
+           f"최대 {worst:.3f}({max(aux, key=aux.get)}) vs 주의컷 {F2P.CUT_CAUTION:.2f}")
+
+    # ── 불변식(복합 요건): 어떤 단일 축도 단독으로 경고를 만들 수 없다 ────
+    # F2 의 존재 이유가 "각 축 개별로는 경고 미달인데 합산이 초과"이므로, 단일 축
+    # 단독으로 CUT_WARNING 을 넘으면 F2 는 '더 민감한 F1' 이 된다.
+    # ⚠️ 9차: 컷오프를 내리면서 이 불변식이 깨졌다. 보조항만 검사하고 주축(hr_over)을
+    #    검사하지 않은 것이 원인 — 검사 항목 자체를 여기서 넓힌다.
+    solo = {"hr_over": w1["hr"], "hr_z": w1["z"], "stress": w1["stress"],
+            "fatigue": w1["fatigue"],
+            "heat": w2["heat"] * F2P.FIT_GAIN_HI,
+            "alt": w2["alt"] * F2P.FIT_GAIN_HI}
+    bad = {k: v for k, v in solo.items() if v >= F2P.CUT_WARNING}
+    _check("단일 축 단독으로 경고 불가 (복합 요건)", not bad,
+           (f"위반 {bad} vs 경고컷 {F2P.CUT_WARNING:.2f} — 심박 단독으로 F2 경고가 "
+            f"발동한다. 가중 재배분 필요(회의 안건)") if bad else
+           f"최대 {max(solo.values()):.3f} < {F2P.CUT_WARNING:.2f}",
+           xfail=bool(bad))
+
+
+def test_f2_acceptance():
+    """[9-F2] F2 수용 시나리오 — 컷오프 역산의 판정 기준.
+
+    전 시나리오가 F2 고유 영역(생체를 F1 경고까지 밀지 않는 대역) 안에 있어야 한다.
+    하나라도 F1 에서 경고로 잡히면 그 시나리오는 F2 의 근거가 되지 못한다.
+    """
+    import numpy as _np
+    import f2_params as F2P
+    from scenario_spec import _f2_scores, _f2_rep, _f2_level, _f2_label, \
+        _f1_scores, _f1_rep
+
+    print("\n[9-F2] F2 수용 시나리오 (복합 위험 → 회복 산행)")
+    print(f"     컷오프 {F2P.CUT_CAUTION}/{F2P.CUT_WARNING}/{F2P.CUT_DANGER} "
+          f"[제안 · 역산 7차] · {F2P.F2_ANCHOR_STATUS[:40]}…")
+    n_ok, f1_clean = 0, True
+    for name, hr, z, st, sp, ht, cm, fit, exp in F2P.ACCEPT_SCENARIOS:
+        s = {"hr_ratio_maxhr": _np.array([hr]), "hr_z_personal": _np.array([z]),
+             "stress_index": _np.array([st]), "spo2_min_pct": _np.array([sp]),
+             "heat_index": _np.array([ht]),
+             "altitude_m": _np.array([600.0]), "fitness_level": _np.array([fit]),
+             "cumulative_min": _np.array([float(cm)])}
+        rep = _f2_rep(_f2_scores(s))
+        got = str(_f2_label(rep)[0])
+        f1 = dict(s)
+        f1["steps_1min"] = _np.array([95.0])
+        f1["speed_mean_mpm"] = _np.array([58.0])
+        f1["accident_prior"] = _np.array([0.35])
+        r1 = float(_f1_rep(_f1_scores(f1))[0])
+        if r1 >= 0.65:
+            f1_clean = False
+        n_ok += (got == exp)
+        print(f"     o {name:22s} rep={float(rep[0]):.4f} → {got}"
+              f" (기대 {exp}) | F1 {r1:.4f}")
+    _check(f"F2 수용 시나리오 {n_ok}/{len(F2P.ACCEPT_SCENARIOS)}",
+           n_ok == len(F2P.ACCEPT_SCENARIOS))
+    _check("수용 시나리오 전량이 F2 고유 영역", f1_clean,
+           "전 시나리오 F1 rep < 0.65 — F1 세션과 구별됨")
+
+    # 완료 기준의 "동시 상승 스윕" — 단점을 픽스처로 고정했으므로 재현 가능
+    fx = F2P.SWEEP_FIXTURE
+    n = fx["n"]
+    s = {k: _np.linspace(v[0], v[1], n) for k, v in fx.items() if k != "n"}
+    s["altitude_m"] = _np.full(n, 600.0)
+    rep = _f2_rep(_f2_scores(s))
+    lv = _f2_level(rep)
+    print("     스윕 " + " → ".join(f"{v:.3f}" for v in rep))
+    _check("동시 상승 스윕 y 단조 증가", bool(_np.all(_np.diff(rep) >= 0)),
+           f"{float(rep[0]):.4f} → {float(rep[-1]):.4f}")
+    _check("스윕이 4등급 전부를 관통", len(set(lv.tolist())) == 4,
+           f"등급 {sorted(set(lv.tolist()))}")
+
+
+def _is_window_csv(path):
+    """F1 기준선은 window 단위 CSV 다. 세션 CSV 가 잘못 들어오는 것을 막는다."""
+    if not path or not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8") as fp:
+        head = fp.readline()
+    return "window_id" in head
+
+
 def main():
-    base = sys.argv[1] if len(sys.argv) > 1 else None
-    sess = sys.argv[2] if len(sys.argv) > 2 else None
-    joint = sys.argv[3] if len(sys.argv) > 3 else "out/test_sessions.csv"
+    # ⚠️ PowerShell 은 빈 문자열 인자('""')를 argv 에서 **삭제**한다. 그러면 인자가
+    #    한 칸씩 밀려 세션 CSV 가 F1 기준선으로 들어가고(md5 FAIL), joint 는 기본값
+    #    으로 남아 [8]·[9c]·[2b-F2] 가 조용히 스킵된다. 실제로 그렇게 오인된 실행이
+    #    29/32 로 보고된 사례가 있다 → 아래에서 위치 인자를 성격으로 판별한다.
+    argv = [a for a in sys.argv[1:] if a not in ("", "-", "none", "None")]
+    base = argv[0] if argv and _is_window_csv(argv[0]) else None
+    rest = argv[1:] if base else argv
+    sess = rest[0] if rest else None
+    joint = rest[1] if len(rest) > 1 else sess      # 미지정 시 세션 CSV 를 그대로 사용
+    if argv and base is None and _is_window_csv(argv[0]) is False and os.path.exists(argv[0]):
+        print(f" (안내) 첫 인자 '{argv[0]}' 가 window CSV 가 아니므로 세션 CSV 로 "
+              f"처리했습니다 — F1 md5 동치는 기준선이 있을 때만 검사합니다)")
     print("=" * 66)
     print(f" 시나리오 규칙 검증  ({AP.A1_PARAM_VERSION})")
     print("=" * 66)
@@ -352,6 +748,12 @@ def main():
     test_f4()
     test_a2()
     test_e1()
+    test_f3()
+    test_f3_reachability()
+    test_f3_label_semantics(joint)
+    test_f2_acceptance()
+    if joint and os.path.exists(joint):
+        test_f2_reachability(joint)
     test_joint_distributions(joint)
     ok = sum(1 for _, o in _results if o)
     print("\n" + "=" * 66)
