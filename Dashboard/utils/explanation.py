@@ -10,12 +10,34 @@ import pandas as pd
 #   - HR_BASELINE / HR_STD: model/personal_baseline.py의 국건영 60대 실측 prior를 import
 #   - RISK_* 컷오프: 규격 DTO_v1.2 주3 = model/dto5.py risk_level()과 동일
 #     (등급 판정 자체는 risk_label_from_score()가 model.dto5.risk_level에 위임)
-#   - MAX_HR_60S: 페르소나 공식 220 − 65 (7/2 회의록)
+#   - MAX_HR_60S: Input/F1 baseline_reference의 활성 방식(MAX_HR_METHOD) 추종
 from Model.personal_baseline import PRIOR_MEAN as HR_BASELINE  # 58.0
 from Model.personal_baseline import PRIOR_STD as HR_STD        # 13.6
 from Model.f1_model import K_PERSONAL_STD
 
-MAX_HR_60S = 155.0        # 220 - 65
+
+def _load_max_hr_60s() -> float:
+    """60대 대표 최대심박 — Input/F1/features/baseline_reference.py 단일 출처 추종.
+
+    Fox(155)에서 Tanaka(163)로의 전환 등 방식 변경이 Input 쪽에서 일어나면
+    대시보드 fallback 표시도 자동으로 따라가도록 값 복사 대신 직접 import한다.
+    import 실패 시에만 Tanaka 60대 값(163)으로 폴백한다.
+    """
+    try:
+        import sys
+        from pathlib import Path
+
+        features_dir = Path(__file__).resolve().parents[2] / "Input" / "F1" / "features"
+        if str(features_dir) not in sys.path:
+            sys.path.insert(0, str(features_dir))
+        import baseline_reference
+
+        return float(baseline_reference.MAX_HR["60s"])
+    except Exception:
+        return 163.0  # Tanaka 208 − 0.7×65 (baseline_reference 미접근 시 폴백)
+
+
+MAX_HR_60S = _load_max_hr_60s()
 HR_OVERLOAD_RATIO = 0.85  # 심박 과부하 임계 비율
 SPO2_WARN = 95.0          # 미만이면 경고
 SPO2_DANGER = 90.0        # 미만이면 위험

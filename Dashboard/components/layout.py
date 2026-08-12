@@ -237,6 +237,7 @@ def inject_global_css() -> None:
             text-align: left;
             padding-left: 34px;
             padding-right: 34px;
+            background: #ecefe2;   /* [1] 입력 카드와 동일한 연한 배경으로 통일 */
         }
 
         /* [4] What-If: VS 게이지 레이아웃 */
@@ -2163,6 +2164,30 @@ def _gauge_axis_html(zones: list[tuple[float, str]]) -> str:
     return '<div class="risk-axis">' + "".join(parts) + '</div>'
 
 
+# 막대 구간 채움색 (CSS .risk-gauge 기본 그라데이션과 동일 톤 순서)
+_GAUGE_FILL_PALETTE = ("#e8f5ed", "#fff4db", "#ffe8d3", "#f2b6b6")
+
+
+def _gauge_bar_style(zones: list[tuple[float, str]]) -> str:
+    """컷오프 목록에 맞춘 막대 색 구간 그라데이션 inline style 생성.
+
+    CSS 기본 그라데이션은 F1 경계(0.50/0.65/0.85) 고정이므로, 시나리오별
+    zones가 오면 색 경계도 눈금과 같은 위치로 정렬한다. 구간이 3개인
+    시나리오(F4 등)는 마커 색 규칙과 동일하게 뒤쪽 톤으로 스케일을 맞춘다.
+    """
+    thresholds = [zone[0] for zone in zones]
+    boundaries = [0.0] + thresholds + [1.0]
+    shift = (3 - len(thresholds)) if len(thresholds) < 3 else 0
+    stops: list[str] = []
+    for index in range(len(boundaries) - 1):
+        palette_index = index if index == 0 else min(index + shift, len(_GAUGE_FILL_PALETTE) - 1)
+        color = _GAUGE_FILL_PALETTE[palette_index]
+        start = boundaries[index] * 100
+        end = boundaries[index + 1] * 100
+        stops.append(f"{color} {start:.1f}%, {color} {end:.1f}%")
+    return f' style="background: linear-gradient(to right, {", ".join(stops)});"'
+
+
 def render_risk_gauge(
     score: float,
     secondary_score: float | None = None,
@@ -2213,11 +2238,14 @@ def render_risk_gauge(
     )
 
     axis = _gauge_axis_html(zones or _DEFAULT_GAUGE_ZONES)
+    # 시나리오별 zones가 오면 막대 색 경계도 눈금과 같은 위치로 정렬
+    # (미지정 시 CSS 기본 그라데이션 유지 — F1 표시 불변)
+    bar_style = _gauge_bar_style(zones) if zones else ""
     wrap_style = ' style="padding-top: 56px;"' if dual else ""
     html = (
         f'<div class="risk-gauge-wrap"{wrap_style}>'
         + "".join(labels)
-        + '<div class="risk-gauge">' + "".join(markers) + '</div>'
+        + f'<div class="risk-gauge"{bar_style}>' + "".join(markers) + '</div>'
         + axis
         + '</div>'
     )

@@ -23,9 +23,32 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
+import csv
+
 import window_features_generic as WFG
 from scenario_spec import REGISTRY
 from scenario_synth import build_sessions
+
+
+def _attachable_specs(sessions_csv: str):
+    """세션 CSV가 방출한 신호만으로 부착 가능한 스펙 선별.
+
+    스펙은 등록됐으나 세션 synth가 아직 신호를 방출하지 않는 시나리오
+    (예: A5 — 사고 클러스터 신호 방출 대기)는 건너뛰고 사유를 출력한다.
+    """
+    with open(sessions_csv, encoding="utf-8") as fp:
+        header = set(csv.DictReader(fp).fieldnames or [])
+    usable, skipped = [], []
+    for spec in REGISTRY.values():
+        dyn, ctx = spec.signals()
+        missing = [name for name in list(dyn) + list(ctx) if name not in header]
+        if missing:
+            skipped.append((spec.id, missing))
+        else:
+            usable.append(spec)
+    for scenario_id, missing in skipped:
+        print(f"제외: {scenario_id} — 세션 미방출 신호 {missing}")
+    return tuple(usable)
 
 
 def main():
@@ -51,7 +74,7 @@ def main():
     WFG.WINDOW_SIZES = [1]
     try:
         wid, dists = WFG.build_windows_to_csv(
-            sessions_csv, labels_csv, specs=tuple(REGISTRY.values()))
+            sessions_csv, labels_csv, specs=_attachable_specs(sessions_csv))
     finally:
         WFG.WINDOW_SIZES = original_sizes
 

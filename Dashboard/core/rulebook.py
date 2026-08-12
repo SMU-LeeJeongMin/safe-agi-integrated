@@ -28,6 +28,8 @@ def _modules() -> dict[str, Any]:
     import f4_params
     import a2_params
     import e1_params
+    import f2_params
+    import f3_params
 
     return {
         "spec": scenario_spec,
@@ -35,7 +37,14 @@ def _modules() -> dict[str, Any]:
         "F4": f4_params,
         "A2": a2_params,
         "E1": e1_params,
+        "F2": f2_params,
+        "F3": f3_params,
     }
+
+
+def spec_module() -> Any:
+    """scenario_spec 모듈 (F1 공통 상수 SPO2_REF, ACCU_REF_MIN 등 접근용)"""
+    return _modules()["spec"]
 
 
 def spec_registry() -> dict[str, Any]:
@@ -57,6 +66,10 @@ LABEL_COLUMNS: dict[str, dict[str, Any]] = {
     "E1": {"scores": ("y_er1", "y_er2"), "rep": "y_er_rep",
            "level": "y_e1_level", "label": "y_e1_action",
            "extra": {"trigger": "y_e1_trigger", "nsig": "y_er_nsig"}},
+    "F2": {"scores": ("y_f2_risk", "y_f2_combined"), "rep": "y_f2_rep",
+           "level": "y_f2_level", "label": "y_f2_label", "advice": "y_f2_advice"},
+    "F3": {"scores": ("y_f3",), "rep": "y_f3_rep",
+           "level": "y_f3_level", "label": "y_f3_action"},
 }
 
 
@@ -127,6 +140,10 @@ def _hard_rules_single(scenario_id: str, level: int, sig: dict[str, float], nsig
                 lv = 4
             elif no_response >= p.T2_NO_RESPONSE_MIN:
                 lv = 3
+    elif sid == "F3":
+        # 일몰 전 하산 불가(margin ≤ 0) → 지금 하산 이상 (검증표 하드 룰)
+        if getattr(p, "HARD_RULE_PAST_SUNSET", False) and sig.get("sunset_margin_min", 999.0) <= 0.0:
+            lv = max(lv, 2)
     return lv
 
 
@@ -182,6 +199,9 @@ def judge(scenario_id: str, row: pd.Series | dict, overrides: dict[str, float] |
     }
     if sid == "E1":
         result["trigger"] = params(sid).TRIGGER_TYPE.get(level, "")
+    if sid == "F2":
+        p = params(sid)
+        result["advice"] = p.ADVICE_LABEL[1 if level >= p.RECOVERY_ADVISE_LEVEL else 0]
     return result
 
 
@@ -193,4 +213,6 @@ def zones(scenario_id: str) -> list[tuple[float, str]]:
         return [(p.CUT_EASE, "완화 코스"), (p.CUT_DESCEND, "하산 코스")]
     if sid == "E1":
         return [(p.CUT_L1, "워치 진동"), (p.CUT_L2, "앱 팝업"), (p.CUT_L3, "보호자 문자")]
+    if sid == "F3":
+        return [(p.CUT_CAUTION, "하산 준비"), (p.CUT_WARNING, "지금 하산"), (p.CUT_DANGER, "즉시 하산")]
     return [(p.CUT_CAUTION, "주의"), (p.CUT_WARNING, "경고"), (p.CUT_DANGER, "위험")]

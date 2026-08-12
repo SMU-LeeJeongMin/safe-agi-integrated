@@ -18,7 +18,7 @@ from core.source_loader import _fingerprint
 # ── scenario_pipeline 통합 산출물 규약 ──
 PIPELINE_OUT_DIR = REPO_ROOT / "Input" / "scenario_pipeline" / "out"
 # 통합 CSV의 active_scenario 값 기준으로 잘라 읽는 시나리오 목록
-PIPELINE_SCENARIOS = ("A1", "F4", "A2", "E1")
+PIPELINE_SCENARIOS = ("A1", "F4", "A2", "E1", "F2", "F3")
 # 통합 세션의 archetype(situation) 화면 표기
 SITUATION_LABELS = {
     "on_trail": "정상 산행",
@@ -27,6 +27,10 @@ SITUATION_LABELS = {
     "overload_course": "과부하 코스",
     "wildlife_zone": "야생동물 구역 통과",
     "fall_unresponsive": "낙상 및 무응답",
+    "sunset_delayed": "일몰 지연",
+    "sunset_critical": "일몰 임박 심각",
+    "f2_moderate": "복합 부하 경미",
+    "f2_combined": "복합 부하 누적",
 }
 # 시나리오별 정답 라벨 컬럼 규약 (core.rulebook.LABEL_COLUMNS와 동일 정의를
 # import 순환 없이 유지 — window_features_generic 산출물 컬럼 기준)
@@ -39,7 +43,17 @@ PIPELINE_LABEL_COLUMNS: dict[str, dict[str, Any]] = {
            "level": "y_a2_level", "label": "y_a2_label"},
     "E1": {"scores": ("y_er1", "y_er2"), "rep": "y_er_rep",
            "level": "y_e1_level", "label": "y_e1_action", "trigger": "y_e1_trigger"},
+    "F2": {"scores": ("y_f2_risk", "y_f2_combined"), "rep": "y_f2_rep",
+           "level": "y_f2_level", "label": "y_f2_label", "advice": "y_f2_advice"},
+    "F3": {"scores": ("y_f3",), "rep": "y_f3_rep",
+           "level": "y_f3_level", "label": "y_f3_action"},
 }
+# 산출물 구버전(신규 시나리오 미포함) 감지용 필수 컬럼
+# 세션 CSV와 라벨 CSV에 아래 컬럼이 없으면 파이프라인 갱신 이전 산출물로 보고 재생성
+PIPELINE_REQUIRED_SESSION_COLUMNS = ("stress_index", "sunset_margin_min")
+PIPELINE_REQUIRED_LABEL_COLUMNS = tuple(
+    spec["rep"] for spec in PIPELINE_LABEL_COLUMNS.values()
+)
 
 # 세션 CSV의 메타 컬럼 (신호 컬럼 추론 시 제외 대상)
 SESSION_META_COLUMNS = ("session_id", "persona_name", "age", "situation", "minute_idx")
@@ -120,18 +134,44 @@ def _pipeline_labels_csv() -> Path | None:
 
 
 # 통합 산출물 자동 생성 (Streamlit Cloud 등 clone 직후 환경 대응)
-# .gitignore 정책상 out/ CSV는 미커밋이므로, 파일이 없으면 seed 고정
+# .gitignore 정책상 out/ CSV는 미커밋이므로, 파일이 없거나 구버전이면 seed 고정
 # 생성 스크립트를 1회 실행해 로컬과 배포 환경이 같은 데이터를 갖게 한다.
 _PIPELINE_EXPORT_SCRIPT = REPO_ROOT / "Input" / "scenario_pipeline" / "export_dashboard_trainset.py"
 
 
+def _csv_header(path: Path | None) -> set[str]:
+    if path is None or not path.is_file():
+        return set()
+    try:
+        with open(path, encoding="utf-8") as fp:
+            return {name.strip() for name in fp.readline().split(",")}
+    except Exception:
+        return set()
+
+
+def _pipeline_outputs_fresh() -> bool:
+    """산출물 존재 + 신규 시나리오(F2, F3 등) 필수 컬럼 포함 여부 확인.
+
+    파이프라인 merge로 신호와 라벨이 늘었는데 out/ CSV가 구버전이면
+    False를 돌려 재생성을 유도한다 (컬럼 존재 검사라 버전 문자열에 비의존).
+    """
+    session_header = _csv_header(_pipeline_sessions_csv())
+    label_header = _csv_header(_pipeline_labels_csv())
+    if not session_header or not label_header:
+        return False
+    if not all(column in session_header for column in PIPELINE_REQUIRED_SESSION_COLUMNS):
+        return False
+    return all(column in label_header for column in PIPELINE_REQUIRED_LABEL_COLUMNS)
+
+
 @st.cache_resource(show_spinner="통합 학습셋 생성 중 (최초 1회, seed 고정 재현)...")
 def _ensure_pipeline_outputs() -> bool:
-    """out/ 산출물 부재 시 export 스크립트를 1회 실행. 성공 여부 반환"""
-    if _pipeline_sessions_csv() is not None and _pipeline_labels_csv() is not None:
+    """out/ 산출물 부재 또는 구버전 시 export 스크립트를 1회 실행. 성공 여부 반환"""
+    if _pipeline_outputs_fresh():
         return True
     if not _PIPELINE_EXPORT_SCRIPT.exists():
-        return False
+        # 스크립트가 없으면 기존 산출물이라도 있는 경우 그대로 사용
+        return _pipeline_sessions_csv() is not None
     import subprocess
     import sys
 
@@ -142,9 +182,11 @@ def _ensure_pipeline_outputs() -> bool:
             capture_output=True,
             timeout=600,
         )
-        return result.returncode == 0 and _pipeline_sessions_csv() is not None
+        del result
     except Exception:
-        return False
+        pass
+    # 재생성 실패 시에도 기존 산출물이 있으면 구버전인 채로 계속 사용 (표시 우선)
+    return _pipeline_sessions_csv() is not None
 
 
 def uses_pipeline(scenario_id: str) -> bool:
@@ -154,9 +196,7 @@ def uses_pipeline(scenario_id: str) -> bool:
         return False
     if sessions_csv(sid) is not None:
         return False
-    if _pipeline_sessions_csv() is not None:
-        return True
-    # 파일 부재 시 1회 자동 생성 시도 (실패하면 기존 '연결 대기' 흐름 유지)
+    # 부재 또는 구버전 산출물이면 1회 자동 재생성 시도 (실패 시 기존 흐름 유지)
     return _ensure_pipeline_outputs() and _pipeline_sessions_csv() is not None
 
 
@@ -441,10 +481,12 @@ def _generic_session_dto5(scenario_id: str, rows: pd.DataFrame) -> list[dict[str
             },
             "alerts": [],
         }
-        trigger_col = spec.get("trigger")
-        if trigger_col and trigger_col in rows.columns:
-            trigger = row.get(trigger_col)
-            item["risk"]["trigger"] = None if pd.isna(trigger) else str(trigger)
+        # 시나리오별 부가 라벨 (E1 trigger, F2 advice 등) — 있으면 risk 블록에 실음
+        for extra_key in ("trigger", "advice"):
+            extra_col = spec.get(extra_key)
+            if extra_col and extra_col in rows.columns:
+                extra_value = row.get(extra_col)
+                item["risk"][extra_key] = None if pd.isna(extra_value) else str(extra_value)
         sequence.append(item)
     return sequence
 

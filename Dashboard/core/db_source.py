@@ -11,7 +11,7 @@ import streamlit as st
 from sqlalchemy import text
 
 from core.registry import REPO_ROOT
-from utils.explanation import RISK_CAUTION, RISK_DANGER, RISK_WARNING
+from utils.explanation import MAX_HR_60S, RISK_CAUTION, RISK_DANGER, RISK_WARNING
 
 # Input/F1 파이프라인 모듈 경로 등록 (pipeline_api와 내부 의존 모듈용)
 _F1_DIR = REPO_ROOT / "Input" / "F1"
@@ -210,7 +210,8 @@ def session_stats_map() -> dict[str, dict[str, Any]]:
 
 def rough_risk(hr_max: Any, spo2_min: Any) -> tuple[float, str]:
     # 목록 표시용 간이 등급: 원시 신호 최대/최소값 기준 판정
-    # 임계는 PERSONA(60대, max_hr 155) 기준 60%/80% 과부하존과 SpO2 등급 준용
+    # 임계는 PERSONA(60대) 대표 최대심박(MAX_HR_60S — Input baseline_reference의
+    # 활성 방식 추종, Tanaka 기준 163) 60%/80% 과부하존과 SpO2 등급 준용
     # 상세 화면 진입 시 규칙 오라클 정식 판정으로 대체됨
     try:
         hr = float(hr_max) if hr_max is not None else None
@@ -224,8 +225,8 @@ def rough_risk(hr_max: Any, spo2_min: Any) -> tuple[float, str]:
         return 0.0, "-"
     if spo2 is not None and spo2 < 90:
         return RISK_DANGER, "위험"
-    if (spo2 is not None and spo2 < 95) or (hr is not None and hr >= 155 * 0.8):
+    if (spo2 is not None and spo2 < 95) or (hr is not None and hr >= MAX_HR_60S * 0.8):
         return RISK_WARNING, "경고"
-    if hr is not None and hr >= 155 * 0.6:
+    if hr is not None and hr >= MAX_HR_60S * 0.6:
         return RISK_CAUTION, "주의"
     return 0.0, "정상"

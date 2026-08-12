@@ -1413,9 +1413,661 @@ E1_VIEW = ScenarioView(
 )
 
 
+# ══════════════════════════════════════════════════════════
+#  F3 · 일몰 시간 임박 → 하산 권고
+# ══════════════════════════════════════════════════════════
+
+
+def _f3_components(row: pd.Series) -> dict[str, float]:
+    p = rulebook.params("F3")
+    margin = to_float(row.get("sunset_margin_min"), default=999.0)
+    m_risk = _clip((p.SAFETY_BUFFER_MIN - margin) / p.MARGIN_SPAN)
+    speed = to_float(row.get("descent_speed_mpm"))
+    slow = _clip((p.DESCENT_SLOW_REF_MPM - speed) / p.DESCENT_SLOW_REF_MPM)
+    return {"margin": margin, "m_risk": m_risk, "speed": speed, "slow": slow}
+
+
+def _f3_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
+    return [
+        ("사용자 정보", user_info_items(row)),
+        (
+            "일몰 정보",
+            [
+                ("실효 잔여 주광", fmt(row.get("min_to_sunset"), 0, "분"),
+                 "min_to_sunset — (시민박명 종료 − 지형 차폐 보정) − 현재 시각. KASI 출몰시각 정박점(연결 대기)"),
+                ("현재 시각", fmt(row.get("hour_of_day"), 0, "시")),
+            ],
+        ),
+        (
+            "하산 정보",
+            [
+                ("예상 하산 시간", fmt(row.get("expected_descent_min"), 0, "분"),
+                 "들머리 잔여거리 ÷ 개인 하산 속도 (GIS FLINK 보행속도 기반)"),
+                ("하산 속도", fmt(row.get("descent_speed_mpm"), 1, " m/min"), "최근 구간 실측 이동 속도"),
+                ("들머리 잔여 거리", fmt(row.get("descent_dist_m"), 0, " m")),
+            ],
+        ),
+        (
+            "여유 (margin)",
+            [
+                ("여유 시간", fmt(row.get("sunset_margin_min"), 0, "분"),
+                 "margin = 실효 잔여 주광 − 예상 하산 시간. 0 이하면 일몰 전 하산 불가"),
+                ("하드 룰", "발동 (margin ≤ 0)" if to_float(row.get("sunset_margin_min"), default=999.0) <= 0 else "미발동"),
+            ],
+        ),
+    ]
+
+
+def _f3_feature_cards(row: pd.Series) -> list[dict[str, str]]:
+    p = rulebook.params("F3")
+    c = _f3_components(row)
+    return [
+        {
+            "feature": "sunset_margin_min",
+            "title": "하산 여유 시간",
+            "desc": "실효 잔여 주광에서 예상 하산 시간을 뺀 여유. 상류(세션)에서 신호로 방출",
+            "formula": "실효 잔여 주광 − 예상 하산 시간",
+            "calc": f"{to_float(row.get('min_to_sunset')):.0f} − {to_float(row.get('expected_descent_min')):.0f}",
+            "value": f"{c['margin']:.0f}분",
+        },
+        {
+            "feature": "m_risk",
+            "title": "여유 소진 위험",
+            "desc": f"안전 버퍼 {p.SAFETY_BUFFER_MIN:.0f}분 기준으로 여유 소진을 0~1 정규화",
+            "formula": f"({p.SAFETY_BUFFER_MIN:.0f} − margin) ÷ {p.MARGIN_SPAN:.0f}",
+            "calc": f"({p.SAFETY_BUFFER_MIN:.0f} − {c['margin']:.0f}) ÷ {p.MARGIN_SPAN:.0f}",
+            "value": f"{c['m_risk']:.3f}",
+        },
+        {
+            "feature": "slow",
+            "title": "이동 지연 보조",
+            "desc": f"{p.DESCENT_SLOW_REF_MPM:.0f} m/min 이하 급감속(주저앉음)을 조기 포착하는 보조 가중",
+            "formula": f"({p.DESCENT_SLOW_REF_MPM:.0f} − 속도) ÷ {p.DESCENT_SLOW_REF_MPM:.0f}",
+            "calc": f"({p.DESCENT_SLOW_REF_MPM:.0f} − {c['speed']:.1f}) ÷ {p.DESCENT_SLOW_REF_MPM:.0f}",
+            "value": f"{c['slow']:.3f}",
+        },
+        {
+            "feature": "expected_descent_min",
+            "title": "예상 하산 시간",
+            "desc": "들머리까지 잔여 거리를 개인 하산 속도로 나눈 값. 상류(세션)에서 신호로 방출",
+            "formula": "들머리 잔여거리 ÷ 개인 하산 속도",
+            "calc": "상류 신호 (세션 synth 방출)",
+            "value": f"{to_float(row.get('expected_descent_min')):.0f}분",
+        },
+    ]
+
+
+def _f3_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
+    p = rulebook.params("F3")
+    c = _f3_components(row)
+    candidates: list[tuple[float, dict[str, str]]] = []
+    if c["margin"] <= 0:
+        candidates.append((1.0, {
+            "reason": f"여유 시간 {c['margin']:.0f}분 — 일몰 전 하산이 불가능해 하드 룰로 지금 하산 이상이 발동됩니다.",
+            "hint": "margin ≤ 0이면 점수와 무관하게 level 2 이상 (검증표 하드 룰)",
+        }))
+    elif c["margin"] < p.SAFETY_BUFFER_MIN:
+        candidates.append((c["m_risk"], {
+            "reason": f"하산 여유가 {c['margin']:.0f}분으로 안전 버퍼({p.SAFETY_BUFFER_MIN:.0f}분)를 밑돌고 있습니다.",
+            "hint": "여유가 줄어들수록 m_risk 항이 커져 점수 상승",
+        }))
+    if c["slow"] > 0.3:
+        candidates.append((c["slow"] * 0.5, {
+            "reason": f"이동 속도가 {c['speed']:.1f} m/min로 느려 하산 지연 신호가 반영됩니다.",
+            "hint": f"{p.DESCENT_SLOW_REF_MPM:.0f} m/min 이하부터 보조 가중 (최대 {p.W_F3['slow']:.2f})",
+        }))
+    if not candidates:
+        candidates.append((0.1, {
+            "reason": f"하산 여유가 {c['margin']:.0f}분으로 충분해 일몰 관련 위험이 감지되지 않습니다.",
+            "hint": f"안전 버퍼 {p.SAFETY_BUFFER_MIN:.0f}분 이상이면 여유 소진 위험 0",
+        }))
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return [item for _score, item in candidates[:5]]
+
+
+def _f3_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
+    p = rulebook.params("F3")
+    c = _f3_components(row)
+    scores = _scores_of(dto5)
+    y_f3 = to_float(scores.get("y_f3"))
+    risk = dto5.get("risk") if isinstance(dto5.get("risk"), dict) else {}
+    return [
+        {
+            "title": "Step 1. 여유 소진 위험",
+            "summary": "안전 버퍼 대비 여유 시간 소진을 정규화합니다.",
+            "value": f"{c['m_risk']:.3f}",
+            "rows": [
+                ("공식", f"clip(({p.SAFETY_BUFFER_MIN:.0f} − margin) ÷ {p.MARGIN_SPAN:.0f})"),
+                ("대입", f"({p.SAFETY_BUFFER_MIN:.0f} − {c['margin']:.0f}) ÷ {p.MARGIN_SPAN:.0f} = {c['m_risk']:.3f}"),
+            ],
+        },
+        {
+            "title": "Step 2. y_f3",
+            "summary": "여유 소진 위험에 이동 지연 보조를 더합니다.",
+            "value": f"{y_f3:.4f}",
+            "rows": [
+                ("공식", f"{p.W_F3['margin']:.2f}×여유 소진 + {p.W_F3['slow']:.2f}×이동 지연"),
+                ("대입", f"{p.W_F3['margin']:.2f}×{c['m_risk']:.3f} + {p.W_F3['slow']:.2f}×{c['slow']:.3f} = {y_f3:.4f}"),
+            ],
+        },
+        {
+            "title": "Step 3. 등급 컷오프",
+            "summary": "컷오프가 여유 시간의 물리적 의미와 정렬되어 있습니다.",
+            "value": str(risk.get("label", "-")),
+            "rows": [
+                ("컷오프", f"하산 준비 {p.CUT_CAUTION:.2f} / 지금 하산 {p.CUT_WARNING:.2f} / 즉시 하산 {p.CUT_DANGER:.2f}"),
+                ("물리적 의미", "여유 11분 이하 / 0분 이하 / −19분 이하 (역산 근거, [제안] 승인 대기)"),
+            ],
+        },
+        {
+            "title": "Step 4. 하드 룰",
+            "summary": "일몰 전 하산 불가면 점수와 무관하게 승격합니다.",
+            "value": "발동" if c["margin"] <= 0 else "미발동",
+            "rows": [
+                ("규칙", "margin ≤ 0 → 지금 하산 이상 (level ≥ 2)"),
+                ("현재", f"여유 {c['margin']:.0f}분, 하드 룰 {'발동' if c['margin'] <= 0 else '미발동'}"),
+            ],
+        },
+    ]
+
+
+def _f3_contributions(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
+    p = rulebook.params("F3")
+    c = _f3_components(row)
+    scores = _scores_of(dto5)
+    return [
+        {
+            "title": f"y_f3 기여도 분해 ({to_float(scores.get('y_f3')):.4f})",
+            "subtitle": "여유(margin) 소진이 주축이고 이동 지연은 보조 가중입니다. 하산 준비 컷(0.25)이 이동 지연 단독 최대(0.20)보다 커서 정지만으로는 발동하지 않습니다.",
+            "items": [
+                ("여유 소진 위험 (m_risk)", p.W_F3["margin"], c["m_risk"], "green"),
+                ("이동 지연 (slow)", p.W_F3["slow"], c["slow"], "amber"),
+            ],
+            "bottom_label": "가중치 출처",
+            "bottom_text": f"f3_params W_F3 ({p.F3_PARAM_VERSION}, 컷오프 [제안] 승인 대기)",
+        },
+    ]
+
+
+def _f3_personas(row: pd.Series) -> list[dict[str, Any]]:
+    current = to_float(row.get("descent_speed_mpm"))
+    return [
+        {
+            "title": "현재 사용자",
+            "subtitle": "세션의 하산 속도 그대로 판정",
+            "overrides": {},
+            "metric_value": f"{current:.1f} m/min",
+            "interpretation": "현재 이동 속도가 이동 지연 보조 항에 그대로 반영된 결과입니다.",
+            "tone": "neutral",
+        },
+        {
+            "title": "느린 하산자",
+            "subtitle": "descent_speed_mpm 12 가정",
+            "overrides": {"descent_speed_mpm": 12.0},
+            "metric_value": "12.0 m/min",
+            "interpretation": "급감속(주저앉음)은 보조 가중으로만 반영되어 단독으로는 하산 준비가 발동하지 않습니다.",
+            "tone": "low",
+        },
+        {
+            "title": "빠른 하산자",
+            "subtitle": "descent_speed_mpm 45 가정",
+            "overrides": {"descent_speed_mpm": 45.0},
+            "metric_value": "45.0 m/min",
+            "interpretation": "이동이 원활하면 이동 지연 항이 0이 되고 여유 시간만으로 판정됩니다.",
+            "tone": "high",
+        },
+    ]
+
+
+def _f3_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], bool]]:
+    risk = dto5.get("risk") if isinstance(dto5.get("risk"), dict) else {}
+    scores = _scores_of(dto5)
+    level = risk.get("level", 0)
+    label = str(risk.get("label", "-"))
+    warn_on = isinstance(level, int) and level >= 2
+    return [
+        (
+            "Descent Warning",
+            [
+                ("required", "true" if warn_on else "false", "일몰 전 하산 불가 판단 여부"),
+                ("level", str(level)),
+                ("action", label),
+            ],
+            True,
+        ),
+        (
+            "Time",
+            [
+                ("잔여 주광", fmt(row.get("min_to_sunset"), 0, "분")),
+                ("예상 하산", fmt(row.get("expected_descent_min"), 0, "분")),
+                ("여유", fmt(row.get("sunset_margin_min"), 0, "분")),
+            ],
+            True,
+        ),
+        (
+            "Scores",
+            [
+                ("y_f3", fmt(scores.get("y_f3"), 4), "여유 소진과 이동 지연 합성 점수"),
+                ("representative", fmt(risk.get("representative"), 4)),
+            ],
+            True,
+        ),
+        (
+            "Message",
+            [
+                ("제목", f"하산 권고: {label}" if (isinstance(level, int) and level >= 1) else "현재 알림 없음"),
+                ("메시지", "일몰 전 하산이 어렵습니다. 지금 바로 하산을 시작하세요." if warn_on
+                 else ("일몰까지 여유가 줄고 있습니다. 하산을 준비하세요." if (isinstance(level, int) and level >= 1)
+                       else "현재 사용자에게 전달할 F3 알림이 없습니다.")),
+            ],
+            False,
+        ),
+    ]
+
+
+F3_VIEW = ScenarioView(
+    scenario_id="F3",
+    eyebrow="F3 SCENARIO DASHBOARD",
+    title="F3 시나리오: 일몰 시간 임박",
+    summary_html=(
+        "실효 잔여 주광(시민박명 종료 기준, 지형 차폐 보정)과 예상 하산 시간을 비교해 여유(margin)를 분 단위로 감시합니다.<br/>"
+        "여유가 줄수록 점수가 오르고 일몰 전 하산 불가(margin ≤ 0) 시 점수와 무관하게 지금 하산을 권고합니다.<br/>"
+        "일몰 시각 정박점은 KASI(천문연) 출몰시각 API이며 연결 전까지 대표값(PLACEHOLDER)으로 운영합니다."
+    ),
+    grade_name="하산 권고",
+    stages=[
+        ("y_f3", "여유 소진과 이동 지연을 합성한 하산 권고 점수"),
+    ],
+    rep_description="y_f3 단일 점수를 대표값으로 사용",
+    label_tone_index={"정상": 0, "하산 준비": 1, "지금 하산": 2, "즉시 하산": 3},
+    input_groups=_f3_input_groups,
+    timeseries_tabs=[
+        ("여유 시간", [("sunset_margin_min", "여유 시간(분)")]),
+        ("하산 속도", [("descent_speed_mpm", "하산 속도(m/min)")]),
+        ("주광/예상 하산", [("min_to_sunset", "잔여 주광(분)"), ("expected_descent_min", "예상 하산(분)")]),
+    ],
+    feature_description=(
+        'F3는 "일몰 전에 내려갈 수 있는가"를 판단합니다. '
+        "그래서 시각 원본값이 아니라 잔여 주광 대비 하산 여유(margin)와 이동 지연 정규화 값으로 변환합니다."
+    ),
+    feature_cards=_f3_feature_cards,
+    build_reasons=_f3_reasons,
+    steps=_f3_steps,
+    contributions=_f3_contributions,
+    whatif_metrics=[
+        WhatIfMetric("여유시간", "분", (-60.0, 180.0), 5.0, "sunset_margin_min", "{:.0f}"),
+        WhatIfMetric("하산속도", "m/min", (0.0, 60.0), 1.0, "descent_speed_mpm", "{:.0f}"),
+    ],
+    personas=_f3_personas,
+    persona_flow=(
+        ("기본 모델", "여유 시간만으로 판단", "실효 잔여 주광과 예상 하산 시간의 차이(margin)를 기본 결과로 사용합니다."),
+        ("개인화 모델", "개인 하산 속도 반영", "예상 하산 시간이 개인 속도로 계산되고 급감속은 보조 가중으로 조기 포착됩니다."),
+    ),
+    persona_metric_label="하산 속도",
+    dto5_quads=_f3_dto5_quads,
+    save_signal_columns=[
+        "min_to_sunset", "expected_descent_min", "descent_speed_mpm",
+        "sunset_margin_min", "hour_of_day",
+    ],
+    summary_columns=[
+        "source", "minute_idx", "sunset_margin_min", "descent_speed_mpm",
+        "risk_representative", "risk_label",
+    ],
+    banner_texts={
+        1: ("DTO-1 Input Panel", "일몰 시각, 예상 하산 시간, 이동 속도가 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
+        3: ("Model Explanation Panel", "여유 소진 점수와 하산 권고 판정 근거를 보여주는 panel"),
+        4: ("What-If Simulating Panel", "여유 시간과 하산 속도를 바꿨을 때 하산 권고가 어떻게 달라지는지 확인하는 panel"),
+    },
+)
+
+
+# ══════════════════════════════════════════════════════════
+#  F2 · 위험 점수 임계치 초과 → 회복 산행
+# ══════════════════════════════════════════════════════════
+
+
+def _f2_components(row: pd.Series) -> dict[str, float]:
+    p = rulebook.params("F2")
+    spec = rulebook.spec_module()
+    hr_over = _clip((to_float(row.get("hr_ratio_maxhr")) - p.HR_OVER_LO) / (p.HR_OVER_HI - p.HR_OVER_LO))
+    hr_z = _clip(to_float(row.get("hr_z_personal")) / p.Z_MAX)
+    stress = _clip((to_float(row.get("stress_index")) - p.STRESS_LO) / (p.STRESS_HI - p.STRESS_LO))
+    spo2_drop = _clip((spec.SPO2_REF - to_float(row.get("spo2_min_pct"), default=100.0)) / spec.SPO2_FLOOR_RANGE)
+    accu = _clip(to_float(row.get("cumulative_min")) / spec.ACCU_REF_MIN)
+    fatigue = _clip(p.W_F2_FATIGUE["spo2"] * spo2_drop + p.W_F2_FATIGUE["accu"] * accu)
+    heat = _clip((to_float(row.get("heat_index")) - p.HEAT_BASE) / p.HEAT_RANGE)
+    alt = _clip((to_float(row.get("altitude_m")) - p.ALT_BASE) / p.ALT_SPAN)
+    fit = _clip(to_float(row.get("fitness_level")))
+    fit_gain = p.FIT_GAIN_HI - (p.FIT_GAIN_HI - p.FIT_GAIN_LO) * fit
+    return {"hr_over": hr_over, "hr_z": hr_z, "stress": stress, "spo2_drop": spo2_drop,
+            "accu": accu, "fatigue": fatigue, "heat": heat, "alt": alt, "fit": fit, "fit_gain": fit_gain}
+
+
+def _f2_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
+    return [
+        ("사용자 정보", user_info_items(row)),
+        (
+            "생체 및 심리",
+            [
+                ("심박 부담도", fmt(row.get("hr_ratio_maxhr"), 3), "기준 최대심박 대비 현재 심박 비율"),
+                ("개인 심박 편차", fmt(row.get("hr_z_personal"), 2)),
+                ("스트레스 지수", fmt(row.get("stress_index"), 0), "기기(워치) 산출 지표 0~100. 정박점 PLACEHOLDER — 밴드 경계만 기기 UI 규격 준용"),
+                ("SpO2", fmt(row.get("spo2_min_pct"), 1, "%")),
+            ],
+        ),
+        (
+            "환경",
+            [
+                ("체감더위", fmt(row.get("heat_index"), 1)),
+                ("고도", fmt(row.get("altitude_m"), 0, " m"), "기준 고도 이상에서 저산소, 기온 저하 부담 반영"),
+            ],
+        ),
+        (
+            "체력 및 누적",
+            [
+                ("체력 수준", fmt(row.get("fitness_level"), 2), "체력이 높을수록 복합 위험 완화 보정"),
+                ("누적 산행", fmt(row.get("cumulative_min"), 0, "분")),
+            ],
+        ),
+    ]
+
+
+def _f2_feature_cards(row: pd.Series) -> list[dict[str, str]]:
+    p = rulebook.params("F2")
+    c = _f2_components(row)
+    return [
+        {
+            "feature": "stress_norm",
+            "title": "스트레스 정규화",
+            "desc": f"기기 규격 0~100에서 안정 상한({p.STRESS_LO:.0f}) 이하 0, 높음 하한({p.STRESS_HI:.0f}) 이상 1 포화",
+            "formula": f"(스트레스 − {p.STRESS_LO:.0f}) ÷ {p.STRESS_HI - p.STRESS_LO:.0f}",
+            "calc": f"({to_float(row.get('stress_index')):.0f} − {p.STRESS_LO:.0f}) ÷ {p.STRESS_HI - p.STRESS_LO:.0f}",
+            "value": f"{c['stress']:.3f}",
+        },
+        {
+            "feature": "fatigue",
+            "title": "피로도 축",
+            "desc": "저산소(SpO2 저하)와 누적 산행 시간을 합성한 피로도 축 (9차 4축화로 신설)",
+            "formula": f"{p.W_F2_FATIGUE['spo2']:.2f}×SpO2 저하 + {p.W_F2_FATIGUE['accu']:.2f}×누적",
+            "calc": f"{p.W_F2_FATIGUE['spo2']:.2f}×{c['spo2_drop']:.3f} + {p.W_F2_FATIGUE['accu']:.2f}×{c['accu']:.3f}",
+            "value": f"{c['fatigue']:.3f}",
+        },
+        {
+            "feature": "hr_over",
+            "title": "심박 과부하 구간",
+            "desc": f"심박 부담도 {p.HR_OVER_LO:.2f}~{p.HR_OVER_HI:.2f} 구간을 0~1로 변환",
+            "formula": f"(부담도 − {p.HR_OVER_LO:.2f}) ÷ {p.HR_OVER_HI - p.HR_OVER_LO:.2f}",
+            "calc": f"({to_float(row.get('hr_ratio_maxhr')):.3f} − {p.HR_OVER_LO:.2f}) ÷ {p.HR_OVER_HI - p.HR_OVER_LO:.2f}",
+            "value": f"{c['hr_over']:.3f}",
+        },
+        {
+            "feature": "alt_norm",
+            "title": "고도 부하",
+            "desc": f"기준 고도 {p.ALT_BASE:.0f}m 이상에서 부담 증가, +{p.ALT_SPAN:.0f}m에서 포화",
+            "formula": f"(고도 − {p.ALT_BASE:.0f}) ÷ {p.ALT_SPAN:.0f}",
+            "calc": f"({to_float(row.get('altitude_m')):.0f} − {p.ALT_BASE:.0f}) ÷ {p.ALT_SPAN:.0f}",
+            "value": f"{c['alt']:.3f}",
+        },
+    ]
+
+
+def _f2_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
+    c = _f2_components(row)
+    risk = dto5.get("risk") if isinstance(dto5.get("risk"), dict) else {}
+    advice = risk.get("advice")
+    candidates: list[tuple[float, dict[str, str]]] = []
+    if advice == "회복 산행 권고":
+        candidates.append((0.9, {
+            "reason": "복합 위험 점수가 임계를 초과해 회복 산행(강도를 낮춰 지속)이 권고됩니다.",
+            "hint": "주의 등급 이상이면 회복 산행 안내 (프론트 통과 기준)",
+        }))
+    axis_items = [
+        (c["hr_over"], f"심박 부담도가 과부하 구간에 {c['hr_over']:.2f}만큼 진입했습니다.",
+         "단일 축 단독으로는 경고 미달 — 복합 합산으로만 초과 (4축화 불변식)"),
+        (c["fatigue"], f"피로도 축(저산소, 누적)이 {c['fatigue']:.2f}입니다.",
+         "SpO2 저하와 누적 산행 시간의 합성"),
+        (c["stress"], f"기기 스트레스 지수가 {to_float(row.get('stress_index')):.0f}으로 상승 구간입니다.",
+         "운동 부하 혼입 미검증 — 실측 수령 시 상관 재측정 예정"),
+        (c["heat"], f"체감더위 {to_float(row.get('heat_index')):.1f}로 온열 부담이 반영됩니다.",
+         "환경 축은 y_f2_combined 종합 점수에 반영"),
+        (c["alt"], f"고도 {to_float(row.get('altitude_m')):.0f}m로 고도 부하가 반영됩니다.",
+         "국내 저산에서는 대체로 기여 0"),
+    ]
+    for value, reason, hint in axis_items:
+        if value > 0.15:
+            candidates.append((value, {"reason": reason, "hint": hint}))
+    if c["fit"] < 0.4:
+        candidates.append((0.5, {
+            "reason": f"체력 수준 {c['fit']:.2f}로 같은 복합 부하도 더 크게 보정됩니다 (×{c['fit_gain']:.2f}).",
+            "hint": "체력 보정은 y_f2_combined에 배율로 반영",
+        }))
+    if not candidates:
+        candidates.append((0.1, {
+            "reason": "각 축의 부하가 낮아 복합 위험이 감지되지 않는 안정적인 상태입니다.",
+            "hint": "F2는 개별 축이 경고 미달이어도 합산이 임계를 넘는 경우를 감지",
+        }))
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return [item for _score, item in candidates[:5]]
+
+
+def _f2_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
+    p = rulebook.params("F2")
+    c = _f2_components(row)
+    scores = _scores_of(dto5)
+    f2_1 = to_float(scores.get("y_f2_risk"))
+    f2_2 = to_float(scores.get("y_f2_combined"))
+    rep = _rep_of(dto5)
+    risk = dto5.get("risk") if isinstance(dto5.get("risk"), dict) else {}
+    w1, w2 = p.W_F2_1, p.W_F2_2
+    return [
+        {
+            "title": "Step 1. y_f2_risk",
+            "summary": "심박, 개인 편차, 스트레스, 피로도 4축을 합성합니다.",
+            "value": f"{f2_1:.4f}",
+            "rows": [
+                ("공식", f"{w1['hr']:.2f}×심박 + {w1['z']:.2f}×편차 + {w1['stress']:.2f}×스트레스 + {w1['fatigue']:.2f}×피로도"),
+                ("대입", f"{w1['hr']:.2f}×{c['hr_over']:.3f} + {w1['z']:.2f}×{c['hr_z']:.3f} + {w1['stress']:.2f}×{c['stress']:.3f} + {w1['fatigue']:.2f}×{c['fatigue']:.3f}"),
+            ],
+        },
+        {
+            "title": "Step 2. y_f2_combined",
+            "summary": "환경(더위, 고도)을 더하고 체력으로 보정합니다.",
+            "value": f"{f2_2:.4f}",
+            "rows": [
+                ("공식", f"({w2['bio']:.2f}×bio + {w2['heat']:.2f}×더위 + {w2['alt']:.2f}×고도) × 체력 보정"),
+                ("대입", f"({w2['bio']:.2f}×{f2_1:.4f} + {w2['heat']:.2f}×{c['heat']:.3f} + {w2['alt']:.2f}×{c['alt']:.3f}) × {c['fit_gain']:.3f}"),
+            ],
+        },
+        {
+            "title": "Step 3. representative",
+            "summary": "두 점수 중 더 큰 값을 최종 대표 위험도로 선택합니다.",
+            "value": f"{rep:.4f}",
+            "rows": [
+                ("공식", "max(y_f2_risk, y_f2_combined)"),
+                ("대입", f"max({f2_1:.4f}, {f2_2:.4f}) = {rep:.4f}"),
+            ],
+        },
+        {
+            "title": "Step 4. 등급 및 회복 산행",
+            "summary": "임계 초과 시 회복 산행을 안내합니다.",
+            "value": str(risk.get("label", "-")),
+            "rows": [
+                ("컷오프", f"주의 {p.CUT_CAUTION:.2f} / 경고 {p.CUT_WARNING:.2f} / 위험 {p.CUT_DANGER:.2f} (역산 [제안], 승인 대기)"),
+                ("회복 산행", f"주의 등급 이상 → 회복 산행 권고\n현재: {risk.get('advice', '-')}"),
+            ],
+        },
+    ]
+
+
+def _f2_contributions(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
+    p = rulebook.params("F2")
+    c = _f2_components(row)
+    scores = _scores_of(dto5)
+    return [
+        {
+            "title": f"y_f2_risk 기여도 분해 ({to_float(scores.get('y_f2_risk')):.4f})",
+            "subtitle": "생체와 심리, 피로도 4축 복합 점수입니다. 단일 축 단독 최대(0.30)가 경고컷(0.38) 미만이라 복합으로만 초과합니다.",
+            "items": [
+                ("심박 과부하", p.W_F2_1["hr"], c["hr_over"], "green"),
+                ("개인 심박 편차", p.W_F2_1["z"], c["hr_z"], ""),
+                ("스트레스", p.W_F2_1["stress"], c["stress"], "amber"),
+                ("피로도 (저산소, 누적)", p.W_F2_1["fatigue"], c["fatigue"], "gray"),
+            ],
+            "bottom_label": "가중치 출처",
+            "bottom_text": f"f2_params W_F2_1 ({p.F2_PARAM_VERSION}, 4축화)",
+        },
+        {
+            "title": f"y_f2_combined 기여도 분해 ({to_float(scores.get('y_f2_combined')):.4f})",
+            "subtitle": f"복합 점수에 환경을 더하고 체력으로 보정한 종합 점수입니다 (현재 체력 보정 ×{c['fit_gain']:.2f}).",
+            "items": [
+                ("생체 및 심리 (y_f2_risk)", p.W_F2_2["bio"], to_float(scores.get("y_f2_risk")), "green"),
+                ("체감더위", p.W_F2_2["heat"], c["heat"], ""),
+                ("고도 부하", p.W_F2_2["alt"], c["alt"], "amber"),
+            ],
+            "bottom_label": "가중치 출처",
+            "bottom_text": "f2_params W_F2_2 (0.60, 0.22, 0.18) + FIT_GAIN 체력 보정",
+        },
+    ]
+
+
+def _f2_personas(row: pd.Series) -> list[dict[str, Any]]:
+    current = to_float(row.get("fitness_level"))
+    return [
+        {
+            "title": "현재 사용자",
+            "subtitle": "세션의 체력 수준 그대로 판정",
+            "overrides": {},
+            "metric_value": f"{current:.2f}",
+            "interpretation": "현재 체력 수준의 보정 배율이 그대로 반영된 결과입니다.",
+            "tone": "neutral",
+        },
+        {
+            "title": "체력 낮은 사용자",
+            "subtitle": "fitness_level 0.20 가정",
+            "overrides": {"fitness_level": 0.20},
+            "metric_value": "0.20",
+            "interpretation": "체력이 낮으면 같은 복합 부하도 배율이 커져 회복 산행 권고가 빨라집니다.",
+            "tone": "low",
+        },
+        {
+            "title": "체력 높은 사용자",
+            "subtitle": "fitness_level 0.90 가정",
+            "overrides": {"fitness_level": 0.90},
+            "metric_value": "0.90",
+            "interpretation": "체력이 높으면 종합 점수가 완화 보정되어 같은 조건도 여유 있게 해석됩니다.",
+            "tone": "high",
+        },
+    ]
+
+
+def _f2_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], bool]]:
+    risk = dto5.get("risk") if isinstance(dto5.get("risk"), dict) else {}
+    scores = _scores_of(dto5)
+    level = risk.get("level", 0)
+    label = str(risk.get("label", "-"))
+    advice = str(risk.get("advice", "-"))
+    advise_on = advice == "회복 산행 권고"
+    return [
+        (
+            "Risk",
+            [
+                ("representative", fmt(risk.get("representative"), 4)),
+                ("risk_label", label),
+                ("risk_level", str(level)),
+            ],
+            True,
+        ),
+        (
+            "Recovery",
+            [
+                ("advice", advice, "주의 등급 이상이면 회복 산행(강도를 낮춰 지속) 안내"),
+                ("nearest_shelter", "없음 (POI 연계 대기)", "회복 산행 안내 시 가까운 쉼터를 함께 제공 예정"),
+            ],
+            True,
+        ),
+        (
+            "Scores",
+            [
+                ("y_f2_risk", fmt(scores.get("y_f2_risk"), 4), "생체, 심리, 피로도 4축 복합 점수"),
+                ("y_f2_combined", fmt(scores.get("y_f2_combined"), 4), "환경과 체력 보정 종합 점수"),
+            ],
+            True,
+        ),
+        (
+            "Message",
+            [
+                ("제목", "회복 산행을 권장합니다" if advise_on else "현재 알림 없음"),
+                ("메시지", "복합 위험 점수가 임계를 초과했습니다. 강도를 낮춰 산행을 지속하고 가까운 쉼터에서 휴식하세요." if advise_on
+                 else "현재 사용자에게 전달할 F2 알림이 없습니다."),
+            ],
+            False,
+        ),
+    ]
+
+
+F2_VIEW = ScenarioView(
+    scenario_id="F2",
+    eyebrow="F2 SCENARIO DASHBOARD",
+    title="F2 시나리오: 위험 점수 임계치 초과",
+    summary_html=(
+        "심박, 개인 편차, 스트레스, 피로도 4축과 기상, 고도, 체력을 합성한 복합 위험 점수를 분 단위로 감시합니다.<br/>"
+        "각 축이 개별로는 경고 미달이어도 합산이 임계를 넘는 경우를 감지하는 것이 F1과 구별되는 고유 영역입니다.<br/>"
+        "임계 초과 시 회복 산행(강도를 낮춰 지속)을 안내하며, 스트레스 지수는 기기 산출 지표(정박점 PLACEHOLDER)입니다."
+    ),
+    grade_name="위험 등급",
+    stages=[
+        ("y_f2_risk", "심박, 심리, 피로도 4축 복합 점수"),
+        ("y_f2_combined", "환경(더위, 고도)과 체력 보정 종합 점수"),
+    ],
+    rep_description="두 점수 중 더 큰 값을 대표 위험도로 사용",
+    label_tone_index={"정상": 0, "주의": 1, "경고": 2, "위험": 3},
+    input_groups=_f2_input_groups,
+    timeseries_tabs=[
+        ("스트레스", [("stress_index", "스트레스 지수")]),
+        ("심박 부담", [("hr_ratio_maxhr", "심박 부담도")]),
+        ("SpO2/고도", [("spo2_min_pct", "SpO2(%)"), ("altitude_m", "고도(m)")]),
+    ],
+    feature_description=(
+        'F2는 "여러 축의 부담이 겹쳐 위험한가"를 판단합니다. '
+        "그래서 신호 원본값이 아니라 축별 정규화 값과 피로도 합성 축으로 변환합니다."
+    ),
+    feature_cards=_f2_feature_cards,
+    build_reasons=_f2_reasons,
+    steps=_f2_steps,
+    contributions=_f2_contributions,
+    whatif_metrics=[
+        WhatIfMetric("스트레스", "", (0.0, 100.0), 1.0, "stress_index", "{:.0f}"),
+        WhatIfMetric("심박부담", "", (0.40, 1.00), 0.01, "hr_ratio_maxhr", "{:.2f}"),
+        WhatIfMetric("체감더위", "", (20.0, 40.0), 0.5, "heat_index", "{:.1f}"),
+        WhatIfMetric("체력수준", "", (0.05, 1.0), 0.05, "fitness_level", "{:.2f}"),
+    ],
+    personas=_f2_personas,
+    persona_flow=(
+        ("기본 모델", "모든 사용자에게 같은 복합 점수 적용", "4축 복합 점수와 환경 보정을 기본 결과로 사용합니다."),
+        ("개인화 모델", "체력 수준 보정 반영", "같은 복합 부하도 개인 체력에 따라 회복 산행 권고 시점이 달라집니다."),
+    ),
+    persona_metric_label="체력 수준",
+    dto5_quads=_f2_dto5_quads,
+    save_signal_columns=[
+        "hr_ratio_maxhr", "hr_z_personal", "stress_index", "spo2_min_pct",
+        "heat_index", "altitude_m", "fitness_level", "cumulative_min",
+    ],
+    summary_columns=[
+        "source", "minute_idx", "stress_index", "hr_ratio_maxhr",
+        "risk_representative", "risk_label",
+    ],
+    banner_texts={
+        1: ("DTO-1 Input Panel", "생체, 심리, 환경, 체력 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
+        3: ("Model Explanation Panel", "복합 점수와 종합 점수, 회복 산행 권고 근거를 보여주는 panel"),
+    },
+)
+
+
 VIEWS: dict[str, ScenarioView] = {
     "A1": A1_VIEW,
     "F4": F4_VIEW,
     "A2": A2_VIEW,
     "E1": E1_VIEW,
+    "F2": F2_VIEW,
+    "F3": F3_VIEW,
 }

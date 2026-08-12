@@ -126,20 +126,32 @@ def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str) -> None:
 
     st.markdown('<div class="dto5-section-gap"></div>', unsafe_allow_html=True)
     render_subsection("현재 위치와 추천 쉼터")
-    if isinstance(nearest_shelter, dict) and nearest_shelter.get("lat") is not None:
+    # 추천 쉼터가 없어도 현재 위치가 수집되어 있으면 지도 표시
+    user_lat = to_float(row.get("user_lat"), default=None)
+    user_lon = to_float(row.get("user_lon"), default=None)
+    has_user_location = user_lat is not None and user_lon is not None
+    has_shelter = isinstance(nearest_shelter, dict) and nearest_shelter.get("lat") is not None
+
+    points: list[dict] = []
+    legend: list[tuple[str, str]] = []
+    if has_user_location:
+        points.append({"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"})
+        legend.append(("dot-blue", "현재 위치"))
+    if has_shelter:
         shelter_name = nearest_shelter.get("name") or "쉼터"
-        render_location_map(
-            points=[
-                {"lat": to_float(row.get("user_lat")), "lon": to_float(row.get("user_lon")), "label": "현재 위치", "kind": "current"},
-                {
-                    "lat": to_float(nearest_shelter.get("lat")),
-                    "lon": to_float(nearest_shelter.get("lon")),
-                    "label": f"추천 쉼터: {shelter_name}",
-                    "kind": "shelter",
-                },
-            ],
-            zoom=13.25,
-            legend=[("dot-blue", "현재 위치"), ("dot-red", "추천 쉼터")],
+        points.append(
+            {
+                "lat": to_float(nearest_shelter.get("lat")),
+                "lon": to_float(nearest_shelter.get("lon")),
+                "label": f"추천 쉼터: {shelter_name}",
+                "kind": "shelter",
+            }
         )
+        legend.append(("dot-red", "추천 쉼터"))
+
+    if points:
+        render_location_map(points=points, zoom=13.25, legend=legend)
+        if not has_shelter:
+            render_soft_notice("현재 상태에서는 추천 쉼터가 없어 현재 위치만 표시합니다.")
     else:
-        render_soft_notice("현재 상태에서는 추천 쉼터가 없습니다.")
+        render_soft_notice("위치(user_lat/user_lon)가 수집되지 않아 지도를 표시할 수 없습니다. 추천 쉼터도 현재 상태에서는 없습니다.")
