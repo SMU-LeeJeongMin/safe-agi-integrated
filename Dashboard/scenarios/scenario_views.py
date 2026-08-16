@@ -9,6 +9,7 @@ from typing import Any
 import pandas as pd
 
 from core import rulebook
+from core import dto5_spec
 from scenarios.scenario_kit import ScenarioView, WhatIfMetric, fmt, user_info_items
 from utils.explanation import to_float
 
@@ -177,7 +178,7 @@ def _a1_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
     return [
         {
             "title": "Step 1. y_a1 (공간 점수)",
-            "summary": "근접도, 이탈, 경사, 사고 밀도를 접근 게이트와 곱합니다.",
+            "summary": "근접도, 이탈, 경사, 사고 밀도를 접근 게이트와 곱한 공간 점수",
             "value": f"{y_a1:.4f}",
             "rows": [
                 ("공식", f"접근 게이트 × ({w['proximity']:.2f}×근접 + {w['off_trail']:.2f}×이탈 + {w['slope']:.2f}×경사 + {w['density']:.2f}×밀도)"),
@@ -186,7 +187,7 @@ def _a1_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 2. y_a2 (보정 점수)",
-            "summary": "공간 점수에 생체 확신도와 환경 보정을 더합니다.",
+            "summary": "공간 점수에 생체 확신도와 환경 보정을 더한 종합 점수",
             "value": f"{y_a2:.4f}",
             "rows": [
                 ("공식", f"{p.W_A2['a1']:.2f}×y_a1 + {p.W_A2['bio_confirm']:.2f}×생체 + {p.W_A2['env']:.2f}×환경"),
@@ -195,7 +196,7 @@ def _a1_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 3. representative",
-            "summary": "두 점수 중 더 큰 값을 최종 대표 위험도로 선택합니다.",
+            "summary": "두 점수 중 더 큰 값을 최종 대표 위험도로 선택",
             "value": f"{rep:.4f}",
             "rows": [
                 ("공식", "max(y_a1, y_a2)"),
@@ -204,7 +205,7 @@ def _a1_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 4. 등급 및 하드 룰",
-            "summary": "컷오프 판정 후 규격 하드 룰을 덮어씁니다.",
+            "summary": "컷오프 판정 후 안전 우선 고정 규칙을 우선 적용",
             "value": str(risk.get("label", "-")),
             "rows": [
                 ("컷오프", f"주의 {p.CUT_CAUTION:.2f} / 경고 {p.CUT_WARNING:.2f} / 위험 {p.CUT_DANGER:.2f}"),
@@ -253,7 +254,7 @@ def _a1_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "세션의 연령 위험 가중 그대로 판정",
             "overrides": {},
             "metric_value": f"{current:.2f}",
-            "interpretation": "현재 연령대의 실족 및 추락 위험 가중이 그대로 반영된 결과입니다.",
+            "interpretation": "현재 연령대의 실족 및 추락 위험 가중이 그대로 반영된 결과",
             "tone": "neutral",
         },
         {
@@ -261,7 +262,7 @@ def _a1_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "age_risk_weight 0.20 가정",
             "overrides": {"age_risk_weight": 0.20},
             "metric_value": "0.20",
-            "interpretation": "연령 가중이 낮으면 사고 밀도 항의 기여가 줄어 같은 위치도 점수가 낮아질 수 있습니다.",
+            "interpretation": "연령 가중이 낮으면 사고 밀도 항의 기여가 줄어 같은 위치도 점수가 낮아지는 효과",
             "tone": "low",
         },
         {
@@ -269,7 +270,7 @@ def _a1_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "age_risk_weight 0.90 가정",
             "overrides": {"age_risk_weight": 0.90},
             "metric_value": "0.90",
-            "interpretation": "고연령 가중에서는 같은 사고 밀도도 더 큰 위험으로 해석됩니다. 하드 룰은 연령과 무관하게 유지됩니다.",
+            "interpretation": "고연령 가중에서는 같은 사고 밀도도 더 큰 위험으로 해석 (안전 우선 고정 규칙은 연령과 무관하게 유지)",
             "tone": "high",
         },
     ]
@@ -281,12 +282,20 @@ def _a1_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
     level = risk.get("level", 0)
     label = str(risk.get("label", "-"))
     alert_on = isinstance(level, int) and level >= 2
+    # DTO v1.5 5.7.2 확정 문구: 위험 유형(낙석 lv2, 낭떠러지 lv3)에 따라 분기
+    spec = dto5_spec.a1_alert_phrase(row.get("hazard_type"))
+    if alert_on and spec is not None:
+        alert_type, alert_level, title, message = spec
+    else:
+        alert_type, alert_level = "A1", None
+        title = dto5_spec.NO_ALERT_TITLE
+        message = dto5_spec.no_alert_message("A1")
     return [
         (
             "Alert",
             [
-                ("type", "A1"),
-                ("level", str(level)),
+                ("type", alert_type if alert_on else "A1"),
+                ("level", str(alert_level) if alert_on and alert_level is not None else str(level)),
                 ("label", label),
             ],
             True,
@@ -312,8 +321,8 @@ def _a1_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
         (
             "Message",
             [
-                ("제목", "위험 구역 접근 경고" if alert_on else "현재 알림 없음"),
-                ("메시지", f"위험 지점 {fmt(row.get('dist_to_hazard_m'), 0)}m 이내 접근 중입니다. 지정 등산로로 복귀하세요." if alert_on else "현재 사용자에게 전달할 A1 알림이 없습니다."),
+                ("제목", title),
+                ("메시지", message),
             ],
             False,
         ),
@@ -358,8 +367,8 @@ A1_VIEW = ScenarioView(
     ],
     personas=_a1_personas,
     persona_flow=(
-        ("기본 모델", "모든 사용자에게 같은 공간 판단 적용", "거리, 이탈, 경사 중심의 접근 위험 점수를 기본 결과로 사용합니다."),
-        ("개인화 모델", "연령 위험 가중 반영", "연령대별 실족 및 추락 위험 가중으로 사고 밀도 항의 해석이 달라집니다."),
+        ("기본 모델", "모든 사용자에게 같은 공간 판단 적용", "거리, 이탈, 경사 중심의 접근 위험 점수를 기본 결과로 사용"),
+        ("개인화 모델", "연령 위험 가중 반영", "연령대별 실족 및 추락 위험 가중에 따라 사고 밀도 항의 해석이 달라지는 구성"),
     ),
     persona_metric_label="연령 위험 가중",
     dto5_quads=_a1_dto5_quads,
@@ -434,40 +443,33 @@ def _f4_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
 
 
 def _f4_feature_cards(row: pd.Series) -> list[dict[str, str]]:
+    # 기여도 그래프의 축(slope_norm, remaining_norm, trail_difficulty)과 동일 구성, 동일 순서
     p = rulebook.params("F4")
     c = _f4_components(row)
     return [
         {
-            "feature": "demand",
-            "title": "남은 코스 요구 부담",
-            "desc": "경사, 잔여 거리, 난이도를 합성한 코스 요구량",
-            "formula": f"{p.W_DEMAND['slope']:.2f}×경사 + {p.W_DEMAND['remaining']:.2f}×잔여 + {p.W_DEMAND['difficulty']:.2f}×난이도",
-            "calc": f"{p.W_DEMAND['slope']:.2f}×{c['slope']:.3f} + {p.W_DEMAND['remaining']:.2f}×{c['remain']:.3f} + {p.W_DEMAND['difficulty']:.2f}×{c['diff']:.3f}",
-            "value": f"{c['demand']:.3f}",
+            "feature": "slope_norm",
+            "title": "경사 부담 정규화",
+            "desc": f"{p.SLOPE_LO:.0f}도~{p.SLOPE_HI:.0f}도 구간을 0~1로 변환",
+            "formula": f"(경사 − {p.SLOPE_LO:.0f}) ÷ ({p.SLOPE_HI:.0f} − {p.SLOPE_LO:.0f})",
+            "calc": f"({to_float(row.get('slope_deg')):.1f} − {p.SLOPE_LO:.0f}) ÷ {p.SLOPE_HI - p.SLOPE_LO:.0f}",
+            "value": f"{c['slope']:.3f}",
         },
         {
-            "feature": "cap_eff",
-            "title": "유효 수용 능력",
-            "desc": f"체력에서 과거 부하와 누적 감쇠(CAP_DECAY {p.CAP_DECAY:.2f})를 뺀 현재 수용력",
-            "formula": f"체력 × (1 − 0.25×과거 부하) × (1 − {p.CAP_DECAY:.2f}×누적)",
-            "calc": f"{to_float(row.get('fitness_level')):.2f} × (1 − 0.25×{c['past']:.2f}) × (1 − {p.CAP_DECAY:.2f}×{c['accu']:.3f})",
-            "value": f"{c['cap_eff']:.3f}",
+            "feature": "remaining_norm",
+            "title": "남은 거리 정규화",
+            "desc": f"남은 코스 거리를 기준 거리 {p.REMAIN_REF_M:.0f}m로 정규화",
+            "formula": f"남은 거리 ÷ {p.REMAIN_REF_M:.0f}m",
+            "calc": f"{to_float(row.get('remaining_dist_m')):.0f} ÷ {p.REMAIN_REF_M:.0f}",
+            "value": f"{c['remain']:.3f}",
         },
         {
-            "feature": "strain",
-            "title": "생체 부담",
-            "desc": "심박 과부하 구간과 SpO2 저하를 합성",
-            "formula": f"{p.W_STRAIN['hr']:.2f}×심박 과부하 + {p.W_STRAIN['spo2']:.2f}×SpO2 저하",
-            "calc": f"{p.W_STRAIN['hr']:.2f}×{c['hr_over']:.3f} + {p.W_STRAIN['spo2']:.2f}×{c['spo2_drop']:.3f}",
-            "value": f"{c['strain']:.3f}",
-        },
-        {
-            "feature": "accu",
-            "title": "누적 산행 정규화",
-            "desc": f"누적 산행 시간을 {p.ACCU_REF_MIN:.0f}분 기준으로 정규화",
-            "formula": f"누적 분 ÷ {p.ACCU_REF_MIN:.0f}",
-            "calc": f"{to_float(row.get('cumulative_min')):.0f} ÷ {p.ACCU_REF_MIN:.0f}",
-            "value": f"{c['accu']:.3f}",
+            "feature": "trail_difficulty",
+            "title": "코스 난이도",
+            "desc": "코스 자체의 난이도 (0~1 정규화 제공값)",
+            "formula": "제공된 난이도 값을 그대로 사용 (0~1 범위 제한)",
+            "calc": f"{to_float(row.get('trail_difficulty')):.2f} 그대로 사용",
+            "value": f"{c['diff']:.3f}",
         },
     ]
 
@@ -522,7 +524,7 @@ def _f4_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
     return [
         {
             "title": "Step 1. y_f4_course",
-            "summary": "코스 요구 부담을 수용력 역수 배율로 증폭합니다.",
+            "summary": "코스 요구 부담을 남은 체력에 따라 증폭한 점수",
             "value": f"{f4_1:.4f}",
             "rows": [
                 ("공식", f"demand × ({p.CAP_GAIN_HI:.2f} − {p.CAP_GAIN_HI - p.CAP_GAIN_LO:.2f}×cap_eff)"),
@@ -531,7 +533,7 @@ def _f4_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 2. y_f4_combined",
-            "summary": "코스 점수에 생체 부담과 누적을 더합니다.",
+            "summary": "코스 점수에 생체 부담과 누적 산행을 더한 종합 점수",
             "value": f"{f4_2:.4f}",
             "rows": [
                 ("공식", f"{p.W_F4['course']:.2f}×course + {p.W_F4['strain']:.2f}×strain + {p.W_F4['accu']:.2f}×accu"),
@@ -540,7 +542,7 @@ def _f4_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 3. representative",
-            "summary": "두 점수 중 더 큰 값을 코스 판정에 사용합니다.",
+            "summary": "두 점수 중 더 큰 값을 코스 판정에 사용",
             "value": f"{rep:.4f}",
             "rows": [
                 ("공식", "max(y_f4_course, y_f4_combined)"),
@@ -549,7 +551,7 @@ def _f4_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 4. 코스 판정",
-            "summary": "컷오프 판정 후 SpO2 하드 룰을 덮어씁니다.",
+            "summary": "컷오프 판정 후 혈중산소 고정 규칙을 우선 적용",
             "value": str(risk.get("label", "-")),
             "rows": [
                 ("컷오프", f"완화 {p.CUT_EASE:.2f} / 하산 {p.CUT_DESCEND:.2f}"),
@@ -597,7 +599,7 @@ def _f4_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "세션의 체력 수준 그대로 판정",
             "overrides": {},
             "metric_value": f"{current:.2f}",
-            "interpretation": "현재 체력 수준과 과거 부하가 그대로 반영된 결과입니다.",
+            "interpretation": "현재 체력 수준과 과거 부하가 그대로 반영된 결과",
             "tone": "neutral",
         },
         {
@@ -605,7 +607,7 @@ def _f4_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "fitness_level 0.25 가정",
             "overrides": {"fitness_level": 0.25},
             "metric_value": "0.25",
-            "interpretation": "수용력이 낮으면 같은 코스도 부담 배율이 커져 완화 및 하산 권고가 빨라집니다.",
+            "interpretation": "남은 체력이 낮으면 같은 코스도 부담 배율이 커져 완화, 하산 권고가 빨라지는 효과",
             "tone": "low",
         },
         {
@@ -613,7 +615,7 @@ def _f4_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "fitness_level 0.90 가정",
             "overrides": {"fitness_level": 0.90},
             "metric_value": "0.90",
-            "interpretation": "수용력이 높으면 같은 코스 요구도 상대적으로 여유 있게 해석됩니다.",
+            "interpretation": "남은 체력이 높으면 같은 코스 요구도 상대적으로 여유 있게 해석",
             "tone": "high",
         },
     ]
@@ -654,9 +656,10 @@ def _f4_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
         ),
         (
             "Message",
+            # DTO v1.5 5.7.1 확정 문구: F4 lv1
             [
-                ("제목", f"코스 재추천: {label}" if changed else "현재 알림 없음"),
-                ("메시지", "남은 코스가 현재 체력 수용력을 초과합니다. 추천 코스로 변경하세요." if changed else "현재 코스를 유지해도 무리가 없는 상태입니다."),
+                ("제목", dto5_spec.alert_phrase("F4", 1)[0] if changed else dto5_spec.NO_ALERT_TITLE),
+                ("메시지", dto5_spec.alert_phrase("F4", 1)[1] if changed else "현재 코스를 유지해도 무리가 없는 상태입니다."),
             ],
             False,
         ),
@@ -701,8 +704,8 @@ F4_VIEW = ScenarioView(
     ],
     personas=_f4_personas,
     persona_flow=(
-        ("기본 모델", "모든 사용자에게 같은 코스 부담 적용", "경사, 잔여 거리, 난이도 기반 요구 부담을 기본 결과로 사용합니다."),
-        ("개인화 모델", "체력 수준과 과거 부하 반영", "같은 코스도 개인 수용력에 따라 유지, 완화, 하산 판정이 달라집니다."),
+        ("기본 모델", "모든 사용자에게 같은 코스 부담 적용", "경사, 남은 거리, 난이도 기반 요구 부담을 기본 결과로 사용"),
+        ("개인화 모델", "체력 수준과 과거 부하 반영", "같은 코스도 개인 체력에 따라 유지, 완화, 하산 판정이 달라지는 구성"),
     ),
     persona_metric_label="체력 수준",
     dto5_quads=_f4_dto5_quads,
@@ -798,20 +801,20 @@ def _a2_feature_cards(row: pd.Series) -> list[dict[str, str]]:
             "value": f"{c['recency']:.3f}",
         },
         {
+            "feature": "animal_risk_grade",
+            "title": "동물 위험 등급",
+            "desc": "출몰 동물의 위험 등급 0~1 정규화 값 (곰, 멧돼지 고 / 들개, 독사 중 / 고라니 저)",
+            "formula": "제공된 위험 등급 값을 그대로 사용 (0~1 범위 제한)",
+            "calc": f"{to_float(row.get('animal_risk_grade')):.2f} 그대로 사용",
+            "value": f"{c['grade']:.3f}",
+        },
+        {
             "feature": "night_weight",
             "title": "야간 활동성 가중",
             "desc": "야간과 여명 시간대에 동물 활동성이 높아지는 효과",
             "formula": f"야간 {p.NIGHT_W:.2f} / 여명 {p.DUSK_W:.2f} / 주간 0",
             "calc": f"{to_float(row.get('hour_of_day')):.0f}시 기준",
             "value": f"{c['night']:.2f}",
-        },
-        {
-            "feature": "motion_norm",
-            "title": "이상행동 정규화",
-            "desc": "급정지 및 회피 등 이동 패턴 이상을 정규화 (실측 정박점 확정 대기)",
-            "formula": f"이상행동 ÷ {p.MOTION_ANOMALY_REF:.1f}",
-            "calc": f"{to_float(row.get('motion_anomaly')):.2f} ÷ {p.MOTION_ANOMALY_REF:.1f}",
-            "value": f"{c['motion']:.3f}",
         },
     ]
 
@@ -871,7 +874,7 @@ def _a2_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
     return [
         {
             "title": "Step 1. y_a2_zone",
-            "summary": "근접도, 최근성, 등급, 야간 가중으로 구역 위험을 계산합니다.",
+            "summary": "근접도, 최근성, 등급, 야간 가중을 합성한 구역 위험 점수",
             "value": f"{a2_1:.4f}",
             "rows": [
                 ("공식", f"{w1['proximity']:.2f}×근접 + {w1['recency']:.2f}×최근성 + {w1['grade']:.2f}×등급 + {w1['night']:.2f}×야간"),
@@ -880,7 +883,7 @@ def _a2_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 2. y_a2_combined",
-            "summary": "구역 점수에 이상행동과 생체 반응을 더합니다.",
+            "summary": "구역 점수에 이상행동과 생체 반응을 더한 종합 점수",
             "value": f"{a2_2:.4f}",
             "rows": [
                 ("공식", f"{w2['a2_1']:.2f}×zone + {w2['motion']:.2f}×이상행동 + {w2['bio']:.2f}×생체"),
@@ -889,7 +892,7 @@ def _a2_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 3. representative",
-            "summary": "두 점수 중 더 큰 값을 최종 대표 위험도로 선택합니다.",
+            "summary": "두 점수 중 더 큰 값을 최종 대표 위험도로 선택",
             "value": f"{rep:.4f}",
             "rows": [
                 ("공식", "max(y_a2_zone, y_a2_combined)"),
@@ -898,7 +901,7 @@ def _a2_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 4. 등급 및 하드 룰",
-            "summary": "컷오프 판정 후 출몰 반경 하드 룰을 덮어씁니다.",
+            "summary": "컷오프 판정 후 출몰 반경 고정 규칙을 우선 적용",
             "value": str(risk.get("label", "-")),
             "rows": [
                 ("컷오프", f"주의 {p.CUT_CAUTION:.2f} / 경고 {p.CUT_WARNING:.2f} / 위험 {p.CUT_DANGER:.2f}"),
@@ -947,7 +950,7 @@ def _a2_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "세션의 심박 반응 그대로 판정",
             "overrides": {},
             "metric_value": f"{current:.2f}",
-            "interpretation": "현재 개인 심박 편차가 생체 반응 항에 그대로 반영된 결과입니다.",
+            "interpretation": "현재 개인 심박 편차가 생체 반응 항에 그대로 반영된 결과",
             "tone": "neutral",
         },
         {
@@ -955,7 +958,7 @@ def _a2_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "hr_z_personal 0.0 가정",
             "overrides": {"hr_z_personal": 0.0},
             "metric_value": "0.00",
-            "interpretation": "생체 반응이 없으면 구역 위험(출몰 정보)만으로 판정됩니다.",
+            "interpretation": "생체 반응이 없으면 구역 위험(출몰 정보)만으로 판정",
             "tone": "low",
         },
         {
@@ -963,7 +966,7 @@ def _a2_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "hr_z_personal 6.0 가정",
             "overrides": {"hr_z_personal": 6.0},
             "metric_value": "6.00",
-            "interpretation": "동물 조우로 심박이 급상승하면 종합 점수가 올라 경고 전환이 빨라집니다.",
+            "interpretation": "동물 조우로 심박이 급상승하면 종합 점수가 올라 경고 전환이 빨라지는 효과",
             "tone": "high",
         },
     ]
@@ -975,6 +978,12 @@ def _a2_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
     level = risk.get("level", 0)
     label = str(risk.get("label", "-"))
     alert_on = isinstance(level, int) and level >= 2
+    # DTO v1.5 5.7.2 확정 문구: A2 lv2(출몰 구간 진입), lv3(평소와 다른 움직임 감지)
+    if alert_on:
+        a2_title, a2_message = dto5_spec.alert_phrase("A2", min(int(level), 3))
+    else:
+        a2_title = dto5_spec.NO_ALERT_TITLE
+        a2_message = dto5_spec.no_alert_message("A2")
     return [
         (
             "Alert",
@@ -1006,8 +1015,8 @@ def _a2_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
         (
             "Message",
             [
-                ("제목", "야생동물 출몰 지역 경고" if alert_on else "현재 알림 없음"),
-                ("메시지", "야생동물 출몰 지역에 진입했습니다. 소리를 내며 신속히 통과하세요." if alert_on else "현재 사용자에게 전달할 A2 알림이 없습니다."),
+                ("제목", a2_title),
+                ("메시지", a2_message),
             ],
             False,
         ),
@@ -1052,8 +1061,8 @@ A2_VIEW = ScenarioView(
     ],
     personas=_a2_personas,
     persona_flow=(
-        ("기본 모델", "출몰 구역 정보만으로 판단", "근접도, 최근성, 동물 등급, 야간 가중 기반 구역 점수를 기본 결과로 사용합니다."),
-        ("개인화 모델", "개인 심박 반응 반영", "같은 구역이라도 사용자 생체 반응에 따라 종합 점수가 달라집니다."),
+        ("기본 모델", "출몰 구역 정보만으로 판단", "근접도, 최근성, 동물 등급, 야간 가중 기반 구역 점수를 기본 결과로 사용"),
+        ("개인화 모델", "개인 심박 반응 반영", "같은 구역이라도 사용자 생체 반응에 따라 종합 점수가 달라지는 구성"),
     ),
     persona_metric_label="개인 심박 편차",
     dto5_quads=_a2_dto5_quads,
@@ -1132,27 +1141,19 @@ def _e1_feature_cards(row: pd.Series) -> list[dict[str, str]]:
         },
         {
             "feature": "no_motion_norm",
-            "title": "무움직임 정규화",
-            "desc": f"무움직임 지속을 {p.NO_MOTION_REF_MIN:.0f}분 기준으로 정규화",
+            "title": "움직임 없음 정규화",
+            "desc": f"움직임 없는 지속 시간을 {p.NO_MOTION_REF_MIN:.0f}분 기준으로 정규화",
             "formula": f"지속 분 ÷ {p.NO_MOTION_REF_MIN:.0f}",
             "calc": f"{to_float(row.get('no_motion_dur_min')):.1f} ÷ {p.NO_MOTION_REF_MIN:.0f}",
             "value": f"{c['nomot']:.3f}",
         },
         {
-            "feature": "no_response_norm",
-            "title": "무응답 정규화",
-            "desc": f"무응답 지속을 구조 요청 기준 {p.T3_NO_RESPONSE_MIN:.0f}분으로 정규화",
-            "formula": f"지속 분 ÷ {p.T3_NO_RESPONSE_MIN:.0f}",
-            "calc": f"{to_float(row.get('no_response_dur_min')):.1f} ÷ {p.T3_NO_RESPONSE_MIN:.0f}",
-            "value": f"{c['noresp']:.3f}",
-        },
-        {
-            "feature": "y_er_nsig",
-            "title": "이상신호 개수",
-            "desc": "충격, 무움직임, 심박 급변 중 활성화된 신호 수 (2개 이상이면 긴급 단계)",
-            "formula": f"충격 {p.IMPACT_LATCH_MIN:.0f}분 내 + 무움직임 ≥{p.NO_MOTION_MIN_THRESHOLD:.0f}분 + 심박 z ≥{p.HR_Z_THRESHOLD:.0f}",
-            "calc": "활성 신호 합산",
-            "value": f"{c['nsig']:.0f}개",
+            "feature": "hr_z_norm",
+            "title": "심박 급변 정규화",
+            "desc": "개인 기준 대비 심박 상승(표준화 점수)을 0~1로 정규화한 값",
+            "formula": f"개인 심박 편차(z) ÷ {p.Z_MAX:.0f}",
+            "calc": f"{to_float(row.get('hr_z_personal')):.2f} ÷ {p.Z_MAX:.0f}",
+            "value": f"{c['hr']:.3f}",
         },
     ]
 
@@ -1212,7 +1213,7 @@ def _e1_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
     return [
         {
             "title": "Step 1. y_er1",
-            "summary": "충격, 무움직임, 심박 급변을 합성한 이상 점수입니다.",
+            "summary": "충격, 움직임 없음, 심박 급변을 합성한 이상 점수",
             "value": f"{er1:.4f}",
             "rows": [
                 ("공식", f"{p.W_ER1['impact']:.2f}×충격 + {p.W_ER1['no_motion']:.2f}×무움직임 + {p.W_ER1['hr']:.2f}×심박"),
@@ -1221,7 +1222,7 @@ def _e1_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 2. y_er2",
-            "summary": "이상 점수에 무응답 지속을 더합니다.",
+            "summary": "이상 점수에 무응답 지속을 더한 에스컬레이션 점수",
             "value": f"{er2:.4f}",
             "rows": [
                 ("공식", f"{p.W_ER2['er1']:.2f}×er1 + {p.W_ER2['no_response']:.2f}×무응답"),
@@ -1230,7 +1231,7 @@ def _e1_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 3. representative",
-            "summary": "두 점수 중 더 큰 값을 최종 대표 위험도로 선택합니다.",
+            "summary": "두 점수 중 더 큰 값을 최종 대표 위험도로 선택",
             "value": f"{rep:.4f}",
             "rows": [
                 ("공식", "max(y_er1, y_er2)"),
@@ -1239,7 +1240,7 @@ def _e1_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 4. 에스컬레이션",
-            "summary": "이상신호 개수와 무응답 지속으로 단계를 승격합니다.",
+            "summary": "이상신호 개수와 무응답 지속에 따른 단계 승격",
             "value": str(risk.get("label", "-")),
             "rows": [
                 ("컷오프", f"워치 진동 {p.CUT_L1:.2f} / 앱 팝업 {p.CUT_L2:.2f} / 보호자 문자 {p.CUT_L3:.2f}"),
@@ -1286,7 +1287,7 @@ def _e1_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "세션의 심박 편차 그대로 판정",
             "overrides": {},
             "metric_value": f"{current:.2f}",
-            "interpretation": "현재 개인 심박 편차가 이상신호 집계와 점수에 그대로 반영된 결과입니다.",
+            "interpretation": "현재 개인 심박 편차가 이상신호 집계와 점수에 그대로 반영된 결과",
             "tone": "neutral",
         },
         {
@@ -1294,7 +1295,7 @@ def _e1_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "hr_z_personal 0.0 가정",
             "overrides": {"hr_z_personal": 0.0},
             "metric_value": "0.00",
-            "interpretation": "심박 이상이 빠지면 이상신호 개수가 줄어 에스컬레이션이 늦어질 수 있습니다.",
+            "interpretation": "심박 이상이 빠지면 이상신호 개수가 줄어 에스컬레이션이 늦어지는 효과",
             "tone": "low",
         },
         {
@@ -1302,7 +1303,7 @@ def _e1_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "hr_z_personal 6.0 가정",
             "overrides": {"hr_z_personal": 6.0},
             "metric_value": "6.00",
-            "interpretation": "심박 급변이 더해지면 이상신호 2개 이상 조건이 쉽게 충족되어 승격이 빨라집니다.",
+            "interpretation": "심박 급변이 더해지면 이상신호 2개 이상 조건이 쉽게 충족되어 승격이 빨라지는 효과",
             "tone": "high",
         },
     ]
@@ -1315,6 +1316,16 @@ def _e1_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
     label = str(risk.get("label", "-"))
     trigger = risk.get("trigger") or "-"
     alert_on = isinstance(level, int) and level >= 2
+    # DTO v1.5 5.7.1 확정 문구: E1 lv2(응답 확인), lv3(보호자 연락), lv4(119 신고)
+    # 에스컬레이션 단계(T-1 앱 팝업, T-2 보호자 문자, T-3 구조 요청)를 규격 레벨로 사상
+    trigger_to_alert_level = {"T-1": 2, "T-2": 3, "T-3": 4}
+    if alert_on:
+        e1_title, e1_message = dto5_spec.alert_phrase(
+            "E1", trigger_to_alert_level.get(str(trigger), 2)
+        )
+    else:
+        e1_title = dto5_spec.NO_ALERT_TITLE
+        e1_message = dto5_spec.no_alert_message("E1")
     return [
         (
             "Escalation",
@@ -1346,8 +1357,8 @@ def _e1_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
         (
             "Message",
             [
-                ("제목", f"긴급 이상 감지 ({label})" if alert_on else "현재 알림 없음"),
-                ("메시지", "복합 이상이 감지되었습니다. 응답이 없으면 보호자 문자와 구조 요청으로 자동 승격됩니다." if alert_on else "현재 사용자에게 전달할 E1 알림이 없습니다."),
+                ("제목", e1_title),
+                ("메시지", e1_message),
             ],
             False,
         ),
@@ -1392,8 +1403,8 @@ E1_VIEW = ScenarioView(
     ],
     personas=_e1_personas,
     persona_flow=(
-        ("기본 모델", "물리 신호만으로 판단", "충격과 무움직임 등 물리 신호 기반 이상 점수를 기본 결과로 사용합니다."),
-        ("개인화 모델", "개인 심박 기준 반영", "개인 기준 대비 심박 급변 여부가 이상신호 집계에 더해집니다."),
+        ("기본 모델", "물리 신호만으로 판단", "충격과 움직임 없음 등 물리 신호 기반 이상 점수를 기본 결과로 사용"),
+        ("개인화 모델", "개인 심박 기준 반영", "개인 기준 대비 심박 급변 여부를 이상신호 집계에 추가"),
     ),
     persona_metric_label="개인 심박 편차",
     dto5_quads=_e1_dto5_quads,
@@ -1459,40 +1470,25 @@ def _f3_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
 
 
 def _f3_feature_cards(row: pd.Series) -> list[dict[str, str]]:
+    # 기여도 그래프의 축(m_risk, slow)과 동일 구성, 동일 순서
     p = rulebook.params("F3")
     c = _f3_components(row)
     return [
         {
-            "feature": "sunset_margin_min",
-            "title": "하산 여유 시간",
-            "desc": "실효 잔여 주광에서 예상 하산 시간을 뺀 여유. 상류(세션)에서 신호로 방출",
-            "formula": "실효 잔여 주광 − 예상 하산 시간",
-            "calc": f"{to_float(row.get('min_to_sunset')):.0f} − {to_float(row.get('expected_descent_min')):.0f}",
-            "value": f"{c['margin']:.0f}분",
-        },
-        {
             "feature": "m_risk",
             "title": "여유 소진 위험",
-            "desc": f"안전 버퍼 {p.SAFETY_BUFFER_MIN:.0f}분 기준으로 여유 소진을 0~1 정규화",
-            "formula": f"({p.SAFETY_BUFFER_MIN:.0f} − margin) ÷ {p.MARGIN_SPAN:.0f}",
+            "desc": f"하산 여유 시간(일몰까지 남은 시간 − 예상 하산 시간)을 안전 여유선 {p.SAFETY_BUFFER_MIN:.0f}분 기준으로 0~1 정규화",
+            "formula": f"({p.SAFETY_BUFFER_MIN:.0f} − 하산 여유 시간) ÷ {p.MARGIN_SPAN:.0f}",
             "calc": f"({p.SAFETY_BUFFER_MIN:.0f} − {c['margin']:.0f}) ÷ {p.MARGIN_SPAN:.0f}",
             "value": f"{c['m_risk']:.3f}",
         },
         {
             "feature": "slow",
             "title": "이동 지연 보조",
-            "desc": f"{p.DESCENT_SLOW_REF_MPM:.0f} m/min 이하 급감속(주저앉음)을 조기 포착하는 보조 가중",
+            "desc": f"분당 {p.DESCENT_SLOW_REF_MPM:.0f}m 이하 급감속(주저앉음)을 조기 포착하는 보조 가중",
             "formula": f"({p.DESCENT_SLOW_REF_MPM:.0f} − 속도) ÷ {p.DESCENT_SLOW_REF_MPM:.0f}",
             "calc": f"({p.DESCENT_SLOW_REF_MPM:.0f} − {c['speed']:.1f}) ÷ {p.DESCENT_SLOW_REF_MPM:.0f}",
             "value": f"{c['slow']:.3f}",
-        },
-        {
-            "feature": "expected_descent_min",
-            "title": "예상 하산 시간",
-            "desc": "들머리까지 잔여 거리를 개인 하산 속도로 나눈 값. 상류(세션)에서 신호로 방출",
-            "formula": "들머리 잔여거리 ÷ 개인 하산 속도",
-            "calc": "상류 신호 (세션 synth 방출)",
-            "value": f"{to_float(row.get('expected_descent_min')):.0f}분",
         },
     ]
 
@@ -1534,7 +1530,7 @@ def _f3_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
     return [
         {
             "title": "Step 1. 여유 소진 위험",
-            "summary": "안전 버퍼 대비 여유 시간 소진을 정규화합니다.",
+            "summary": "안전 여유선 대비 여유 시간 소진을 정규화한 점수",
             "value": f"{c['m_risk']:.3f}",
             "rows": [
                 ("공식", f"clip(({p.SAFETY_BUFFER_MIN:.0f} − margin) ÷ {p.MARGIN_SPAN:.0f})"),
@@ -1543,7 +1539,7 @@ def _f3_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 2. y_f3",
-            "summary": "여유 소진 위험에 이동 지연 보조를 더합니다.",
+            "summary": "여유 소진 위험에 이동 지연 보조를 더한 점수",
             "value": f"{y_f3:.4f}",
             "rows": [
                 ("공식", f"{p.W_F3['margin']:.2f}×여유 소진 + {p.W_F3['slow']:.2f}×이동 지연"),
@@ -1552,7 +1548,7 @@ def _f3_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 3. 등급 컷오프",
-            "summary": "컷오프가 여유 시간의 물리적 의미와 정렬되어 있습니다.",
+            "summary": "여유 시간의 물리적 의미와 정렬된 컷오프 판정",
             "value": str(risk.get("label", "-")),
             "rows": [
                 ("컷오프", f"하산 준비 {p.CUT_CAUTION:.2f} / 지금 하산 {p.CUT_WARNING:.2f} / 즉시 하산 {p.CUT_DANGER:.2f}"),
@@ -1561,7 +1557,7 @@ def _f3_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 4. 하드 룰",
-            "summary": "일몰 전 하산 불가면 점수와 무관하게 승격합니다.",
+            "summary": "일몰 전 하산 불가 시 점수와 무관한 단계 승격",
             "value": "발동" if c["margin"] <= 0 else "미발동",
             "rows": [
                 ("규칙", "margin ≤ 0 → 지금 하산 이상 (level ≥ 2)"),
@@ -1597,7 +1593,7 @@ def _f3_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "세션의 하산 속도 그대로 판정",
             "overrides": {},
             "metric_value": f"{current:.1f} m/min",
-            "interpretation": "현재 이동 속도가 이동 지연 보조 항에 그대로 반영된 결과입니다.",
+            "interpretation": "현재 이동 속도가 이동 지연 보조 항에 그대로 반영된 결과",
             "tone": "neutral",
         },
         {
@@ -1605,7 +1601,7 @@ def _f3_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "descent_speed_mpm 12 가정",
             "overrides": {"descent_speed_mpm": 12.0},
             "metric_value": "12.0 m/min",
-            "interpretation": "급감속(주저앉음)은 보조 가중으로만 반영되어 단독으로는 하산 준비가 발동하지 않습니다.",
+            "interpretation": "급감속(주저앉음)은 보조 가중으로만 반영되어 단독으로는 하산 준비 미발동",
             "tone": "low",
         },
         {
@@ -1613,7 +1609,7 @@ def _f3_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "descent_speed_mpm 45 가정",
             "overrides": {"descent_speed_mpm": 45.0},
             "metric_value": "45.0 m/min",
-            "interpretation": "이동이 원활하면 이동 지연 항이 0이 되고 여유 시간만으로 판정됩니다.",
+            "interpretation": "이동이 원활하면 이동 지연 항이 0이 되어 여유 시간만으로 판정",
             "tone": "high",
         },
     ]
@@ -1625,6 +1621,14 @@ def _f3_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
     level = risk.get("level", 0)
     label = str(risk.get("label", "-"))
     warn_on = isinstance(level, int) and level >= 2
+    # DTO v1.5 5.7.1 확정 문구: F3 lv2(하산 준비), lv3(즉시 하산)
+    if warn_on:
+        f3_title, f3_message = dto5_spec.alert_phrase("F3", 3)
+    elif isinstance(level, int) and level >= 1:
+        f3_title, f3_message = dto5_spec.alert_phrase("F3", 2)
+    else:
+        f3_title = dto5_spec.NO_ALERT_TITLE
+        f3_message = dto5_spec.no_alert_message("F3")
     return [
         (
             "Descent Warning",
@@ -1655,10 +1659,8 @@ def _f3_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
         (
             "Message",
             [
-                ("제목", f"하산 권고: {label}" if (isinstance(level, int) and level >= 1) else "현재 알림 없음"),
-                ("메시지", "일몰 전 하산이 어렵습니다. 지금 바로 하산을 시작하세요." if warn_on
-                 else ("일몰까지 여유가 줄고 있습니다. 하산을 준비하세요." if (isinstance(level, int) and level >= 1)
-                       else "현재 사용자에게 전달할 F3 알림이 없습니다.")),
+                ("제목", f3_title),
+                ("메시지", f3_message),
             ],
             False,
         ),
@@ -1700,8 +1702,8 @@ F3_VIEW = ScenarioView(
     ],
     personas=_f3_personas,
     persona_flow=(
-        ("기본 모델", "여유 시간만으로 판단", "실효 잔여 주광과 예상 하산 시간의 차이(margin)를 기본 결과로 사용합니다."),
-        ("개인화 모델", "개인 하산 속도 반영", "예상 하산 시간이 개인 속도로 계산되고 급감속은 보조 가중으로 조기 포착됩니다."),
+        ("기본 모델", "여유 시간만으로 판단", "일몰까지 남은 시간과 예상 하산 시간의 차이(여유)를 기본 결과로 사용"),
+        ("개인화 모델", "개인 하산 속도 반영", "예상 하산 시간을 개인 속도로 계산하고 급감속은 보조 가중으로 조기 포착"),
     ),
     persona_metric_label="하산 속도",
     dto5_quads=_f3_dto5_quads,
@@ -1773,9 +1775,26 @@ def _f2_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
 
 
 def _f2_feature_cards(row: pd.Series) -> list[dict[str, str]]:
+    # 기여도 그래프의 축(hr_over, hr_z_norm, stress_norm, fatigue)과 동일 구성, 동일 순서
     p = rulebook.params("F2")
     c = _f2_components(row)
     return [
+        {
+            "feature": "hr_over",
+            "title": "심박 과부하 구간",
+            "desc": f"심박 부담도 {p.HR_OVER_LO:.2f}~{p.HR_OVER_HI:.2f} 구간을 0~1로 변환",
+            "formula": f"(부담도 − {p.HR_OVER_LO:.2f}) ÷ {p.HR_OVER_HI - p.HR_OVER_LO:.2f}",
+            "calc": f"({to_float(row.get('hr_ratio_maxhr')):.3f} − {p.HR_OVER_LO:.2f}) ÷ {p.HR_OVER_HI - p.HR_OVER_LO:.2f}",
+            "value": f"{c['hr_over']:.3f}",
+        },
+        {
+            "feature": "hr_z_norm",
+            "title": "개인 심박 편차 정규화",
+            "desc": "개인 기준 대비 심박 상승(표준화 점수)을 0~1로 정규화한 값",
+            "formula": f"개인 심박 편차(z) ÷ {p.Z_MAX:.0f}",
+            "calc": f"{to_float(row.get('hr_z_personal')):.2f} ÷ {p.Z_MAX:.0f}",
+            "value": f"{c['hr_z']:.3f}",
+        },
         {
             "feature": "stress_norm",
             "title": "스트레스 정규화",
@@ -1791,22 +1810,6 @@ def _f2_feature_cards(row: pd.Series) -> list[dict[str, str]]:
             "formula": f"{p.W_F2_FATIGUE['spo2']:.2f}×SpO2 저하 + {p.W_F2_FATIGUE['accu']:.2f}×누적",
             "calc": f"{p.W_F2_FATIGUE['spo2']:.2f}×{c['spo2_drop']:.3f} + {p.W_F2_FATIGUE['accu']:.2f}×{c['accu']:.3f}",
             "value": f"{c['fatigue']:.3f}",
-        },
-        {
-            "feature": "hr_over",
-            "title": "심박 과부하 구간",
-            "desc": f"심박 부담도 {p.HR_OVER_LO:.2f}~{p.HR_OVER_HI:.2f} 구간을 0~1로 변환",
-            "formula": f"(부담도 − {p.HR_OVER_LO:.2f}) ÷ {p.HR_OVER_HI - p.HR_OVER_LO:.2f}",
-            "calc": f"({to_float(row.get('hr_ratio_maxhr')):.3f} − {p.HR_OVER_LO:.2f}) ÷ {p.HR_OVER_HI - p.HR_OVER_LO:.2f}",
-            "value": f"{c['hr_over']:.3f}",
-        },
-        {
-            "feature": "alt_norm",
-            "title": "고도 부하",
-            "desc": f"기준 고도 {p.ALT_BASE:.0f}m 이상에서 부담 증가, +{p.ALT_SPAN:.0f}m에서 포화",
-            "formula": f"(고도 − {p.ALT_BASE:.0f}) ÷ {p.ALT_SPAN:.0f}",
-            "calc": f"({to_float(row.get('altitude_m')):.0f} − {p.ALT_BASE:.0f}) ÷ {p.ALT_SPAN:.0f}",
-            "value": f"{c['alt']:.3f}",
         },
     ]
 
@@ -1862,7 +1865,7 @@ def _f2_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
     return [
         {
             "title": "Step 1. y_f2_risk",
-            "summary": "심박, 개인 편차, 스트레스, 피로도 4축을 합성합니다.",
+            "summary": "심박, 개인 편차, 스트레스, 피로도 4축을 합성한 점수",
             "value": f"{f2_1:.4f}",
             "rows": [
                 ("공식", f"{w1['hr']:.2f}×심박 + {w1['z']:.2f}×편차 + {w1['stress']:.2f}×스트레스 + {w1['fatigue']:.2f}×피로도"),
@@ -1871,7 +1874,7 @@ def _f2_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 2. y_f2_combined",
-            "summary": "환경(더위, 고도)을 더하고 체력으로 보정합니다.",
+            "summary": "환경(더위, 고도)을 더하고 체력으로 보정한 종합 점수",
             "value": f"{f2_2:.4f}",
             "rows": [
                 ("공식", f"({w2['bio']:.2f}×bio + {w2['heat']:.2f}×더위 + {w2['alt']:.2f}×고도) × 체력 보정"),
@@ -1880,7 +1883,7 @@ def _f2_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 3. representative",
-            "summary": "두 점수 중 더 큰 값을 최종 대표 위험도로 선택합니다.",
+            "summary": "두 점수 중 더 큰 값을 최종 대표 위험도로 선택",
             "value": f"{rep:.4f}",
             "rows": [
                 ("공식", "max(y_f2_risk, y_f2_combined)"),
@@ -1889,7 +1892,7 @@ def _f2_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 4. 등급 및 회복 산행",
-            "summary": "임계 초과 시 회복 산행을 안내합니다.",
+            "summary": "임계 초과 시 회복 산행 안내",
             "value": str(risk.get("label", "-")),
             "rows": [
                 ("컷오프", f"주의 {p.CUT_CAUTION:.2f} / 경고 {p.CUT_WARNING:.2f} / 위험 {p.CUT_DANGER:.2f} (역산 [제안], 승인 대기)"),
@@ -1938,7 +1941,7 @@ def _f2_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "세션의 체력 수준 그대로 판정",
             "overrides": {},
             "metric_value": f"{current:.2f}",
-            "interpretation": "현재 체력 수준의 보정 배율이 그대로 반영된 결과입니다.",
+            "interpretation": "현재 체력 수준의 보정 배율이 그대로 반영된 결과",
             "tone": "neutral",
         },
         {
@@ -1946,7 +1949,7 @@ def _f2_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "fitness_level 0.20 가정",
             "overrides": {"fitness_level": 0.20},
             "metric_value": "0.20",
-            "interpretation": "체력이 낮으면 같은 복합 부하도 배율이 커져 회복 산행 권고가 빨라집니다.",
+            "interpretation": "체력이 낮으면 같은 복합 부하도 배율이 커져 회복 산행 권고가 빨라지는 효과",
             "tone": "low",
         },
         {
@@ -1954,7 +1957,7 @@ def _f2_personas(row: pd.Series) -> list[dict[str, Any]]:
             "subtitle": "fitness_level 0.90 가정",
             "overrides": {"fitness_level": 0.90},
             "metric_value": "0.90",
-            "interpretation": "체력이 높으면 종합 점수가 완화 보정되어 같은 조건도 여유 있게 해석됩니다.",
+            "interpretation": "체력이 높으면 종합 점수가 완화 보정되어 같은 조건도 여유 있게 해석",
             "tone": "high",
         },
     ]
@@ -1967,6 +1970,14 @@ def _f2_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
     label = str(risk.get("label", "-"))
     advice = str(risk.get("advice", "-"))
     advise_on = advice == "회복 산행 권고"
+    # DTO v1.5 5.7.1 확정 문구: F2 lv1(주의, 속도 조절), lv2(경고 이상, 회복 필요)
+    if advise_on:
+        f2_title, f2_message = dto5_spec.alert_phrase(
+            "F2", 2 if (isinstance(level, int) and level >= 2) else 1
+        )
+    else:
+        f2_title = dto5_spec.NO_ALERT_TITLE
+        f2_message = dto5_spec.no_alert_message("F2")
     return [
         (
             "Risk",
@@ -1996,9 +2007,8 @@ def _f2_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
         (
             "Message",
             [
-                ("제목", "회복 산행을 권장합니다" if advise_on else "현재 알림 없음"),
-                ("메시지", "복합 위험 점수가 임계를 초과했습니다. 강도를 낮춰 산행을 지속하고 가까운 쉼터에서 휴식하세요." if advise_on
-                 else "현재 사용자에게 전달할 F2 알림이 없습니다."),
+                ("제목", f2_title),
+                ("메시지", f2_message),
             ],
             False,
         ),
@@ -2043,8 +2053,8 @@ F2_VIEW = ScenarioView(
     ],
     personas=_f2_personas,
     persona_flow=(
-        ("기본 모델", "모든 사용자에게 같은 복합 점수 적용", "4축 복합 점수와 환경 보정을 기본 결과로 사용합니다."),
-        ("개인화 모델", "체력 수준 보정 반영", "같은 복합 부하도 개인 체력에 따라 회복 산행 권고 시점이 달라집니다."),
+        ("기본 모델", "모든 사용자에게 같은 복합 점수 적용", "4축 복합 점수와 환경 보정을 기본 결과로 사용"),
+        ("개인화 모델", "체력 수준 보정 반영", "같은 복합 부하도 개인 체력에 따라 회복 산행 권고 시점이 달라지는 구성"),
     ),
     persona_metric_label="체력 수준",
     dto5_quads=_f2_dto5_quads,
@@ -2071,3 +2081,224 @@ VIEWS: dict[str, ScenarioView] = {
     "F2": F2_VIEW,
     "F3": F3_VIEW,
 }
+
+# ══════════════════════════════════════════════════════════
+#  [2] 하단 설명 카드 — feature가 중요한 이유와 판정에서의 역할
+#  (값은 rulebook.judge 재현 판정과 params 상수에서 생성)
+# ══════════════════════════════════════════════════════════
+
+from scenarios.scenario_kit import story_shares
+
+
+def _badge(row: pd.Series) -> str:
+    minute = to_float(row.get("minute_idx"), default=None)
+    return f"규칙 기준, {minute:.0f}분차" if minute is not None else "규칙 기준"
+
+
+def _a1_story(row: pd.Series) -> dict[str, Any]:
+    p = rulebook.params("A1")
+    c = _a1_components(row)
+    result = rulebook.judge("A1", row)
+    hazard = {"cliff": "낭떠러지", "rockfall": "낙석"}.get(str(row.get("hazard_type")), "위험")
+    approaching = c["gate"] > 0
+    inside = c["dist"] <= p.R_OUTER
+    headline = (
+        f'{hazard} 지점까지 <span class="story-hl">{c["dist"]:.0f}m</span>'
+        + (", 접근 중" if approaching else ", 멀어지는 중")
+    )
+    items = [
+        (f'가장 가까운 {hazard} 위험 지점까지 <b>{c["dist"]:.0f}m</b>, 위험 감시를 시작하는 경계({p.R_OUTER:.0f}m) {"안" if inside else "밖"}', False),
+        (f'지정 등산로에서 벗어난 거리 <b>{to_float(row.get("off_trail_dist_m")):.0f}m</b>, 현재 지점 경사 <b>{to_float(row.get("slope_deg")):.1f}도</b>', False),
+        ('거리가 같아도 멀어지는 중이면 위험이 낮으므로 <b>접근 방향</b>을 함께 판단', True),
+    ]
+    shares = story_shares([
+        ("proximity", p.W_A1["proximity"], c["prox"]),
+        ("off_trail", p.W_A1["off_trail"], c["off"]),
+        ("slope_norm", p.W_A1["slope"], c["slope"]),
+        ("density × age", p.W_A1["density"], c["dens"] * c["agew"]),
+    ])
+    top_name, top_share = max(shares, key=lambda item: item[1])
+    if not approaching:
+        conclusion = f'멀어지는 중이라 접근 위험을 계산하지 않아 위험 점수 <b>{result["representative"]:.4f}</b>'
+    elif not inside:
+        conclusion = f'감시 경계 밖이라 활성 위험 신호 없음, 위험 점수 <b>{result["representative"]:.4f}</b>'
+    else:
+        conclusion = f'가장 큰 몫은 {top_name}({top_share * 100:.0f}%) → 위험 점수 <b>{result["representative"]:.4f}</b>'
+    return {
+        "headline": headline, "items": items, "shares": shares,
+        "score_name": "위험 점수",
+        "conclusion": conclusion,
+        "extra": f'위험 지점 <b>{p.R_INNER:.0f}m</b> 안으로 들어서면 점수와 무관하게 위험으로 판정 (안전 우선 고정 규칙)',
+        "badge": _badge(row), "label": result["label"],
+    }
+
+
+def _f4_story(row: pd.Series) -> dict[str, Any]:
+    p = rulebook.params("F4")
+    c = _f4_components(row)
+    result = rulebook.judge("F4", row)
+    headline = (
+        f'남은 체력 <span class="story-hl">{c["cap_eff"] * 100:.0f}%</span>,'
+        f' 남은 코스가 요구하는 부담 {c["demand"] * 100:.0f}%'
+    )
+    items = [
+        (f'산행 시작 후 <b>{to_float(row.get("cumulative_min")):.0f}분</b> 경과, 쌓인 피로로 남은 체력이 {c["cap_eff"] * 100:.0f}%까지 감소', False),
+        (f'남은 코스 <b>{to_float(row.get("remaining_dist_m")) / 1000:.1f}km</b>, 평균 경사 {to_float(row.get("slope_deg")):.1f}도, 코스 난이도 {c["diff"]:.2f} (0~1)', False),
+        ('같은 코스도 사람마다 부담이 다르므로 <b>남은 체력 대비 코스 요구</b>로 판단', True),
+    ]
+    shares = story_shares([
+        ("slope_norm", p.W_DEMAND["slope"], c["slope"]),
+        ("remaining_norm", p.W_DEMAND["remaining"], c["remain"]),
+        ("trail_difficulty", p.W_DEMAND["difficulty"], c["diff"]),
+    ])
+    conclusion = (
+        f'코스 요구 부담 {c["demand"]:.2f}에 체력 보정 배율 {c["gain"]:.2f}을 곱해'
+        f' 코스 부담 점수 <b>{result["representative"]:.4f}</b>'
+    )
+    return {
+        "headline": headline, "items": items, "shares": shares,
+        "score_name": "코스 부담 점수",
+        "conclusion": conclusion,
+        "extra": f'혈중산소 {p.SPO2_DANGER:.0f}% 미만이면 점수와 무관하게 하산 코스 권고 (안전 우선 고정 규칙)',
+        "badge": _badge(row), "label": result["label"],
+    }
+
+
+def _a2_story(row: pd.Series) -> dict[str, Any]:
+    p = rulebook.params("A2")
+    c = _a2_components(row)
+    result = rulebook.judge("A2", row)
+    grade_text = "고위험" if c["grade"] >= 0.66 else ("중위험" if c["grade"] >= 0.33 else "저위험")
+    hour = to_float(row.get("hour_of_day"), default=12.0)
+    inside = c["dist"] <= p.R_SIGHT_OUTER
+    headline = (
+        f'야생동물 출몰 구역 <span class="story-hl">{c["dist"]:.0f}m</span> 앞'
+        if inside else
+        f'야생동물 출몰 구역에서 <span class="story-hl">{c["dist"]:.0f}m</span> 밖'
+    )
+    items = [
+        (f'가장 최근 야생동물 출몰은 <b>{to_float(row.get("sighting_recency_h")):.0f}시간 전</b>, 그 지점까지 거리 <b>{c["dist"]:.0f}m</b>', False),
+        (f'이 구역의 동물 위험 등급은 <b>{c["grade"]:.2f}</b> (0~1), {grade_text} 구역', False),
+        (f'현재 {hour:.0f}시는 동물의 야간 활동성이 {"높은" if c["night"] > 0 else "낮은"} 시간대, 거리와 최근성과 시간대를 <b>함께</b> 판단', True),
+    ]
+    shares = story_shares([
+        ("proximity", p.W_A2_1["proximity"], c["prox"]),
+        ("recency", p.W_A2_1["recency"], c["recency"]),
+        ("animal_risk_grade", p.W_A2_1["grade"], c["grade"]),
+        ("night_weight", p.W_A2_1["night"], c["night"]),
+    ])
+    top_name, top_share = max(shares, key=lambda item: item[1])
+    conclusion = (
+        f'가장 큰 몫은 {top_name}({top_share * 100:.0f}%) → 위험 점수 <b>{result["representative"]:.4f}</b>'
+        if inside else
+        f'출몰 반경 밖이라 활성 위험 신호 없음, 위험 점수 <b>{result["representative"]:.4f}</b>'
+    )
+    return {
+        "headline": headline, "items": items, "shares": shares,
+        "score_name": "위험 점수",
+        "conclusion": conclusion,
+        "extra": f'출몰 지점 <b>{p.R_SIGHT_INNER:.0f}m</b> 안으로 들어서면 점수와 무관하게 경고 이상으로 판정 (안전 우선 고정 규칙)',
+        "badge": _badge(row), "label": result["label"],
+    }
+
+
+def _e1_story(row: pd.Series) -> dict[str, Any]:
+    p = rulebook.params("E1")
+    c = _e1_components(row)
+    result = rulebook.judge("E1", row)
+    impact_g = to_float(row.get("impact_peak_g"))
+    recency = to_float(row.get("impact_recency_min"), default=999.0)
+    nomot = to_float(row.get("no_motion_dur_min"))
+    noresp = to_float(row.get("no_response_dur_min"))
+    if c["nsig"] > 0:
+        headline = f'낙상 충격 {impact_g:.1f}g 후 움직임 없음 <span class="story-hl">{nomot:.0f}분</span>'
+        first = (f'기준({p.IMPACT_G_THRESHOLD:.1f}g)을 넘는 충격 <b>{impact_g:.1f}g</b>이 {recency:.0f}분 전 감지됨', False)             if recency <= p.IMPACT_LATCH_MIN else (f'움직임 없는 상태가 기준({p.NO_MOTION_MIN_THRESHOLD:.0f}분)을 넘겨 지속', False)
+        items = [
+            first,
+            (f'움직임 없음 <b>{nomot:.0f}분</b>, 응답 요청에 무응답 <b>{noresp:.0f}분</b> 지속', False),
+            ('충격 순간보다 그 뒤의 <b>움직임 없음과 무응답</b>이 위급의 증거이므로 신호를 묶어 판단', True),
+        ]
+    else:
+        headline = '충격, 움직임 없음, 무응답 신호 <span class="story-hl">없음</span>'
+        items = [
+            (f'기준({p.IMPACT_G_THRESHOLD:.1f}g)을 넘는 충격이 감지되지 않음', False),
+            ('움직임과 응답이 정상 범위에서 유지', False),
+            ('넘어짐은 충격 하나가 아니라 <b>이상 신호의 조합</b>으로 판단', True),
+        ]
+    shares = story_shares([
+        ("impact_norm", p.W_ER1["impact"], c["impact"]),
+        ("no_motion_norm", p.W_ER1["no_motion"], c["nomot"]),
+        ("hr_z_norm", p.W_ER1["hr"], c["hr"]),
+    ])
+    return {
+        "headline": headline, "items": items, "shares": shares,
+        "score_name": "위험 점수",
+        "conclusion": f'이상 신호 <b>{c["nsig"]:.0f}개</b> 동시 감지 → 위험 점수 <b>{result["representative"]:.4f}</b>',
+        "extra": f'이상 신호 {p.MIN_ABNORMAL_FOR_EMERGENCY}개 이상에 무응답이 이어지면 보호자 문자, 구조 요청으로 자동 승격 (안전 우선 고정 규칙)',
+        "badge": _badge(row), "label": result["label"],
+    }
+
+
+def _f2_story(row: pd.Series) -> dict[str, Any]:
+    p = rulebook.params("F2")
+    c = _f2_components(row)
+    result = rulebook.judge("F2", row)
+    f2_1 = to_float(result["scores"].get("y_f2_risk"))
+    headline = (
+        f'네 가지 부담의 합 <span class="story-hl">{f2_1:.2f}</span>,'
+        ' 하나씩 보면 모두 경고 미만'
+    )
+    items = [
+        (f'심박 과부하 {c["hr_over"]:.2f}, 스트레스 {c["stress"]:.2f}, 피로도 {c["fatigue"]:.2f} (각 0~1), 각각은 경고 수준 미만', False),
+        (f'체감더위 지수 {to_float(row.get("heat_index")):.1f}과 고도 {to_float(row.get("altitude_m")):.0f}m의 환경 부담, 개인 체력 보정 배율 {c["fit_gain"]:.2f} 반영', False),
+        ('하나씩 보면 눈에 띄지 않는 부담이 <b>겹치는 순간</b>을 잡는 것이 F2의 역할', True),
+    ]
+    shares = story_shares([
+        ("hr_over", p.W_F2_1["hr"], c["hr_over"]),
+        ("hr_z_norm", p.W_F2_1["z"], c["hr_z"]),
+        ("stress_norm", p.W_F2_1["stress"], c["stress"]),
+        ("fatigue", p.W_F2_1["fatigue"], c["fatigue"]),
+    ])
+    return {
+        "headline": headline, "items": items, "shares": shares,
+        "score_name": "복합 위험 점수",
+        "conclusion": f'네 부담을 합산해 복합 위험 점수 <b>{result["representative"]:.4f}</b>',
+        "extra": f'주의 등급 이상이면 회복 산행(강도를 낮춰 지속) 안내, 현재 {result.get("advice", "-")}',
+        "badge": _badge(row), "label": result["label"],
+    }
+
+
+def _f3_story(row: pd.Series) -> dict[str, Any]:
+    p = rulebook.params("F3")
+    c = _f3_components(row)
+    result = rulebook.judge("F3", row)
+    mts = to_float(row.get("min_to_sunset"))
+    edm = to_float(row.get("expected_descent_min"))
+    headline = (
+        f'일몰까지 {mts:.0f}분, 예상 하산 {edm:.0f}분, 남는 여유 '
+        f'<span class="story-hl">{c["margin"]:.0f}분</span>'
+    )
+    items = [
+        (f'현재 이동 속도(분당 {c["speed"]:.1f}m) 기준 예상 하산 시간 <b>{edm:.0f}분</b>', False),
+        (f'일몰 전에 남겨둬야 하는 안전 여유선은 <b>{p.SAFETY_BUFFER_MIN:.0f}분</b>, 현재 여유 {c["margin"]:.0f}분으로 {"이보다 부족" if c["margin"] < p.SAFETY_BUFFER_MIN else "이상을 유지"}', False),
+        ('남은 햇빛 시간과 하산 소요 시간의 경주이므로 두 시간의 <b>차이(하산 여유)</b>로 판단', True),
+    ]
+    shares = story_shares([
+        ("m_risk", p.W_F3["margin"], c["m_risk"]),
+        ("slow", p.W_F3["slow"], c["slow"]),
+    ])
+    return {
+        "headline": headline, "items": items, "shares": shares,
+        "score_name": "하산 권고 점수",
+        "conclusion": f'여유가 줄수록 점수 상승 → 하산 권고 점수 <b>{result["representative"]:.4f}</b>',
+        "extra": '여유가 <b>0분</b>이 되면 점수와 무관하게 즉시 하산 안내 (안전 우선 고정 규칙)',
+        "badge": _badge(row), "label": result["label"],
+    }
+
+
+A1_VIEW.story = _a1_story
+F4_VIEW.story = _f4_story
+A2_VIEW.story = _a2_story
+E1_VIEW.story = _e1_story
+F2_VIEW.story = _f2_story
+F3_VIEW.story = _f3_story

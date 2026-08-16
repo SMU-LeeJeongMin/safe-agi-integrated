@@ -125,8 +125,8 @@ def _risk_level_label(representative: float) -> tuple[int, str]:
 def _rule_dto5(frame: pd.DataFrame) -> list[dict[str, Any]]:
     # 20컬럼 feature에 F1 확정 공식(규칙 오라클)을 적용해 DTO-5 시퀀스 생성
     # trainset.session_dto5와 동일한 계약 구조 유지
-    from Model.dto5 import f1_alert
     from Model.f1_model import compute_e1_e2, judge_fatigue
+    from core.dto5_spec import build_alert
     from core.trainset import ALERT_LEVEL_BY_STATE
 
     sequence: list[dict[str, Any]] = []
@@ -139,7 +139,8 @@ def _rule_dto5(frame: pd.DataFrame) -> list[dict[str, Any]]:
         level, label = _risk_level_label(representative)
         alert_level = ALERT_LEVEL_BY_STATE.get(state, 0)
         # 상태 상승 전환 시점에만 알림 기록 (매분 발송 억제, trainset과 동일 원칙)
-        alerts = [f1_alert(alert_level)] if alert_level > prev_alert_level else []
+        fired = build_alert("F1", alert_level) if alert_level > prev_alert_level else None
+        alerts = [fired] if fired is not None else []
         prev_alert_level = alert_level
         ts = row.get("ts")
         sequence.append(

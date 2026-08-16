@@ -18,15 +18,11 @@ import streamlit as st
 from components.layout import render_risk_gauge
 from components.panel_kit import (
     INFERENCE_SAVE_LABEL,
-    model_detail_button_label,
     persona_card,
-    render_contribution_card,
-    render_contribution_section_header,
     render_detail_expander,
     render_input_bubbles,
     render_json_expander,
     render_location_map,
-    render_offline_weight_explanation,
     render_panel_banner,
     render_saved_records,
     render_scenario_header,
@@ -92,6 +88,8 @@ class ScenarioView:
     save_signal_columns: list[str]
     summary_columns: list[str]
     banner_texts: dict[int, tuple[str, str]] = field(default_factory=dict)
+    # [2] 하단 설명 카드 — (row) -> 스토리 dict (없으면 카드 미표시)
+    story: Callable[[pd.Series], dict[str, Any]] | None = None
 
 
 # ── 공통 헬퍼 ──────────────────────────────────────────────
@@ -247,6 +245,104 @@ def render_timeseries_section(view: ScenarioView, row: pd.Series, features: pd.D
         st.plotly_chart(add_selected_line(fig_risk), use_container_width=True)
 
 
+# ── [2] 하단 설명 카드 (feature가 중요한 이유 + 판정에서의 역할) ──
+
+# 기여 막대 구간 색 (진한 순서)
+# 기여도 막대 색: 실시간 모니터링 알림 로그 막대와 동일 계열
+# (#2e6b35 알림 발송, #a3b285 평소 산행 + 중간 톤 #688e5d,
+#  마지막은 #a3b285보다 살짝 연한 #c3cfa8 — 흰 배경에서도 보이는 밝기)
+# 인접 색 구분은 색각 시뮬레이션 기준 ΔE 9.4 이상, 세그먼트 사이 2px 틈으로 보조
+STORY_BAR_COLORS = ("#2e6b35", "#688e5d", "#a3b285", "#c3cfa8")
+
+
+class ShareList(list):
+    """기여 비중 목록. weight_fallback이 True면 점수 0으로 가중치 비중을 표시한 상태"""
+
+    weight_fallback: bool = False
+
+
+def story_shares(items: list[tuple[str, float, float]]) -> ShareList:
+    """(이름, 가중치, 항값) 목록 -> (이름, 점유율) 목록.
+
+    점유율 = 가중치×항값의 비중. 전 항이 0이면 가중치 비중으로 폴백
+    (정상 구간에서도 막대가 구조를 보여주도록). 폴백 여부는
+    반환 목록의 weight_fallback 속성으로 전달되어 카드 설명 문구가 분기됨.
+    """
+    contributions = [(name, weight * max(value, 0.0)) for name, weight, value in items]
+    total = sum(amount for _name, amount in contributions)
+    if total <= 0:
+        total = sum(weight for _name, weight, _value in items) or 1.0
+        shares = ShareList((name, weight / total) for name, weight, _value in items)
+        shares.weight_fallback = True
+        return shares
+    return ShareList((name, amount / total) for name, amount in contributions)
+
+
+def render_story_card(story: dict[str, Any], label: str, tone_index: int) -> None:
+    """[2] 하단 설명 블록 렌더링.
+
+    카드 상자 없이 패널 소제목(panel-subsection)과 설명 문구(panel-description)
+    디자인을 그대로 사용해 두 섹션을 구성한다.
+      1) 각 feature의 OO 점수 기여도 — 공식 분해 안내, 기여 막대, 범례
+      2) 이 feature들이 중요한 이유 — 헤드라인과 항목 설명
+
+    story 구성:
+      headline      이유 섹션 헤드라인 HTML (story-hl 강조 포함 가능)
+      items         [(HTML 문장, why 여부)]
+      shares        [(이름, 점유율 0~1)] — 기여 막대와 범례
+      score_name    점수 이름 (예: 위험 점수, 코스 부담 점수)
+      badge         기여도 소제목 오른쪽 배지 문구 (예: "규칙 기준, 84분차")
+    conclusion과 extra는 표시하지 않음 (등급과 판정 근거는 [3] 패널 담당)
+    """
+    del label, tone_index
+
+    # 문장을 span 하나로 감싼다 — story-item이 flex라 굵은 글씨(<b>)가
+    # 별도 flex 항목으로 쪼개져 줄바꿈이 어색해지는 문제 방지
+    item_lines = "".join(
+        f'<div class="story-item{" why" if is_why else ""}"><span>{text}</span></div>'
+        for text, is_why in story.get("items", [])
+    )
+    # 기여 0%인 축은 막대에서 생략하고 범례에서는 흐리게 남긴다
+    # (막대에 폭 0 세그먼트를 그리면 색만 어른거려 오해를 준다)
+    # 세그먼트 안에 비중 %를 표기 (7% 미만 좁은 구간은 겹침 방지를 위해 생략)
+    segments = "".join(
+        (
+            f'<span style="width:{share * 100:.1f}%; background:{STORY_BAR_COLORS[min(i, 3)]}; color:#ffffff;">'
+            + (f'{share * 100:.0f}%' if share >= 0.07 else "")
+            + '</span>'
+        )
+        for i, (_name, share) in enumerate(story.get("shares", []))
+        if share >= 0.005
+    )
+    # 범례는 이름만 표기 (비중 %는 그래프 세그먼트 안에 표시)
+    legend = "".join(
+        (
+            f'<span><i style="background:{STORY_BAR_COLORS[min(i, 3)]};"></i>{escape(name)}</span>'
+            if share >= 0.005
+            else f'<span style="opacity:0.55;"><i style="background:#d5dbc9;"></i>{escape(name)}</span>'
+        )
+        for i, (name, share) in enumerate(story.get("shares", []))
+    )
+    # 어떤 점수인지 시나리오가 지정한 이름으로 표기 (예: 위험 점수, 코스 부담 점수)
+    score_name = str(story.get("score_name", "위험 점수"))
+    st.markdown(
+        (
+            '<div class="panel-subsection story-subsection">'
+            f'<span>각 Feature의 {score_name} 기여도</span>'
+            f'<span class="story-badge">{escape(str(story.get("badge", "규칙 기준")))}</span>'
+            '</div>'
+            '<div class="panel-description">현재 scenario_pipeline에 확정된 판정 공식을 분해해 각 feature가 model 점수에 얼마나 기여했는지 비율을 보여줍니다.</div>'
+            f'<div class="story-wbar">{segments}</div>'
+            f'<div class="story-legend">{legend}</div>'
+            '<div class="panel-subsection story-subsection"><span>이 Feature들이 중요한 이유</span></div>'
+            '<div class="panel-description">선택한 시점의 측정값이 위험 판정에서 어떤 의미를 갖는지 개인 기준과 비교해 설명합니다.</div>'
+            f'<div class="story-head">{story.get("headline", "")}</div>'
+            f'{item_lines}'
+        ),
+        unsafe_allow_html=True,
+    )
+
+
 # ── [2] Feature Engineering Panel ─────────────────────────
 
 
@@ -286,6 +382,11 @@ def render_feature_engineering(view: ScenarioView, row: pd.Series, features: pd.
             '</div>'
         )
     st.markdown(f'<div class="feat2-grid">{"".join(cols_html)}</div>', unsafe_allow_html=True)
+
+    # 설명 카드 — feature가 중요한 이유와 판정에서의 역할 (전체 테이블보다 위)
+    if view.story is not None:
+        story = view.story(row)
+        render_story_card(story, story.get("label", "-"), _tone_index(view, story.get("label", "-")))
 
     st.markdown('<div class="feature-table-gap"></div>', unsafe_allow_html=True)
     with st.expander("전체 feature table 보기"):
@@ -343,7 +444,7 @@ def render_model_explanation(view: ScenarioView, row: pd.Series, dto5: dict, exp
 
     # 판단 근거 카드 — F1 [3]과 동일 구성 (등급 캡슐 + 근거 목록 + i 툴팁)
     reason_lines: list[str] = []
-    for idx, item in enumerate(view.build_reasons(row, dto5), start=1):
+    for item in view.build_reasons(row, dto5):
         hint = item.get("hint")
         hint_html = escape(hint).replace("\n", "<br/>") if hint else ""
         tooltip_html = (
@@ -353,7 +454,7 @@ def render_model_explanation(view: ScenarioView, row: pd.Series, dto5: dict, exp
             if hint
             else ""
         )
-        reason_lines.append(f'<div style="margin:4px 0;">{idx}. {escape(item["reason"])}{tooltip_html}</div>')
+        reason_lines.append(f'<div class="story-item"><span>{escape(item["reason"])}{tooltip_html}</span></div>')
     trigger = risk.get("trigger")
     trigger_html = (
         f'&nbsp;Trigger <span class="whatif-chip">{escape(str(trigger))}</span>' if trigger else ""
@@ -371,38 +472,22 @@ def render_model_explanation(view: ScenarioView, row: pd.Series, dto5: dict, exp
         unsafe_allow_html=True,
     )
 
+    # 계산 단계는 버튼 없이 바로 표시. 기여도 분해는 [2] 기여도 그래프가 담당하므로 미표시
+    # (모델 코드 수령 후 이 아래에 모델 기준 기여도 섹션 추가 예정)
+    del explanation
     st.markdown('<div class="model-section-gap"></div>', unsafe_allow_html=True)
-    run_key = f"model_run_visible_{view.scenario_id}_{row.get('session_id')}_{row.get('minute_idx')}"
-    if st.button(model_detail_button_label(view.scenario_id), type="primary"):
-        st.session_state[run_key] = True
-
-    if st.session_state.get(run_key):
-        render_subsection("모델 계산 단계")
-        steps = view.steps(row, dto5)
-        columns = st.columns(len(steps))
-        for column, step in zip(columns, steps):
-            with column:
-                st.markdown(
-                    step_card(step["title"], step["summary"], step["value"], step["rows"]),
-                    unsafe_allow_html=True,
-                )
-        st.markdown('<div class="model-after-steps-gap"></div>', unsafe_allow_html=True)
-        render_contribution_section_header()
-        contribution_cards = view.contributions(row, dto5)
-        columns = st.columns(len(contribution_cards))
-        for column, card in zip(columns, contribution_cards):
-            with column:
-                render_contribution_card(
-                    card["title"],
-                    card["subtitle"],
-                    card["items"],
-                    bottom_label=card.get("bottom_label", "가중치 출처"),
-                    bottom_text=card.get("bottom_text", "scenario_pipeline params 정의값"),
-                )
-        st.markdown('<div style="height:16px;"></div>', unsafe_allow_html=True)
-        render_offline_weight_explanation(explanation, scenario_id=view.scenario_id)
-    else:
-        render_soft_notice("버튼을 누르면 점수 계산 단계와 항목별 기여도 분해, 학습 가중치 근거를 확인할 수 있습니다.")
+    render_subsection("모델 계산 단계")
+    steps = view.steps(row, dto5)
+    step_cards = [
+        step_card(step["title"], step["summary"], step["value"], step["rows"])
+        for step in steps
+    ]
+    st.markdown(
+        f'<div class="model-step-grid" style="grid-template-columns: repeat({len(step_cards)}, minmax(0, 1fr));">'
+        + "".join(step_cards)
+        + '</div>',
+        unsafe_allow_html=True,
+    )
 
 
 # ── [4] What-If Simulating Panel ──────────────────────────
@@ -509,7 +594,7 @@ def render_whatif(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
 
     st.markdown('<div style="height:20px;"></div>', unsafe_allow_html=True)
     render_subsection("What-If 결과 저장")
-    if st.button("이 What-If 결과를 InferenceResult로 저장", key=f"{prefix}_save"):
+    if st.button("이 What-If 결과를 InferenceResult로 저장", type="primary", key=f"{prefix}_save"):
         whatif_row = row.copy()
         for m in metrics:
             whatif_row[m.column] = changed[m.column]
@@ -539,19 +624,20 @@ def render_personalization(view: ScenarioView, row: pd.Series, dto5: dict) -> No
 
     (flow1_badge, flow1_title, flow1_desc), (flow2_badge, flow2_title, flow2_desc) = view.persona_flow
     render_subsection("개인화 전후 흐름", first=True)
+    # [3] 상단 점수 카드와 동일 규격: 기본 모델 = 연초록, 개인화 모델 = 진초록 강조
     st.markdown(
         (
             '<div class="maml-flow">'
-            '<div class="maml-flow-card">'
-            f'<span>{escape(flow1_badge)}</span>'
-            f'<b>{escape(flow1_title)}</b>'
-            f'<p>{escape(flow1_desc)}</p>'
+            '<div class="model3-card">'
+            f'<div class="model3-name">{escape(flow1_badge)}</div>'
+            f'<div class="model3-value text">{escape(flow1_title)}</div>'
+            f'<div class="model3-desc">{escape(flow1_desc)}</div>'
             '</div>'
             '<div class="maml-flow-arrow">→</div>'
-            '<div class="maml-flow-card">'
-            f'<span>{escape(flow2_badge)}</span>'
-            f'<b>{escape(flow2_title)}</b>'
-            f'<p>{escape(flow2_desc)}</p>'
+            '<div class="model3-card highlight">'
+            f'<div class="model3-name">{escape(flow2_badge)}</div>'
+            f'<div class="model3-value text">{escape(flow2_title)}</div>'
+            f'<div class="model3-desc">{escape(flow2_desc)}</div>'
             '</div>'
             '</div>'
         ),
@@ -565,31 +651,29 @@ def render_personalization(view: ScenarioView, row: pd.Series, dto5: dict) -> No
     )
 
     personas = view.personas(row)
-    columns = st.columns(len(personas))
     detail_rows: list[dict[str, Any]] = []
-    for column, persona in zip(columns, personas):
+    persona_cards: list[str] = []
+    from components.panel_kit import risk_tone
+
+    for persona in personas:
         result = rulebook.judge(view.scenario_id, row, overrides=persona.get("overrides") or {})
         tone_idx = _tone_index(view, result["label"])
         std_label = TONE_STD_LABELS[min(tone_idx, 3)]
-        from components.panel_kit import risk_tone
-
-        with column:
-            st.markdown(
-                persona_card(
-                    title=persona["title"],
-                    subtitle=persona["subtitle"],
-                    metrics=[
-                        (view.persona_metric_label, persona["metric_value"]),
-                        ("대표 점수", fmt(result["representative"], 4)),
-                    ],
-                    risk_pill_class=risk_tone(std_label),
-                    risk_pill_text=f"{view.grade_name}: {result['label']}",
-                    state_pill_text="규칙 오라클 재판정",
-                    interpretation=persona["interpretation"],
-                    tone=persona.get("tone", "neutral"),
-                ),
-                unsafe_allow_html=True,
+        persona_cards.append(
+            persona_card(
+                title=persona["title"],
+                subtitle=persona["subtitle"],
+                metrics=[
+                    (view.persona_metric_label, persona["metric_value"]),
+                    ("대표 점수", fmt(result["representative"], 4)),
+                ],
+                risk_pill_class=risk_tone(std_label),
+                risk_pill_text=f"{view.grade_name}: {result['label']}",
+                state_pill_text="규칙 오라클 재판정",
+                interpretation=persona["interpretation"],
+                tone=persona.get("tone", "neutral"),
             )
+        )
         detail_rows.append(
             {
                 "비교 대상": persona["title"],
@@ -598,6 +682,13 @@ def render_personalization(view: ScenarioView, row: pd.Series, dto5: dict) -> No
                 view.grade_name: result["label"],
             }
         )
+    # 계산 단계 카드와 동일한 그리드로 같은 높이 유지
+    st.markdown(
+        f'<div class="model-step-grid" style="grid-template-columns: repeat({len(persona_cards)}, minmax(0, 1fr));">'
+        + "".join(persona_cards)
+        + '</div>',
+        unsafe_allow_html=True,
+    )
 
     st.markdown('<div class="maml-detail-gap"></div>', unsafe_allow_html=True)
     with st.expander("개인화 계산 상세 보기"):

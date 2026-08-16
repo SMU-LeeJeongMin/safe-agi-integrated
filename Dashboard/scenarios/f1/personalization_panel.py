@@ -132,19 +132,20 @@ def render_personalization_panel(row: pd.Series, dto5: dict) -> None:
     dto5_high = infer_f1(personalized_features(row_dict, adapter_high))
 
     render_subsection("개인화 전후 흐름", first=True)
+    # [3] 상단 점수 카드와 동일 규격: 기본 모델 = 연초록, 개인화 모델 = 진초록 강조
     st.markdown(
         (
             '<div class="maml-flow">'
-            '<div class="maml-flow-card">'
-            '<span>기본 모델</span>'
-            '<b>모든 사용자에게 같은 기준 적용</b>'
-            f'<p>{_safe(base_desc)}</p>'
+            '<div class="model3-card">'
+            '<div class="model3-name">기본 모델</div>'
+            '<div class="model3-value text">모든 사용자에게 같은 기준 적용</div>'
+            f'<div class="model3-desc">{_safe(base_desc)}</div>'
             '</div>'
             '<div class="maml-flow-arrow">→</div>'
-            '<div class="maml-flow-card">'
-            '<span>개인화 모델</span>'
-            '<b>초반 산행 심박으로 개인 기준 조정 <span class="dto1-tooltip maml-tooltip dto1-tooltip-wide">i<span class="dto1-tooltip-text">산행 초반 10~20분 심박을 개인 기준으로 사용<br />관측 10분부터 개인 심박 특성을 절반 정도 반영</span></span></b>'
-            '<p>평소 심박이 낮은 사람과 높은 사람의 위험도를 다르게 계산</p>'
+            '<div class="model3-card highlight">'
+            '<div class="model3-name">개인화 모델</div>'
+            '<div class="model3-value text">초반 산행 심박으로 개인 기준 조정 <span class="dto1-tooltip maml-tooltip dto1-tooltip-wide">i<span class="dto1-tooltip-text">산행 초반 10~20분 심박을 개인 기준으로 사용<br />관측 10분부터 개인 심박 특성을 절반 정도 반영</span></span></div>'
+            '<div class="model3-desc">평소 심박이 낮은 사람과 높은 사람의 위험도를 다르게 계산</div>'
             '</div>'
             '</div>'
         ),
@@ -157,43 +158,39 @@ def render_personalization_panel(row: pd.Series, dto5: dict) -> None:
         unsafe_allow_html=True,
     )
 
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.markdown(
-            _persona_card(
-                title="기본 모델",
-                subtitle=base_subtitle,
-                adapter=adapter_v0,
-                dto5=dto5_v0,
-                interpretation="아직 개인 데이터가 없으므로 모든 사용자에게 같은 기준을 적용합니다.",
-                tone="neutral",
-            ),
-            unsafe_allow_html=True,
-        )
-    with col2:
-        st.markdown(
-            _persona_card(
-                title="평소 심박 낮은 사용자",
-                subtitle=f"초반 산행 심박 평균 {_support_mean(PERSONA_LOW):.1f} bpm 반영",
-                adapter=adapter_low,
-                dto5=dto5_low,
-                interpretation="평소 기준이 낮아 같은 심박도 더 큰 부담으로 해석될 수 있습니다.",
-                tone="low",
-            ),
-            unsafe_allow_html=True,
-        )
-    with col3:
-        st.markdown(
-            _persona_card(
-                title="평소 심박 높은 사용자",
-                subtitle=f"초반 산행 심박 평균 {_support_mean(PERSONA_HIGH):.1f} bpm 반영",
-                adapter=adapter_high,
-                dto5=dto5_high,
-                interpretation="평소 기준이 높아 같은 심박도 상대적으로 덜 위험하게 해석될 수 있습니다.",
-                tone="high",
-            ),
-            unsafe_allow_html=True,
-        )
+    persona_cards = [
+        _persona_card(
+            title="기본 모델",
+            subtitle=base_subtitle,
+            adapter=adapter_v0,
+            dto5=dto5_v0,
+            interpretation="아직 개인 데이터가 없어 모든 사용자에게 같은 기준을 적용",
+            tone="neutral",
+        ),
+        _persona_card(
+            title="평소 심박 낮은 사용자",
+            subtitle=f"초반 산행 심박 평균 {_support_mean(PERSONA_LOW):.1f} bpm 반영",
+            adapter=adapter_low,
+            dto5=dto5_low,
+            interpretation="평소 기준이 낮아 같은 심박도 더 큰 부담으로 해석되는 효과",
+            tone="low",
+        ),
+        _persona_card(
+            title="평소 심박 높은 사용자",
+            subtitle=f"초반 산행 심박 평균 {_support_mean(PERSONA_HIGH):.1f} bpm 반영",
+            adapter=adapter_high,
+            dto5=dto5_high,
+            interpretation="평소 기준이 높아 같은 심박도 상대적으로 덜 위험하게 해석되는 효과",
+            tone="high",
+        ),
+    ]
+    # 계산 단계 카드와 동일한 그리드로 같은 높이 유지
+    st.markdown(
+        '<div class="model-step-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">'
+        + "".join(persona_cards)
+        + '</div>',
+        unsafe_allow_html=True,
+    )
 
     st.markdown('<div class="maml-detail-gap"></div>', unsafe_allow_html=True)
     with st.expander("개인화 계산 상세 보기"):

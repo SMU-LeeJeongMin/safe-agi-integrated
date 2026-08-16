@@ -11,15 +11,8 @@ import streamlit as st
 
 from components.layout import render_risk_gauge
 from components.panel_kit import (
-    render_soft_notice,
     render_subsection,
     render_panel_banner,
-    formula_line,
-    model_detail_button_label,
-    metric_card,
-    render_contribution_card,
-    render_contribution_section_header,
-    render_offline_weight_explanation,
     step_card,
 )
 from Model.f1_model import (
@@ -197,7 +190,7 @@ def render_model_explanation_panel(
     chip_color = GRADE_COLORS.get(risk_label, "#16734f")
     chip_bg, _chip_border = GRADE_CHIP_TONES.get(risk_label, ("#eef1e8", "#dfe6d6"))
     reason_lines: list[str] = []
-    for idx, item in enumerate(build_feature_importance(row, dto5), start=1):
+    for item in build_feature_importance(row, dto5):
         hint = item.get("hint")
         # hint 내 개행은 툴팁 줄바꿈으로 변환 (괄호 보충 설명을 다음 줄에 배치)
         hint_html = _safe(hint).replace("\n", "<br/>") if hint else ""
@@ -209,7 +202,7 @@ def render_model_explanation_panel(
             else ""
         )
         reason_lines.append(
-            f'<div style="margin:4px 0;">{idx}. {_safe(item["reason"])}{tooltip_html}</div>'
+            f'<div class="story-item"><span>{_safe(item["reason"])}{tooltip_html}</span></div>'
         )
     st.markdown(
         (
@@ -225,93 +218,58 @@ def render_model_explanation_panel(
         unsafe_allow_html=True,
     )
 
+    # 계산 단계는 버튼 없이 바로 표시. 기여도 분해는 [2] 기여도 그래프가 담당하므로 미표시
+    # (모델 코드 수령 후 이 아래에 모델 기준 기여도 섹션 추가 예정)
+    del explanation
     st.markdown('<div class="model-section-gap"></div>', unsafe_allow_html=True)
-    run_key = f"model_run_visible_{row.get('ts')}"
-    if st.button(model_detail_button_label("F1"), type="primary"):
-        st.session_state[run_key] = True
-
-    if st.session_state.get(run_key):
-        render_subsection("모델 계산 단계")
-        s1, s2, s3, s4 = st.columns(4)
-        with s1:
-            _render_step_card(
-                "Step 1. e1_biometric",
-                "심박 부담도, SpO2 저하, 개인 기준 편차를 사용합니다.",
-                f"{e1:.4f}",
-                [
-                    ("공식", "0.5×심박 부담도 + 0.3×SpO2 저하 + 0.2×개인 편차"),
-                    (
-                        "대입",
-                        f"0.5×{comp['hr_ratio']:.3f} + 0.3×{comp['spo2_drop']:.3f} + 0.2×{comp['hr_z_norm']:.3f} = {e1:.4f}",
-                    ),
-                ],
-            )
-        with s2:
-            _render_step_card(
-                "Step 2. e2_combined",
-                "생체 점수에 이동량, 누적 산행 시간, 환경 보정을 추가합니다.",
-                f"{e2:.4f}",
-                [
-                    ("공식", "0.55×e1 + 0.20×이동 저하 + 0.15×누적 + 0.10×환경"),
-                    (
-                        "대입",
-                        f"0.55×{e1:.4f} + 0.20×{comp['move']:.3f} + 0.15×{comp['accu']:.3f} + 0.10×{comp['env']:.3f} = {e2:.4f}",
-                    ),
-                ],
-            )
-        with s3:
-            _render_step_card(
-                "Step 3. representative",
-                "두 위험 점수 중 더 큰 값을 최종 대표 위험도로 선택합니다.",
-                f"{rep:.4f}",
-                [
-                    ("공식", "max(e1_biometric, e2_combined)"),
-                    ("대입", f"max({e1:.4f}, {e2:.4f}) = {rep:.4f}"),
-                ],
-            )
-        with s4:
-            _render_step_card(
-                "Step 4. fatigue.state",
-                "심박 과부하, SpO2 등급, 휴식 주기를 함께 확인합니다.",
-                fatigue_state,
-                [
-                    ("규칙", "과부하 지속, SpO2 경고, 90분 도래 여부를 확인"),
-                    ("현재", _fatigue_rule_text(row, str(fatigue_state))),
-                ],
-            )
-        st.markdown('<div class="model-after-steps-gap"></div>', unsafe_allow_html=True)
-        render_contribution_section_header()
-
-        e1_items = [
-            ("심박 부담도", 0.5, comp["hr_ratio"], "green"),
-            ("SpO2 저하", 0.3, comp["spo2_drop"], ""),
-            ("개인 기준 편차", 0.2, comp["hr_z_norm"], "amber"),
-        ]
-        e2_items = [
-            ("생체 (e1)", W["bio"], comp["e1_calc"], "green"),
-            ("이동량 저하", W["move"], comp["move"], ""),
-            ("누적 산행 시간", W["accu"], comp["accu"], "amber"),
-            ("환경 (더위 및 사고 이력)", W["env"], comp["env"], "gray"),
-        ]
-        left, right = st.columns(2)
-        with left:
-            render_contribution_card(
-                f"e1_biometric 기여도 분해 ({e1:.4f})",
-                "생체 신호만 반영한 점수입니다. 심박 부담, SpO2 저하, 개인 기준 편차 세 항목으로 구성됩니다.",
-                e1_items,
-                bottom_label="가중치 출처",
-                bottom_text="정의서 F1 확정 공식 (0.5, 0.3, 0.2)",
-            )
-        with right:
-            render_contribution_card(
-                f"e2_combined 기여도 분해 ({e2:.4f})",
-                "생체 점수(e1)에 이동량, 누적 산행 시간, 환경 조건을 더한 종합 점수입니다.",
-                e2_items,
-                bottom_label="가중치 출처",
-                bottom_text="회의 확정 가중치 (0.55, 0.20, 0.15, 0.10)",
-            )
-
-        st.markdown('<div style="height:16px;"></div>', unsafe_allow_html=True)
-        render_offline_weight_explanation(explanation, scenario_id="F1")
-    else:
-        render_soft_notice("버튼을 누르면 e1, e2, representative, fatigue.state 계산 단계와 항목별 기여도 분해, 학습 가중치 근거를 확인할 수 있습니다.")
+    render_subsection("모델 계산 단계")
+    step_cards = [
+        step_card(
+            "Step 1. e1_biometric",
+            "심박 부담도, SpO2 저하, 개인 기준 편차를 사용한 생체 위험 점수",
+            f"{e1:.4f}",
+            [
+                ("공식", "0.5×심박 부담도 + 0.3×SpO2 저하 + 0.2×개인 편차"),
+                (
+                    "대입",
+                    f"0.5×{comp['hr_ratio']:.3f} + 0.3×{comp['spo2_drop']:.3f} + 0.2×{comp['hr_z_norm']:.3f} = {e1:.4f}",
+                ),
+            ],
+        ),
+        step_card(
+            "Step 2. e2_combined",
+            "생체 점수에 이동량, 누적 산행 시간, 환경 보정을 더한 종합 점수",
+            f"{e2:.4f}",
+            [
+                ("공식", "0.55×e1 + 0.20×이동 저하 + 0.15×누적 + 0.10×환경"),
+                (
+                    "대입",
+                    f"0.55×{e1:.4f} + 0.20×{comp['move']:.3f} + 0.15×{comp['accu']:.3f} + 0.10×{comp['env']:.3f} = {e2:.4f}",
+                ),
+            ],
+        ),
+        step_card(
+            "Step 3. representative",
+            "두 위험 점수 중 더 큰 값을 최종 대표 위험도로 선택",
+            f"{rep:.4f}",
+            [
+                ("공식", "max(e1_biometric, e2_combined)"),
+                ("대입", f"max({e1:.4f}, {e2:.4f}) = {rep:.4f}"),
+            ],
+        ),
+        step_card(
+            "Step 4. fatigue.state",
+            "심박 과부하, SpO2 등급, 휴식 주기를 함께 확인한 피로 상태",
+            fatigue_state,
+            [
+                ("규칙", "과부하 지속, SpO2 경고, 90분 도래 여부를 확인"),
+                ("현재", _fatigue_rule_text(row, str(fatigue_state))),
+            ],
+        ),
+    ]
+    st.markdown(
+        f'<div class="model-step-grid" style="grid-template-columns: repeat({len(step_cards)}, minmax(0, 1fr));">'
+        + "".join(step_cards)
+        + '</div>',
+        unsafe_allow_html=True,
+    )

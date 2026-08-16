@@ -170,7 +170,7 @@ def render_whatif_panel(row: pd.Series, dto5: dict) -> None:
 
     st.markdown('<div style="height:20px;"></div>', unsafe_allow_html=True)
     render_subsection("What-If 결과 저장")
-    if st.button("이 What-If 결과를 InferenceResult로 저장"):
+    if st.button("이 What-If 결과를 InferenceResult로 저장", type="primary"):
         from scenarios.f1.inferenceresult_panel import flatten_for_save, save_inference_result
 
         whatif_row = pd.Series(whatif_features)

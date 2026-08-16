@@ -46,14 +46,24 @@ def formula_line(label: str, text: Any) -> str:
 
 
 def step_card(title: str, summary: str, value: Any, rows: list[tuple[str, Any]]) -> str:
-    """[3] 모델 계산 단계에서 쓰는 Step 카드 HTML을 반환한다."""
-    rows_html = "".join(formula_line(label, text) for label, text in rows)
+    """[3] 모델 계산 단계에서 쓰는 Step 카드 HTML을 반환한다.
+
+    [2] feature 카드(feat2)와 동일한 규격: 연초록 머리글 + 연초록 본문,
+    본문은 회색 라벨(feat2-sub)과 진한 값(feat2-text)의 반복 구성
+    """
+    rows_html = "".join(
+        f'<div class="feat2-sub">{_safe(label)}</div>'
+        f'<div class="feat2-text">{_safe(text).replace(chr(10), "<br />")}</div>'
+        for label, text in rows
+    )
     return (
-        '<div class="safe-card soft model-step-card">'
-        f'<h4>{_safe(title)}</h4>'
-        f'<div class="model-step-summary">{_safe(summary)}</div>'
-        f'<div class="dto1-value model-step-value">{_safe(value)}</div>'
+        '<div class="feat2-col model-step-card">'
+        f'<div class="feat2-head">{_safe(title)}</div>'
+        '<div class="feat2-body">'
+        f'<div class="feat2-sub">{_safe(summary)}</div>'
+        f'<div class="feat2-text">{_safe(value)}</div>'
         f'{rows_html}'
+        '</div>'
         '</div>'
     )
 
@@ -466,6 +476,12 @@ def render_location_map(
                 data=scatter_df,
                 get_position="[lon, lat]",
                 get_radius="size",
+                # 점 크기 줌 연동: 반경은 미터 기준으로 두되 화면 픽셀 크기를
+                # 최소, 최대 범위로 제한. 축소해도 점이 사라지지 않고
+                # 확대해도 점이 화면을 덮을 만큼 커지지 않음
+                radius_units="meters",
+                radius_min_pixels=6,
+                radius_max_pixels=16,
                 get_fill_color="color",
                 pickable=True,
             ),
@@ -589,10 +605,13 @@ def _contrib_bar(name: str, weight: float, value: float, contribution: float, sh
 
 
 def render_contribution_section_header() -> None:
-    """기여도 분해 섹션 제목과 쉬운 설명. F1 외 시나리오에서도 동일하게 사용한다."""
-    st.markdown("#### 기여도 분해와 학습 가중치 근거")
+    """기여도 분해 섹션 제목과 쉬운 설명. F1 외 시나리오에서도 동일하게 사용한다.
+
+    [1], [2] 패널과 같은 소제목(panel-subsection) + 설명(panel-description) 규격
+    """
     st.markdown(
         (
+            '<div class="panel-subsection"><span>기여도 분해와 학습 가중치 근거</span></div>'
             '<div class="panel-description">'
             '막대는 위험 점수를 구성하는 각 항목이 이번 시점에 차지한 몫으로, 몫이 큰 항목일수록 판단에 크게 기여한 신호입니다.'
             '</div>'
@@ -624,15 +643,23 @@ def render_contribution_card(
     else:
         body = f'<div class="safe-muted">{_safe(waiting_text or "가중치 공식이 확정되면 항목별 기여도 막대가 표시됩니다.")}</div>'
 
-    bottom_html = formula_line(bottom_label, bottom_text) if bottom_label and bottom_text else ""
+    bottom_html = (
+        f'<div class="feat2-sub">{_safe(bottom_label)}</div>'
+        f'<div class="feat2-text">{_safe(bottom_text)}</div>'
+        if bottom_label and bottom_text
+        else ""
+    )
 
+    # [2] feature 카드(feat2)와 동일 규격의 머리글 + 본문 구성
     st.markdown(
         (
-            '<div class="safe-card soft">'
-            f'<h4>{_safe(title)}</h4>'
-            f'<div class="model-metric-desc" style="margin:2px 0 18px;">{_safe(description)}</div>'
+            '<div class="feat2-col">'
+            f'<div class="feat2-head">{_safe(title)}</div>'
+            '<div class="feat2-body">'
+            f'<div class="feat2-sub" style="margin-bottom:16px;">{_safe(description)}</div>'
             f'{body}'
             f'{bottom_html}'
+            '</div>'
             '</div>'
         ),
         unsafe_allow_html=True,
@@ -650,12 +677,14 @@ def render_offline_weight_explanation(explanation: dict[str, Any] | None, scenar
     if not explanation:
         st.markdown(
             (
-                '<div class="safe-card soft">'
-                '<h4>학습 가중치 근거 — 연결 대기</h4>'
-                '<div class="safe-muted">'
+                '<div class="feat2-col">'
+                '<div class="feat2-head">학습 가중치 근거 — 연결 대기</div>'
+                '<div class="feat2-body">'
+                '<div class="feat2-sub">'
                 '가중치를 딥러닝으로 학습한 뒤에는 "왜 이 계수가 나왔는지"를 이 카드에서 보여줍니다.<br/>'
                 '기대 형식: <b>trained_at, method, summary, weights[]</b> '
                 '(항목별 name, weight, prev, reason)'
+                '</div>'
                 '</div>'
                 '</div>'
             ),
@@ -686,15 +715,16 @@ def render_offline_weight_explanation(explanation: dict[str, Any] | None, scenar
 
     st.markdown(
         (
-            '<div class="safe-card soft">'
-            '<h4>학습 가중치 근거</h4>'
-            '<div class="model-metric-desc" style="margin:2px 0 18px;">'
+            '<div class="feat2-col">'
+            '<div class="feat2-head">학습 가중치 근거</div>'
+            '<div class="feat2-body">'
+            '<div class="feat2-sub" style="margin-bottom:16px;">'
             f'학습 시점 {trained_at}, 방법 {method}. 학습 파이프라인이 내보낸 explanation.json 내용을 표시합니다.'
             '</div>'
             f'{items_html}'
-            + (f'<div class="model-formula-line"><span class="model-formula-label">요약</span>'
-               f'<span class="model-formula-text">{summary}</span></div>' if summary else '')
+            + (f'<div class="feat2-sub">요약</div><div class="feat2-text">{summary}</div>' if summary else '')
             + '</div>'
+            '</div>'
         ),
         unsafe_allow_html=True,
     )
@@ -781,22 +811,28 @@ def persona_card(
 ) -> str:
     """[5] MAML 페르소나 카드 HTML.
 
+    [2] feature 카드(feat2)와 동일 규격: 연초록 머리글 + 연초록 본문.
+    본문 배경은 통일하고 등급 구분은 등급 캡슐 색으로만 표현한다.
     metrics: (라벨 HTML, 값) 목록. 라벨에는 툴팁 HTML을 넣을 수 있어 이스케이프하지 않는다.
     """
+    del tone
     metric_html = "".join(
-        f'<div><span>{label_html}</span><b>{_safe(value)}</b></div>' for label_html, value in metrics
+        f'<div class="feat2-sub">{label_html}</div>'
+        f'<div class="feat2-text">{_safe(value)}</div>'
+        for label_html, value in metrics
     )
     return (
-        f'<div class="maml-persona-card {tone}">'
-        f'<div class="maml-persona-title">{_safe(title)}</div>'
-        f'<div class="maml-persona-subtitle">{_safe(subtitle)}</div>'
-        '<div class="maml-divider"></div>'
-        f'<div class="maml-metric-row">{metric_html}</div>'
+        '<div class="feat2-col maml-persona-card">'
+        f'<div class="feat2-head">{_safe(title)}</div>'
+        '<div class="feat2-body">'
+        f'<div class="feat2-sub">{_safe(subtitle)}</div>'
+        f'{metric_html}'
         '<div class="maml-result-row">'
         f'<span class="maml-risk-pill {risk_pill_class}">{_safe(risk_pill_text)}</span>'
         f'<span class="maml-state-pill">{_safe(state_pill_text)}</span>'
         '</div>'
-        f'<div class="maml-interpretation">{_safe(interpretation)}</div>'
+        f'<div class="feat2-sub">{_safe(interpretation)}</div>'
+        '</div>'
         '</div>'
     )
 

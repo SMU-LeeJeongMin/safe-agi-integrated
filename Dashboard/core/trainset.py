@@ -499,10 +499,10 @@ def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
     ts는 학습셋에 실측 시각이 없으므로 None으로 두며, 차트는 분 index로
     폴백 표기한다. minute 필드에 원본 start_min 또는 minute_idx를 싣는다.
 
-    alerts는 피로 상태가 상승 전환되는 시점에만 규격 표55 알림(f1_alert)을 실음.
+    alerts는 피로 상태가 상승 전환되는 시점에만 DTO v1.5 확정 문구 알림을 실음.
     상태 지속 중 매분 발송은 알림 트래픽 억제 취지와 어긋나므로 미기록.
     """
-    from Model.dto5 import f1_alert
+    from core.dto5_spec import build_alert
 
     rows = session_minute_labels(scenario_id, session_id)
     if rows.empty:
@@ -523,7 +523,8 @@ def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
         minute = row.get("start_min", row.get("minute_idx"))
         state_text = None if pd.isna(fatigue_state) else str(fatigue_state)
         alert_level = ALERT_LEVEL_BY_STATE.get(state_text, 0)
-        alerts = [f1_alert(alert_level)] if alert_level > prev_alert_level else []
+        fired = build_alert("F1", alert_level) if alert_level > prev_alert_level else None
+        alerts = [fired] if fired is not None else []
         prev_alert_level = alert_level
         sequence.append(
             {

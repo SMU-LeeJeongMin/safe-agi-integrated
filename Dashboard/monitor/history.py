@@ -145,25 +145,26 @@ def _render_alert_avg_bar(
 ) -> None:
     """발송 전 10분 평균, 발송 시점 값, 평소 산행을 가로 막대로 비교.
 
-    색: 10분 평균 = 관찰 대상 카드 배경(#dfe6d6), 알림 발송 = 브랜드 진초록,
-    평소 산행 = 비교선 연초록. 라벨은 막대 안 오른쪽 끝.
+    색: [2] 기여도 막대(STORY_BAR_COLORS)와 같은 계열로 배정
+    (10분 평균 #a3b285, 알림 발송 #2e6b35, 산행 전체 평균 #688e5d, 평소 산행 #c3cfa8)
+    라벨은 막대 안 오른쪽 끝, 전 막대 흰 글씨.
     """
     # 10분 평균은 값이 없어도 자리를 유지하고 "데이터 없음"으로 표기
     rows: list[tuple[str, float | None, str]] = []
-    rows.append(("10분 평균", stats["pre"], "#dfe6d6"))
+    rows.append(("10분 평균", stats["pre"], "#a3b285"))
     if stats["at"] is not None:
         rows.append(("알림 발송", stats["at"], LINE_CURRENT))
     if stats["usual"] is not None:
-        rows.append(("평소 산행", stats["usual"], LINE_NORMAL))
+        rows.append(("평소 산행", stats["usual"], "#c3cfa8"))
     if stats.get("session_avg") is not None:
-        rows.append(("산행 전체 평균", stats["session_avg"], LINE_NORMAL))
+        rows.append(("산행 전체 평균", stats["session_avg"], "#688e5d"))
     if not rows:
         return
     rows.reverse()  # 가로 막대는 아래에서 위로 그려지므로 10분 평균이 맨 위로
     cats = [r[0] for r in rows]
     vals = [r[1] if r[1] is not None else 0.0 for r in rows]
     colors = [r[2] for r in rows]
-    text_colors = ["#ffffff" if c == LINE_CURRENT else "#33402c" for c in colors]
+    text_colors = ["#ffffff" for _ in colors]
     # 라벨: 값이 없으면 "데이터 없음" 표기
     texts = [
         f"{r[1]:.0f} {unit}\u00a0\u00a0\u00a0\u00a0" if r[1] is not None else "데이터 없음\u00a0\u00a0"

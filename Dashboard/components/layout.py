@@ -23,14 +23,15 @@ PANEL_OPTIONS = [
 
 SCENARIOS = [
     # 4번째 값: 시연 가능 여부(선택 화면 pill 표기용). 모든 시나리오는 골격 화면으로 진입 가능.
-    ("A1", "낭떠러지 및 낙석 위험 구역 접근", "위험 구역 접근 시 생체 반응 + 지형 분석 → 경고 및 우회 경로", False),
-    ("A2", "야생동물 출몰 지역 진입", "야생동물 출몰 지역 진입 시 이상 행동 패턴 감지 → 즉각 경고", False),
+    # Input 통합 학습셋이 연동된 시나리오(A1, A2, F1, F2, F3, F4, E1)는 시연 가능 표기
+    ("A1", "낭떠러지 및 낙석 위험 구역 접근", "위험 구역 접근 시 생체 반응 + 지형 분석 → 경고 및 우회 경로", True),
+    ("A2", "야생동물 출몰 지역 진입", "야생동물 출몰 지역 진입 시 이상 행동 패턴 감지 → 즉각 경고", True),
     ("A5", "과거 사고 다수 발생 지역 진입", "과거 사고 다수 발생 지역 진입 감지 → 경고 및 주의 안내", False),
     ("F1", "피로 및 심박 이상 감지", "이상 징후 감지 → 휴식 권고, 속도 및 경로 조절", True),
-    ("F2", "위험 점수 임계치 초과", "위험 점수 임계치 초과 → 휴식 권고 및 회복 중심 산행 유도", False),
-    ("F3", "일몰 시간 임박", "일몰 시간 임박 → 하산 권고, 야간 산행 예방", False),
-    ("F4", "산행 코스 재추천", "개인 체력 기반 코스 실시간 재추천", False),
-    ("E1", "복합 이상 감지 + 무응답", "복합 생체 및 물리 이상 감지 + 무응답 → 단계적 확인 후 자동 구조 요청", False),
+    ("F2", "위험 점수 임계치 초과", "위험 점수 임계치 초과 → 휴식 권고 및 회복 중심 산행 유도", True),
+    ("F3", "일몰 시간 임박", "일몰 시간 임박 → 하산 권고, 야간 산행 예방", True),
+    ("F4", "산행 코스 재추천", "개인 체력 기반 코스 실시간 재추천", True),
+    ("E1", "복합 이상 감지 + 무응답", "복합 생체 및 물리 이상 감지 + 무응답 → 단계적 확인 후 자동 구조 요청", True),
     ("E2", "기상 급변 + 상태 이상", "기상 급변 + 사용자 상태 이상 동시 발생 → 임계치 초과 시 E-Call 자동 발동", False),
 ]
 
@@ -375,6 +376,8 @@ def inject_global_css() -> None:
             font-weight: 900;
             margin: 10px 0 12px;
         }
+        /* 문장 제목용 변형 ([5] 개인화 전후 흐름 카드) */
+        .model3-value.text { font-size: 1.2rem; line-height: 1.45; word-break: keep-all; }
         .model3-desc {
             color: #667085;
             font-size: .95rem;
@@ -722,6 +725,94 @@ def inject_global_css() -> None:
         .feature-table-gap {
             height: 28px;
         }
+        /* [2] 하단 설명 블록 — 패널 소제목(panel-subsection)과 설명(panel-description)
+           디자인을 그대로 사용하고, 카드 상자와 연결선 없이 흰 배경 위에 배치 */
+        .story-subsection {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            /* 소제목 위 간격을 [3] 위험 등급 그래프 소제목과 동일한 실측 48px로 통일 */
+            margin-top: 48px;
+        }
+        /* 헤드라인: feature 카드 머리글과 같은 초록, 같은 크기, bold 미사용 */
+        .story-head {
+            font-size: 1.06rem;
+            font-weight: 500;
+            color: #2e6b35;
+            line-height: 1.45;
+            word-break: keep-all;
+            margin-bottom: 12px;
+        }
+        /* 헤드라인 내 핵심 수치 강조만 bold 유지 */
+        .story-hl { background: #ecefe2; border-radius: 8px; padding: 1px 8px; color: #16734f; font-weight: 800; }
+        .story-item {
+            display: flex;
+            align-items: baseline;
+            gap: 9px;
+            margin: 8px 0;
+            font-size: 1rem;
+            font-weight: 500;
+            color: #667085;
+            line-height: 1.55;
+            word-break: keep-all;
+        }
+        .story-item::before {
+            content: "";
+            width: 7px;
+            height: 7px;
+            border-radius: 99px;
+            /* 기여도 막대 범례 점(초록 계열)과 구분되도록 글자색과 동일한 회색으로 표기 */
+            background: #667085;
+            flex: none;
+            /* 두 줄 이상 문장에서도 점이 첫 줄에 맞도록 상단 정렬 */
+            align-self: flex-start;
+            margin-top: 0.52em;
+        }
+        .story-item > span { flex: 1; min-width: 0; }
+        /* 항목 내 강조(b)는 본문과 같은 회색, 같은 굵기로 표시 (별도 강조 미사용) */
+        .story-item b { color: inherit; font-size: inherit; font-weight: inherit; }
+        /* 이유 줄도 본문과 같은 회색으로 통일 (feature 카드 라벨 회색 #667085) */
+        .story-item.why { color: #667085; }
+        .story-item.why::before { background: #667085; }
+        /* 배지: feature 카드 라벨과 같은 회색 일반 글씨
+           (.panel-subsection span 규칙보다 우선하도록 선택자 구체화) */
+        .panel-subsection span.story-badge {
+            color: #667085;
+            font-size: 0.95rem;
+            font-weight: 500;
+            white-space: nowrap;
+            padding: 0;
+        }
+        .story-wbar {
+            margin: 4px 0 10px;
+            height: 32px;
+            display: flex;
+            /* 세그먼트를 이어 붙이고 맨 양끝만 둥글게 (위험 등급 그래프와 동일한 인상) */
+            border-radius: 999px;
+            overflow: hidden;
+            background: transparent;
+        }
+        .story-wbar span {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            /* 세그먼트 안 비중 % 표기 */
+            font-size: .88rem;
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+        }
+        .story-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 1rem; font-weight: 500; color: #667085; }
+        .story-legend i {
+            display: inline-block;
+            width: 9px;
+            height: 9px;
+            border-radius: 99px;
+            margin-right: 5px;
+            font-style: normal;
+        }
+
         .feature-plain-desc {
             color: #667085;
             font-size: 1rem;
@@ -878,20 +969,21 @@ def inject_global_css() -> None:
             font-weight: 800; font-size: .84rem; color: var(--safe-navy);
         }
         .pipeline-step span { display: block; color: var(--safe-gray); font-size: .76rem; font-weight: 700; margin-bottom: 3px; }
-        .risk-gauge-wrap { position: relative; margin: 22px 0 20px; padding-top: 30px; }
+        /* 위험 등급 그래프: [2] 기여도 그래프와 같은 얇은 막대, 테두리 없음 */
+        /* 설명 문구와의 간격을 기여도 그래프 수준으로 축소 (위 여백은 값 표기 공간만 유지) */
+        .risk-gauge-wrap { position: relative; margin: -6px 0 16px; padding-top: 24px; }
         .risk-gauge {
             position: relative;
-            height: 34px;
+            height: 32px;
             border-radius: 999px;
             overflow: hidden;
-            border: 1px solid #dfe6d6;
-            background: linear-gradient(to right, #e8f5ed 0%, #e8f5ed 50%, #fff4db 50%, #fff4db 65%, #ffe8d3 65%, #ffe8d3 85%, #f2b6b6 85%, #f2b6b6 100%);
+            background: linear-gradient(to right, #ddeee6 0%, #ddeee6 50%, #fbecc4 50%, #fbecc4 65%, #f9dcbc 65%, #f9dcbc 85%, #eda6a6 85%, #eda6a6 100%);
         }
         .risk-marker {
             position: absolute;
-            top: -8px;
-            width: 4px;
-            height: 50px;
+            top: -4px;
+            width: 3px;
+            height: 40px;
             background: #111827;
             border-radius: 99px;
             box-shadow: 0 0 0 2px #fff;
@@ -900,23 +992,24 @@ def inject_global_css() -> None:
             position: absolute;
             top: 0;
             transform: translateX(-50%);
-            font-size: 1.06rem;
-            font-weight: 900;
+            font-size: 1rem;
+            font-weight: 700;
             white-space: nowrap;
             letter-spacing: -0.01em;
         }
         .risk-axis {
             position: relative;
-            height: 44px;
-            margin-top: 2px;
+            height: 42px;
+            margin-top: 4px;
         }
+        /* 등급명과 눈금 글씨는 [2] 범례와 같은 회색, 같은 크기 */
         .risk-axis .risk-label {
             position: absolute;
             top: 0;
             transform: translateX(-50%);
-            color: #344054;
-            font-size: 1.06rem;
-            font-weight: 600;
+            color: #667085;
+            font-size: 1rem;
+            font-weight: 500;
             white-space: nowrap;
         }
         .risk-axis .risk-tick {
@@ -990,17 +1083,18 @@ def inject_global_css() -> None:
             margin-top: 18px;
             word-break: keep-all;
         }
-        .model-step-card {
-            min-height: 430px;
-            height: 430px;
-            box-sizing: border-box;
-            overflow: visible;
+        /* 계산 단계 그리드: 카드들을 가장 긴 내용 기준의 같은 높이로 배치 */
+        .model-step-grid {
+            display: grid;
+            gap: 16px;
+            align-items: stretch;
         }
+        .model-step-grid .feat2-col { height: 100%; }
+        .model-step-card { box-sizing: border-box; overflow: visible; }
         .model-step-summary {
             color: #475467;
             font-size: 1rem;
             line-height: 1.58;
-            min-height: 76px;
             word-break: keep-all;
             font-weight: 500;
         }
@@ -1103,99 +1197,20 @@ def inject_global_css() -> None:
             line-height: 1.5;
             margin-top: 8px;
         }
+        /* [5] 개인화 전후 흐름: feat2 카드 2장을 화살표로 연결 */
         .maml-flow {
             display: grid;
             grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr);
             gap: 18px;
-            align-items: center;
+            align-items: stretch;
             margin: 8px 0 28px;
-        }
-        .maml-flow-card {
-            border-radius: 20px;
-            background: #ffffff;
-            padding: 20px 22px;
-            min-height: 142px;
-        }
-        .maml-flow-card.highlight {
-            background: #f2fbf7;
-            border-color: #cdebdc;
-        }
-        .maml-flow-card span {
-            color: #667085;
-            font-size: .95rem;
-            font-weight: 700;
-        }
-        .maml-flow-card b {
-            display: block;
-            color: var(--safe-navy);
-            font-size: 1.2rem;
-            margin: 8px 0 8px;
-        }
-        .maml-flow-card p {
-            color: #667085;
-            font-size: 1rem;
-            line-height: 1.55;
-            margin: 0;
-            word-break: keep-all;
         }
         .maml-flow-arrow {
             color: #2e6b35;
             font-size: 2.4rem;
             font-weight: 900;
             text-align: center;
-        }
-        .maml-persona-card {
-            border-radius: 22px;
-            background: #ffffff;
-            padding: 22px 22px 20px;
-            min-height: 340px;
-        }
-        .maml-persona-card.neutral { background: #f8f9f4; }
-        .maml-persona-card.low { background: #fff8ec; border-color: #f1d19a; }
-        .maml-persona-card.high { background: #f2fbf7; border-color: #cdebdc; }
-        .maml-persona-title {
-            color: var(--safe-navy);
-            font-size: 1.2rem;
-            font-weight: 900;
-            margin-bottom: 6px;
-        }
-        .maml-persona-subtitle {
-            color: #667085;
-            font-size: 1rem;
-            line-height: 1.5;
-            min-height: 48px;
-            word-break: keep-all;
-        }
-        .maml-divider {
-            height: 1px;
-            background: #e7edf7;
-            margin: 16px 0;
-        }
-        .maml-metric-row {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 14px;
-            margin-bottom: 16px;
-        }
-        .maml-metric-row > div > span {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            color: #667085;
-            font-size: .95rem;
-            font-weight: 600;
-            margin-bottom: 5px;
-        }
-        .maml-metric-row .dto1-tooltip {
-            display: inline-flex !important;
-            flex: 0 0 auto;
-        }
-        .maml-metric-row b {
-            display: block;
-            color: var(--safe-navy);
-            font-size: 1.42rem;
-            font-weight: 900;
-            line-height: 1.25;
+            align-self: center;
         }
 
         .maml-tooltip .dto1-tooltip-text {
@@ -1214,7 +1229,7 @@ def inject_global_css() -> None:
             display: flex;
             flex-wrap: wrap;
             gap: 8px;
-            margin-bottom: 16px;
+            margin: 14px 0 4px;
         }
         .maml-risk-pill,
         .maml-state-pill {
@@ -1223,14 +1238,13 @@ def inject_global_css() -> None:
             padding: 7px 12px;
             font-size: .9rem;
             font-weight: 800;
-            border: 1px solid #e4e7ec;
             background: #ffffff;
             color: #344054;
         }
-        .maml-risk-pill.normal { background: #eaf8f0; border-color: #c7ead5; color: #16734f; }
-        .maml-risk-pill.caution { background: #fff4db; border-color: #f3d28b; color: #8a5900; }
-        .maml-risk-pill.warning { background: #fff4ea; border-color: #f0c49a; color: #a8571a; }
-        .maml-risk-pill.danger { background: #ffe9e9; border-color: #e99a9a; color: #8f1010; }
+        .maml-risk-pill.normal { background: #eaf8f0; color: #16734f; }
+        .maml-risk-pill.caution { background: #fff4db; color: #8a5900; }
+        .maml-risk-pill.warning { background: #fff4ea; color: #a8571a; }
+        .maml-risk-pill.danger { background: #ffe9e9; color: #8f1010; }
         .maml-interpretation {
             color: #475467;
             font-size: 1rem;
@@ -1744,18 +1758,18 @@ def inject_global_css() -> None:
         .model-contrib-track {
             height: 12px;
             border-radius: 999px;
-            background: #f1f0ec;
-            border: 1px solid #e3e6dd;
+            background: #ffffff;
             overflow: hidden;
         }
+        /* 기여도 채움색: [2] 기여도 그래프와 같은 초록 계열 */
         .model-contrib-fill {
             height: 100%;
             border-radius: 999px;
             background: #2e6b35;
         }
-        .model-contrib-fill.green { background: #1f7a5a; }
-        .model-contrib-fill.amber { background: #ad741b; }
-        .model-contrib-fill.gray { background: #98a2b3; }
+        .model-contrib-fill.green { background: #688e5d; }
+        .model-contrib-fill.amber { background: #a3b285; }
+        .model-contrib-fill.gray { background: #c3cfa8; }
 
         /* ── 신규: 실시간 모니터링 페이지 ── */
         .monitor-risk-now {
@@ -2075,11 +2089,12 @@ def render_scenario_select_page() -> None:
     for code, title, desc, demo_ready in SCENARIOS:
         pill_label = "시연 가능" if demo_ready else "준비 중"
         pill_class = "green" if demo_ready else "gray"
-        paper_meta = (
-            "학습셋 500명, 4,000세션 연동, [1]부터 [7] 패널 시연 가능"
-            if demo_ready
-            else "골격 화면 진입 가능, 데이터 연동 준비 중"
-        )
+        if code == "F1":
+            paper_meta = "학습셋 500명, 4,000세션 연동, [1]부터 [7] 패널 시연 가능"
+        elif demo_ready:
+            paper_meta = "통합 학습셋 60세션 연동, [1]부터 [7] 패널 시연 가능"
+        else:
+            paper_meta = "골격 화면 진입 가능, 데이터 연동 준비 중"
         cards.append(
             _scenario_paper_card_html(
                 code=code,
@@ -2165,7 +2180,7 @@ def _gauge_axis_html(zones: list[tuple[float, str]]) -> str:
 
 
 # 막대 구간 채움색 (CSS .risk-gauge 기본 그라데이션과 동일 톤 순서)
-_GAUGE_FILL_PALETTE = ("#e8f5ed", "#fff4db", "#ffe8d3", "#f2b6b6")
+_GAUGE_FILL_PALETTE = ("#ddeee6", "#fbecc4", "#f9dcbc", "#eda6a6")
 
 
 def _gauge_bar_style(zones: list[tuple[float, str]]) -> str:

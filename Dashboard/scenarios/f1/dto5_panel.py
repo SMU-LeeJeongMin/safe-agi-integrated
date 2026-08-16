@@ -16,6 +16,7 @@ from components.panel_kit import (
     server_icon_b64,
 )
 from components.panel_kit import BUBBLE_COLORS
+from core import dto5_spec
 from utils.explanation import to_float
 
 
@@ -67,14 +68,16 @@ def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str) -> None:
 
     render_subsection("DTO-5 핵심 필드", first=True)
 
-    e1_e2_tip = (
-        f"e1_biometric: {_fmt_float(risk.get('e1_biometric'))}<br />"
-        f"e2_combined: {_fmt_float(risk.get('e2_combined'))}"
-    )
+    # DTO v1.5 기준 risk 객체는 e1_biometric, e2_combined, representative 3개 필드로 구성
+    # (risk.level은 v1.2에서 제거되어 alerts[].level로 일원화됨)
     risk_html = (
-        _bubble_block("representative", _fmt_float(risk.get("representative")), e1_e2_tip)
-        + _bubble_block("risk_label", str(risk.get("label", "-")))
-        + _bubble_block("risk_level", str(risk.get("level", "-")))
+        _bubble_block(
+            "representative",
+            _fmt_float(risk.get("representative")),
+            "대표 위험도<br />e1_biometric과 e2_combined 중 최대값",
+        )
+        + _bubble_block("e1_biometric", _fmt_float(risk.get("e1_biometric")))
+        + _bubble_block("e2_combined", _fmt_float(risk.get("e2_combined")))
     )
     # DTO-5에 confidence 값이 없으면 자리표시 대시 대신 미산출 사유를 표기
     confidence_text = _fmt_float(fatigue.get("confidence"))
@@ -102,9 +105,22 @@ def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str) -> None:
         )
     else:
         shelter_html = _bubble_block("추천 쉼터", "없음")
+    # 표시 문구는 DTO v1.5 5.7.1 확정 문구 테이블로 고정 (모델 반환 문구와 무관)
+    alert_level = first_alert.get("level")
+    spec_phrase = (
+        dto5_spec.alert_phrase("F1", int(alert_level))
+        if isinstance(alert_level, int) and alert_level >= 1
+        else None
+    )
+    if spec_phrase is not None:
+        alert_title, alert_message = spec_phrase
+    else:
+        alert_title = dto5_spec.NO_ALERT_TITLE
+        alert_message = dto5_spec.no_alert_message("F1")
     alert_html = (
-        _bubble_block("제목", first_alert.get("title", "현재 알림 없음"))
-        + _bubble_block("메시지", first_alert.get("message", "현재 사용자에게 전달할 F1 알림이 없습니다."))
+        _bubble_block("level", str(alert_level) if first_alert else "-")
+        + _bubble_block("제목", alert_title)
+        + _bubble_block("메시지", alert_message)
     )
 
     # 나비형 4분할 + 중앙 서버 아이콘

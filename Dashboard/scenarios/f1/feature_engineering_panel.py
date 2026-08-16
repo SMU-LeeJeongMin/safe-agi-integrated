@@ -13,7 +13,8 @@ from utils.time_utils import to_kst_timestamp
 from utils.explanation import build_feature_calculations, get_nested
 
 
-KEY_FEATURES = ["hr_ratio_maxhr", "hr_z_personal", "hr_overload_5min", "spo2_grade"]
+# 대표 feature는 기여도 그래프의 축과 동일한 항목, 동일한 순서로 표시
+KEY_FEATURES = ["hr_ratio_maxhr", "spo2_drop", "hr_z_norm"]
 
 
 FEATURE_HELP = {
@@ -22,20 +23,15 @@ FEATURE_HELP = {
         "desc": "기준 최대심박수 대비 현재 평균 심박수의 부담 정도",
         "formula": "평균 심박수 ÷ 기준 최대심박수(연령대별, 미등록 시 성인 전체)",
     },
-    "hr_z_personal": {
-        "title": "개인 기준 대비 상승",
-        "desc": "개인 기준 심박 대비 현재 심박수 상승 정도를 표준화한 값",
-        "formula": "(현재 심박수 - 기준 심박수) ÷ 표준편차",
+    "spo2_drop": {
+        "title": "산소포화도 저하",
+        "desc": "기준 산소포화도 대비 저하 폭을 0~1로 정규화한 값",
+        "formula": "(기준 SpO2 − 현재 SpO2) ÷ 저하 범위",
     },
-    "hr_overload_5min": {
-        "title": "5분 과부하 지속 여부",
-        "desc": "심박 부담이 높은 상태가 5분 이상 이어졌는지에 대한 여부",
-        "formula": "심박 부담도 ≥ 0.85 상태가 5분 이상 지속되는지 판단",
-    },
-    "spo2_grade": {
-        "title": "산소포화도 등급",
-        "desc": "SpO2 값을 정상, 경고, 위험 등급으로 변환한 feature",
-        "formula": "95% 이상 정상 / 90~94% 경고 / 90% 미만 위험",
+    "hr_z_norm": {
+        "title": "개인 기준 편차 정규화",
+        "desc": "개인 기준 심박 대비 상승 정도(표준화 점수)를 0~1로 정규화한 값",
+        "formula": "개인 심박 편차(z) ÷ 기준 편차 상한",
     },
 }
 
@@ -102,6 +98,65 @@ def _render_feature_bands(calc_by_feature: dict[str, dict]) -> None:
     st.markdown(f'<div class="feat2-grid">{"".join(cols_html)}</div>', unsafe_allow_html=True)
 
 
+def _load_max_hr_table() -> dict:
+    """연령대별 기준 최대심박 표 — Input/F1 baseline_reference 단일 출처 추종."""
+    try:
+        import sys
+        from pathlib import Path
+
+        features_dir = Path(__file__).resolve().parents[3] / "Input" / "F1" / "features"
+        if str(features_dir) not in sys.path:
+            sys.path.insert(0, str(features_dir))
+        import baseline_reference
+
+        return dict(baseline_reference.MAX_HR)
+    except Exception:
+        return {"30s": 184, "60s": 163}  # Tanaka 폴백
+
+
+def _build_f1_story(row: pd.Series) -> dict:
+    """[2] 하단 설명 카드 내용 — F1 확정 공식(e1 분해)과 개인 기준 심박으로 생성."""
+    from scenarios.f1.model_explanation_panel import _score_components
+    from utils.explanation import HR_OVERLOAD_RATIO, ref_hr_baseline, risk_label_from_score
+    from scenarios.scenario_kit import story_shares
+    from core import trainset
+    from utils.explanation import to_float as _to_float
+
+    comp = _score_components(row)
+    rep = max(comp["e1_calc"], comp["e2_calc"])
+    _level, label = risk_label_from_score(rep)
+    baseline = ref_hr_baseline(row)
+    hr = _to_float(row.get("hr_mean_bpm"))
+    ratio = _to_float(row.get("hr_ratio_maxhr"))
+    pct = ratio * 100
+    cumulative = _to_float(row.get("cumulative_min"))
+    age_text = trainset.display_age_group(row.get("age")) or str(row.get("age_group") or "해당 연령대")
+    max_hr_table = _load_max_hr_table()
+    max_hr_30s = float(max_hr_table.get("30s", 184))
+    minute = _to_float(row.get("minute_idx"), default=None)
+
+    shares = story_shares([
+        ("hr_ratio_maxhr", 0.5, comp["hr_ratio"]),
+        ("spo2_drop", 0.3, comp["spo2_drop"]),
+        ("hr_z_norm", 0.2, comp["hr_z_norm"]),
+    ])
+    top_name, top_share = max(shares, key=lambda item: item[1])
+    return {
+        "headline": f'지금 심장은 개인 한계의 <span class="story-hl">{pct:.0f}%</span> 세기',
+        "items": [
+            (f'현재 심박수 <b>{hr:.0f} bpm</b>은 {age_text} 기준 최대심박수 {baseline["max_hr"]:.0f} bpm의 {pct:.0f}% 수준', False),
+            (f'심박 과부하 기준(최대심박수의 {HR_OVERLOAD_RATIO * 100:.0f}%)을 {"넘은 상태" if ratio >= HR_OVERLOAD_RATIO else "넘지 않은 상태"}, 산행 시작 후 <b>{cumulative:.0f}분</b> 경과', False),
+            (f'같은 심박수 {hr:.0f} bpm도 30대(최대심박수 {max_hr_30s:.0f} bpm)에게는 {hr / max_hr_30s * 100:.0f}% 수준이므로, 절대값이 아닌 <b>개인 기준 대비 비율</b>로 판단', True),
+        ],
+        "shares": shares,
+        "score_name": "위험 점수",
+        "conclusion": f'가장 큰 몫은 {top_name}({top_share * 100:.0f}%) → 위험 점수 <b>{rep:.4f}</b>',
+        "extra": '심박 과부하 5분 지속 여부, 산소포화도 등급, 90분 휴식 주기는 피로 상태 판정에 따로 반영',
+        "badge": f"규칙 기준, {minute:.0f}분차" if minute is not None else "규칙 기준",
+        "label": label,
+    }
+
+
 def render_feature_engineering_panel(
     row: pd.Series,
     features: pd.DataFrame,
@@ -111,6 +166,30 @@ def render_feature_engineering_panel(
 
     calc_rows = build_feature_calculations(row)
     calc_by_feature = {item["feature"]: item for item in calc_rows}
+    # 기여도 그래프 축(spo2_drop, hr_z_norm)에 해당하는 계산 항목 보강
+    # (e1 공식의 정규화 항 — model/f1_model.py와 동일한 계산)
+    from Model.f1_model import K_PERSONAL_STD, SPO2_FLOOR_RANGE, SPO2_REF
+    from utils.explanation import to_float as _to_float
+
+    _clip01 = lambda x: max(0.0, min(1.0, float(x)))  # noqa: E731 - 짧은 정규화 헬퍼
+    _spo2 = _to_float(row.get("spo2_min_pct"))
+    _spo2_drop = _clip01((SPO2_REF - _spo2) / SPO2_FLOOR_RANGE) if _spo2 else 0.0
+    _z = _to_float(row.get("hr_z_personal"))
+    _hr_z_norm = _clip01(_z / K_PERSONAL_STD)
+    calc_by_feature["spo2_drop"] = {
+        "feature": "spo2_drop",
+        "값": f"{_spo2_drop:.3f}",
+        "계산 과정": (
+            f"({SPO2_REF:.0f} − {_spo2:.1f}) ÷ {SPO2_FLOOR_RANGE:.0f}"
+            if _spo2
+            else "미산출 (SpO2 미수집)"
+        ),
+    }
+    calc_by_feature["hr_z_norm"] = {
+        "feature": "hr_z_norm",
+        "값": f"{_hr_z_norm:.3f}",
+        "계산 과정": f"{_z:.2f} ÷ {K_PERSONAL_STD:.0f}",
+    }
 
     render_subsection("F1 시나리오에 사용되는 대표 Feature", first=True)
     st.markdown(
@@ -119,6 +198,13 @@ def render_feature_engineering_panel(
         unsafe_allow_html=True,
     )
     _render_feature_bands(calc_by_feature)
+
+    # 설명 카드 — feature가 중요한 이유와 판정에서의 역할 (전체 테이블보다 위)
+    from scenarios.scenario_kit import render_story_card
+
+    story = _build_f1_story(row)
+    tone_index = {"정상": 0, "주의": 1, "경고": 2, "위험": 3}.get(str(story.get("label")), 0)
+    render_story_card(story, story.get("label", "-"), tone_index)
 
     st.markdown('<div class="feature-table-gap"></div>', unsafe_allow_html=True)
     with st.expander("전체 feature table 보기"):
