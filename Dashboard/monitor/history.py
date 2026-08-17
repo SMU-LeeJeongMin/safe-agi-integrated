@@ -449,7 +449,7 @@ def _render_risk_history_compare(
                 "orientation": "h", "x": 0, "xanchor": "left", "y": 1.0, "yanchor": "bottom",
                 "font": {"size": 15},
                 # 항목 사이 간격은 항목 폭으로 확보 (이름 끝 공백은 렌더 시 무시됨)
-                "entrywidth": 140, "entrywidthmode": "pixels",
+                "entrywidth": 112, "entrywidthmode": "pixels",
             },
         )
         # 축 글씨: [1] 그래프와 동일 (눈금 14, 축 제목 16, 현재 시점 표기는 연초록)

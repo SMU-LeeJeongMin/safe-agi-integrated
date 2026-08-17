@@ -475,8 +475,11 @@ def render_location_map(
                 )
             return f'<span class="legend-dot {dot_class}"></span>'
 
+        # ("br", "") 항목은 줄바꿈 지시자 (뒤 항목부터 새 줄에 배치)
         legend_html = "".join(
-            f'<span>{_legend_marker(dot_class)}{_safe(text)}</span>'
+            '<span style="flex:0 0 100%; height:0; margin:0;"></span>'
+            if dot_class == "br"
+            else f'<span>{_legend_marker(dot_class)}{_safe(text)}</span>'
             for dot_class, text in legend
         )
         st.markdown(

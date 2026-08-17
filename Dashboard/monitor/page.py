@@ -330,6 +330,8 @@ def _render_live_area(
             )
             if poi_points:
                 points = poi_points + points  # 현재 위치 점이 위에 그려지게 뒤에 배치
+                # POI 항목(위험 지점, 쉼터)은 둘째 줄에 함께 배치
+                legend.append(("br", ""))
                 legend.extend(poi_legend)
             # 등산로 선 표시는 미사용 (참조표는 위치 옆 산, 등산로 거리 판정에만 사용)
             shelter = fatigue.get("nearest_shelter")
@@ -354,7 +356,7 @@ def _render_live_area(
             if alert_points:
                 st.markdown(
                     '<div class="panel-description">지도의 알림 지점을 누르면 아래 알림 발송 로그에서 '
-                    '해당 기록이 선택됩니다.</div>',
+                    '해당 기록이 선택</div>',
                     unsafe_allow_html=True,
                 )
             if selected_minute is not None:
