@@ -134,6 +134,44 @@ def _alert_map_points(payload, pos: int) -> list[dict]:
     return points
 
 
+# 수신 중 판정 창(분): 최종 수신이 이 시간 이내면 "LIVE 수신 중"
+# (db_source.LIVE_WINDOW_MIN과 동일 기준 — 세션 목록의 "산행 중" 배지와 일치)
+LIVE_RECV_WINDOW_MIN = 10
+
+
+def _last_recv_minutes() -> float | None:
+    """현재 선택된 실 DB 세션의 최종 수신 경과 시간(분). 판정 불가 시 None.
+
+    DB의 naive timestamp는 UTC 확정(Step2)이라 UTC 현재 시각과 비교한다.
+    """
+    session_id = st.session_state.get("_monitor_db_session_id")
+    if not session_id:
+        return None
+    try:
+        from core import db_source
+
+        stats = db_source.session_stats_map().get(str(session_id)) or {}
+        last_ts = stats.get("last_ts")
+        if last_ts is None:
+            return None
+        last = pd.to_datetime(last_ts)
+        if last.tzinfo is not None:
+            last = last.tz_convert(None)
+        delta = pd.Timestamp.utcnow().tz_localize(None) - last
+        return max(0.0, delta.total_seconds() / 60.0)
+    except Exception:
+        return None
+
+
+def _elapsed_text(minutes: float) -> str:
+    """경과 시간 표기: 분, 시간, 일 단위로 축약"""
+    if minutes < 60:
+        return f"{int(minutes)}분"
+    if minutes < 60 * 24:
+        return f"{int(minutes // 60)}시간"
+    return f"{int(minutes // (60 * 24))}일"
+
+
 def _nearest_mountain(lat: float, lon: float, max_deg: float = 0.045) -> str | None:
     """세션 좌표에서 가장 가까운 참조 산 이름. 반경(약 5km) 밖이면 None.
 
@@ -183,8 +221,19 @@ def _render_live_area(
     rep = to_float(risk.get("representative"))
 
     paused = is_paused()
-    live_class = "paused" if paused else ""
-    live_text = "일시정지" if paused else "LIVE 스트리밍"
+    # 배지 문구: 일시정지 > 실 DB 수신 상태 > 시연 리플레이 순으로 판정.
+    # 기존 "LIVE 스트리밍"은 화면 재생 여부만 뜻해 데이터가 끊긴 세션도 LIVE로 보였으므로
+    # 실 DB 세션은 최종 수신 경과 시간으로 "LIVE 수신 중 / 최근 수신 없음"을 구분한다
+    recv_minutes = _last_recv_minutes() if live_source else None
+    if paused:
+        live_class, live_text = "paused", "일시정지"
+    elif recv_minutes is None:
+        live_class, live_text = "", "LIVE 스트리밍"
+    elif recv_minutes <= LIVE_RECV_WINDOW_MIN:
+        live_class, live_text = "", "LIVE 수신 중"
+    else:
+        live_class = "paused"
+        live_text = f"최근 수신 없음 ({_elapsed_text(recv_minutes)} 전 마지막 수신)"
     # 연령대 표기: 기존 산출물은 age_group, 학습셋은 원본 age 컬럼을 사용한다 (표시용 파생)
     profile_value = row.get("age_group") if not features.empty else None
     if (profile_value is None or (isinstance(profile_value, float) and pd.isna(profile_value))) and not features.empty:

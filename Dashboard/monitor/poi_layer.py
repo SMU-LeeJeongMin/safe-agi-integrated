@@ -29,20 +29,25 @@ _GROUP_COLOR = {
 _GROUP_HEX = {"hazard": "c83e3e", "shelter": "2e6b35", "facility": "667085"}
 
 # 시연용 예시 지점 구성 (scenario_pipeline 기준값 사용)
-# - 종류: A1 cliff/rockfall(a1_session_synth hazard_type), A2 야생동물, A5 과거 사고, F1/F2 쉼터
-# - 반경 감각: a1_params R_OUTER=300m(접근 경보 반경)을 근접/이격 배치 기준으로 사용
-_DEMO_SPEC = [
-    {"name": "낭떠러지 (예시)", "group": "hazard", "bearing": 35.0, "dist_m": 420.0,
+# 실좌표(DTO-3 POI, accident_history)가 전부 미수신 상태라 표시 구조 확인용으로
+# 위험 지점 1개, 쉼터 1개만 표시. 실데이터 수신 시 DB 지점이 함께 표시됨
+# 반경 감각: a1_params R_OUTER=300m(접근 경보 반경)을 배치 기준으로 사용
+
+# 위험 지점 후보: 세션마다 이 중 하나를 선택해 표시
+# (A1 hazard_type은 a1_session_synth의 cliff, rockfall 구분을 따름)
+_HAZARD_KINDS = [
+    {"name": "낭떠러지 (예시)", "bearing": 35.0, "dist_m": 420.0,
      "desc": "A1 cliff, 경보 반경 300m"},
-    {"name": "낙석 구간 (예시)", "group": "hazard", "bearing": 150.0, "dist_m": 650.0,
+    {"name": "낙석 구간 (예시)", "bearing": 150.0, "dist_m": 650.0,
      "desc": "A1 rockfall, 경보 반경 300m"},
-    {"name": "야생동물 출몰 (예시)", "group": "hazard", "bearing": 250.0, "dist_m": 540.0,
+    {"name": "야생동물 출몰 (예시)", "bearing": 250.0, "dist_m": 540.0,
      "desc": "A2 출몰 이력 구역"},
-    {"name": "과거 사고 지역 (예시)", "group": "hazard", "bearing": 320.0, "dist_m": 830.0,
+    {"name": "과거 사고 지역 (예시)", "bearing": 320.0, "dist_m": 830.0,
      "desc": "A5 사고 다발 구간"},
-    {"name": "쉼터 (예시)", "group": "shelter", "bearing": 95.0, "dist_m": 380.0,
-     "desc": "DTO-3 300200"},
 ]
+
+_SHELTER_SPEC = {"name": "쉼터 (예시)", "group": "shelter", "bearing": 95.0, "dist_m": 380.0,
+                 "desc": "DTO-3 300200"}
 
 
 def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -97,11 +102,17 @@ def _db_pois() -> list[dict[str, Any]]:
 
 
 def _demo_pois(user_lat: float, user_lon: float, session_key: str) -> list[dict[str, Any]]:
-    """현재 위치 기준 시연용 예시 지점. 세션별로 방위를 살짝 회전해 고정 배치."""
-    # 세션 키 해시로 0~359도 회전량 고정 (실행마다 위치가 흔들리지 않게 결정적 배치)
-    spin = int(hashlib.md5(session_key.encode("utf-8")).hexdigest(), 16) % 360
+    """현재 위치 기준 시연용 예시 지점 (위험 1개, 쉼터 1개).
+
+    위험 지점 종류는 낭떠러지, 낙석, 야생동물, 과거 사고 중 하나를 세션별로 선택.
+    선택과 방위 회전량 모두 세션 키 해시로 고정해 갱신마다 흔들리지 않게 한다.
+    """
+    digest = int(hashlib.md5(session_key.encode("utf-8")).hexdigest(), 16)
+    spin = digest % 360
+    hazard = _HAZARD_KINDS[(digest // 360) % len(_HAZARD_KINDS)]
+    specs = [{**hazard, "group": "hazard"}, _SHELTER_SPEC]
     pois = []
-    for spec in _DEMO_SPEC:
+    for spec in specs:
         lat, lon = _offset_latlon(
             user_lat, user_lon, (spec["bearing"] + spin) % 360.0, spec["dist_m"]
         )
