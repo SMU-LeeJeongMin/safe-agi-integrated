@@ -45,15 +45,16 @@ PAUSED_TICK_KEY = "monitor_frozen_tick"
 
 
 def current_tick() -> int:
-    """현재 벽시계 tick. 일시정지 상태면 동결된 tick."""
-    frozen = st.session_state.get(PAUSED_TICK_KEY)
-    if frozen is not None:
-        return int(frozen)
+    """현재 벽시계 tick. (일시정지 기능 제거로 항상 현재 시각 기준)"""
     return int(_time.time()) // WALLCLOCK_SECONDS_PER_MINUTE
 
 
 def is_paused() -> bool:
-    return st.session_state.get(PAUSED_TICK_KEY) is not None
+    """일시정지 기능 제거 — 항상 재생 상태.
+
+    호출부 호환을 위해 함수는 유지하며 항상 False를 반환한다.
+    """
+    return False
 
 
 def set_paused(paused: bool) -> None:

@@ -291,6 +291,8 @@ def _db_snapshot(entry: SessionEntry) -> dict[str, Any]:
         "age_group": str(age_group) if age_group else "미등록",
         # 진행 중 여부: 목록의 산행 중 배지 표시용 (db_source의 UTC 기준 판정)
         "live": bool(stats.get("is_live")),
+        # 최종 수신 시각: 목록의 최근 수신순 정렬용 (naive UTC)
+        "last_ts": stats.get("last_ts"),
     }
 
 def load_entry_payload(entry: SessionEntry) -> ScenarioPayload:

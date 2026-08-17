@@ -42,7 +42,7 @@ from monitor.injection import (
 )
 from monitor.session_list import _render_session_list
 from monitor.session_registry import discover_sessions, load_entry_payload
-from monitor.state import _get_state, _set_state, is_paused, set_paused, wallclock_pos, WALLCLOCK_SECONDS_PER_MINUTE
+from monitor.state import _get_state, _set_state, wallclock_pos
 from utils.explanation import format_profile, to_float
 
 # F1 모델 함수는 Model/ (B 영역)의 확정 공식을 그대로 재사용한다.
@@ -220,14 +220,11 @@ def _render_live_area(
     fatigue = dto5.get("fatigue", {})
     rep = to_float(risk.get("representative"))
 
-    paused = is_paused()
-    # 배지 문구: 일시정지 > 실 DB 수신 상태 > 시연 리플레이 순으로 판정.
+    # 배지 문구: 실 DB 수신 상태 우선, 시연 리플레이는 기존 문구 유지.
     # 기존 "LIVE 스트리밍"은 화면 재생 여부만 뜻해 데이터가 끊긴 세션도 LIVE로 보였으므로
     # 실 DB 세션은 최종 수신 경과 시간으로 "LIVE 수신 중 / 최근 수신 없음"을 구분한다
     recv_minutes = _last_recv_minutes() if live_source else None
-    if paused:
-        live_class, live_text = "paused", "일시정지"
-    elif recv_minutes is None:
+    if recv_minutes is None:
         live_class, live_text = "", "LIVE 스트리밍"
     elif recv_minutes <= LIVE_RECV_WINDOW_MIN:
         live_class, live_text = "", "LIVE 수신 중"
@@ -515,15 +512,8 @@ def render_monitor_page() -> None:
         """,
         unsafe_allow_html=True,
     )
-    enabled_ids = [sid for sid, d in SCENARIOS.items() if d.enabled and d.source_spec is not None]
-    scenario_filter = st.sidebar.multiselect(
-        "시나리오 필터",
-        enabled_ids,
-        default=[],
-        key="monitor_scenario_filter",
-        placeholder="전체 시나리오",
-    )
-    scan_ids = scenario_filter or enabled_ids
+    # 시나리오 필터는 제거 (실 DB 세션은 시나리오 구분 없이 전부 F1로 등록되어 무의미)
+    scan_ids = [sid for sid, d in SCENARIOS.items() if d.enabled and d.source_spec is not None]
 
     if SHOW_SOURCE_RADIO:
         # 데이터 소스 모드 복원: main.py가 이관한 세션 상태, URL 파라미터,
@@ -566,7 +556,7 @@ def render_monitor_page() -> None:
 
     # 목록도 상세와 같은 주기로 부분 갱신해 등급 점이 벽시계 현재 시점을 따라간다.
     # (fragment 밖에 두면 마지막 상호작용 시점의 등급으로 멈춰 상세와 어긋남)
-    @st.fragment(run_every=None if is_paused() else interval)
+    @st.fragment(run_every=interval)
     def _session_list_fragment() -> None:
         current = st.session_state.get("monitor_selected_session")
         picked = _render_session_list(entries, current)
@@ -618,25 +608,8 @@ def _render_stream_column(entry, payload, scenario_id: str, target: str, window:
         return
 
     st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)
-    paused = is_paused()
-    btn_col, note_col = st.columns([0.16, 0.84], gap="small", vertical_alignment="center")
-    with btn_col:
-        if st.button("재생" if paused else "일시정지", key="monitor_pause",
-                     use_container_width=True, type="primary" if paused else "secondary"):
-            set_paused(not paused)
-            st.rerun()
-    with note_col:
-        if paused:
-            st.caption("일시정지 상태입니다. 재생을 누르면 현재 시각 기준으로 이어서 진행합니다.")
-        elif live_source:
-            st.caption("실시간 모드: safe_db에 수신된 마지막 분을 현재 시점으로 표시합니다. 새 데이터 수신 시 자동 갱신됩니다.")
-        else:
-            st.caption(
-                f"라이브 시뮬레이션: 실제 {WALLCLOCK_SECONDS_PER_MINUTE}초 = 산행 1분. "
-                "세션 끝에 도달하면 처음으로 순환합니다."
-            )
-
-    if interval is not None and not paused and hasattr(st, "fragment"):
+    # 재생, 일시정지 컨트롤과 안내 문구는 제거 (항상 재생 상태로 동작)
+    if interval is not None and hasattr(st, "fragment"):
 
         @st.fragment(run_every=interval)
         def _live_fragment() -> None:

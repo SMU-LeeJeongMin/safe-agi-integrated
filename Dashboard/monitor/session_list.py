@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import hashlib
 import re
+
+import pandas as pd
 from urllib.parse import quote
 
 import streamlit as st
@@ -99,7 +101,12 @@ def _render_session_list(entries: list[SessionEntry], selected_key: str | None) 
                                   placeholder="전체 등급")
     age_filter = st.multiselect("연령대 필터", age_options, default=[], key="monitor_age_filter",
                                 placeholder="전체 연령대")
-    sort_desc = st.toggle("위험 등급부터 정렬", value=True, key="monitor_sort_desc")
+    sort_mode = st.selectbox(
+        "정렬 기준",
+        ["위험 등급순", "최근 수신순"],
+        index=0,
+        key="monitor_sort_mode",
+    )
 
     visible = [
         (entry, snap)
@@ -160,11 +167,28 @@ def _render_session_list(entries: list[SessionEntry], selected_key: str | None) 
         sampled += [pair for pair in visible if pair[0].key == selected_key]
     visible = sampled
 
-    # 등급 우선(토글 방향), 등급 내 session_id 오름차순 고정 정렬.
+    # 정렬: session_id 오름차순을 기본 고정키로 두고 선택 기준을 위에 덮는다.
     # 위험도 수치 정렬은 매 틱 값이 바뀌어 행 순서가 흔들리므로 미사용
-    grade_rank = {grade: i for i, grade in enumerate(GRADE_ORDER)}
     visible.sort(key=lambda pair: _natural_key(pair[0].session_id))
-    visible.sort(key=lambda pair: grade_rank.get(pair[1]["grade"], -1), reverse=sort_desc)
+    if sort_mode == "최근 수신순":
+        # 진행 중(산행 중) 세션 우선, 그다음 최종 수신 최신순.
+        # 최종 수신 시각이 없는 세션(시연 CSV 등)은 뒤로 보낸다
+        def _recency_key(pair):
+            snap = pair[1]
+            last_ts = snap.get("last_ts")
+            stamp = pd.Timestamp.min
+            if last_ts is not None:
+                try:
+                    parsed = pd.to_datetime(last_ts)
+                    stamp = parsed.tz_convert(None) if parsed.tzinfo is not None else parsed
+                except Exception:
+                    stamp = pd.Timestamp.min
+            return (bool(snap.get("live")), stamp)
+
+        visible.sort(key=_recency_key, reverse=True)
+    else:
+        grade_rank = {grade: i for i, grade in enumerate(GRADE_ORDER)}
+        visible.sort(key=lambda pair: grade_rank.get(pair[1]["grade"], -1), reverse=True)
 
     if not visible:
         st.markdown(
