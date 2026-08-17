@@ -2,7 +2,7 @@
   "phase": 6,
   "session_count": 40,
   "session_length_rows": 116,
-  "session_length_basis": "실측 뼈대 세션(fatigue_minute_features.csv, 116분) 길이를 따름",
+  "session_length_basis": "실측 세션(2023-08-04 05:00~06:55, 116분) 유래 feature 가공본(fatigue_minute_features.csv) 길이를 따름 — 원 신호가 아니라 가공본임",
   "total_rows": 4640,
   "situation_distribution": {
     "정상": 10,

@@ -238,7 +238,7 @@ def radius_density_curve(df: pd.DataFrame, clusters: pd.DataFrame,
             dm = np.hypot((lon - c.center_lon) * DEG_M * np.cos(np.radians(c.center_lat)),
                           (lat - c.center_lat) * DEG_M)
             cnt.append(int((dm <= R).sum()))
-        cnt = np.asarray(cnto := cnt, dtype=float)
+        cnt = np.asarray(cnt, dtype=float)
         ring_area = math.pi * (R ** 2 - prev_r ** 2) / 1e6      # km²
         rows.append(dict(
             radius_m=R,
