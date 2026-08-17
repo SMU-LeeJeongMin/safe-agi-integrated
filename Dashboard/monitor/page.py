@@ -285,12 +285,7 @@ def _render_live_area(
             if poi_points:
                 points = poi_points + points  # 현재 위치 점이 위에 그려지게 뒤에 배치
                 legend.extend(poi_legend)
-            # 등산로 폴리라인 층 (DTO-2 실데이터 참조표, 현재 위치 주변만)
-            from monitor.trail_ref import trail_paths_near
-
-            trail_paths = trail_paths_near(user_lat, user_lon)
-            if trail_paths:
-                legend.append(("icon:#688e5d:—", "등산로"))
+            # 등산로 선 표시는 미사용 (참조표는 위치 옆 산, 등산로 거리 판정에만 사용)
             shelter = fatigue.get("nearest_shelter")
             if isinstance(shelter, dict) and shelter.get("lat") is not None:
                 shelter_name = shelter.get("name") or "쉼터"
@@ -309,7 +304,6 @@ def _render_live_area(
                 select_key=(
                     f"monitor_map_sel::{scenario_id}::{target}" if alert_points else None
                 ),
-                paths=trail_paths,
             )
             if alert_points:
                 st.markdown(

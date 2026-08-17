@@ -403,24 +403,42 @@ def render_json_expander(data: Any, title: str = "DTO-5 JSON 상세 보기", emp
             st.caption(empty_text or "DTO-5 파일이 연결되면 공식 JSON을 그대로 표시합니다.")
 
 
-def _triangle_icon(color: list) -> dict:
-    """위쪽 꼭지점 삼각형 마커 아이콘 (SVG data URL).
+_ICON_PX = 32  # 아이콘 원본 픽셀 크기
+
+
+@st.cache_data(show_spinner=False)
+def _triangle_icon(color: tuple) -> dict:
+    """위쪽 꼭지점 삼각형 마커 아이콘 (PNG data URL).
 
     글자 마커(TextLayer)는 한글, 특수문자 폰트 아틀라스가 깨져 거대한 사각형이
-    그려지는 문제가 있어 도형 아이콘으로 대체. 크기는 픽셀 고정이라 확대, 축소와
-    무관하게 같은 크기로 보인다.
+    그려지고, SVG data URL은 브라우저에 따라 원본 크기 판정이 달라져 아이콘이
+    거대하게 확대되는 사례가 있어 PNG 비트맵으로 고정한다.
     """
+    import base64
+    import io
+
+    from PIL import Image, ImageDraw
+
     r, g, b = (int(c) for c in list(color)[:3])
-    svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">'
-        f'<polygon points="16,3 30,29 2,29" fill="%23{r:02x}{g:02x}{b:02x}" />'
-        '</svg>'
+    size = _ICON_PX
+    # 경계 매끄럽게: 4배 크기로 그린 뒤 축소
+    scale = 4
+    canvas = Image.new("RGBA", (size * scale, size * scale), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+    w = size * scale
+    draw.polygon(
+        [(w * 0.5, w * 0.09), (w * 0.94, w * 0.91), (w * 0.06, w * 0.91)],
+        fill=(r, g, b, 235),
     )
+    icon = canvas.resize((size, size), Image.LANCZOS)
+    buffer = io.BytesIO()
+    icon.save(buffer, format="PNG")
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
     return {
-        "url": "data:image/svg+xml;charset=utf-8," + svg,
-        "width": 32,
-        "height": 32,
-        "anchorY": 16,  # 좌표에 삼각형 중심이 오도록 정렬
+        "url": "data:image/png;base64," + encoded,
+        "width": size,
+        "height": size,
+        "anchorY": size // 2,  # 좌표에 삼각형 중심이 오도록 정렬
     }
 
 
@@ -533,7 +551,9 @@ def render_location_map(
         if len(marker_df):
             # POI 세모 마커 층: 색은 점과 동일하게 color 필드에서 아이콘 생성
             marker_df = marker_df.copy()
-            marker_df["icon"] = [_triangle_icon(c) for c in marker_df["color"]]
+            marker_df["icon"] = [
+                _triangle_icon(tuple(int(v) for v in list(c)[:3])) for c in marker_df["color"]
+            ]
             layers.append(
                 pdk.Layer(
                     "IconLayer",
@@ -543,6 +563,9 @@ def render_location_map(
                     get_icon="icon",
                     get_size=22,
                     size_units="pixels",
+                    # 크기 상한, 하한 고정: 환경에 따라 아이콘이 과대 확대되는 것을 차단
+                    size_min_pixels=14,
+                    size_max_pixels=24,
                     pickable=True,
                 )
             )
