@@ -529,6 +529,8 @@ def render_monitor_page() -> None:
     entry = next((e for e in entries if e.key == selected_key), entries[0])
     scenario_id = entry.scenario_id
     target = entry.session_id
+    # 과거 산행 기록(같은 user_id의 다른 세션) 조회용 현재 DB 세션 id
+    st.session_state["_monitor_db_session_id"] = getattr(entry, "db_session_id", None)
     payload = load_entry_payload(entry)
 
     _render_stream_column(entry, payload, scenario_id, target, window, interval, live_source)

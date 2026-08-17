@@ -251,6 +251,69 @@ def _person_history_rows(scenario_id: str, person_id: str, current_sid: int) -> 
     return records
 
 
+def _db_history_rows(current_sid: str) -> list[dict[str, Any]]:
+    """실 DB에서 같은 사용자(hiking_sessions.user_id)의 다른 세션을 과거 기록으로 구성.
+
+    학습셋 record와 동일 계약(order, situation, risk, peak, alerts, minutes) 유지.
+    user_id 연결이 없는 세션은 비교 불가라 빈 목록 반환.
+    세션마다 파이프라인 산출이 필요해 최근 5개로 상한 (산출 결과는 db_source가 캐시).
+    """
+    try:
+        from core import db_source
+        sessions = db_source.list_db_sessions()
+    except Exception:
+        return []
+    current = next(
+        (s for s in sessions if str(s.get("session_id")) == str(current_sid)), None
+    )
+    if current is None or current.get("user_id") in (None, ""):
+        return []
+    user_id = current.get("user_id")
+    others = [
+        s for s in sessions
+        if s.get("user_id") == user_id and str(s.get("session_id")) != str(current_sid)
+    ]
+    others.sort(
+        key=lambda s: (s.get("start_time") is not None, s.get("start_time")), reverse=True
+    )
+    rank = {"정상": 0, "주의": 1, "경고": 2, "위험": 3}
+    records: list[dict[str, Any]] = []
+    for order, meta in enumerate(others[:5], start=1):
+        try:
+            from core import db_source
+            payload = db_source.build_db_payload(str(meta.get("session_id")))
+        except Exception:
+            continue
+        sequence = payload.dto5_sequence or []
+        if not sequence:
+            continue
+        risk_series: list[float | None] = []
+        levels: list[int] = []
+        labels: list[str] = []
+        alert_count = 0
+        for item in sequence:
+            risk = item.get("risk") if isinstance(item.get("risk"), dict) else {}
+            rep = risk.get("representative")
+            risk_series.append(None if rep is None else round(float(rep), 4))
+            label = str(risk.get("label") or "정상")
+            labels.append(label)
+            levels.append(rank.get(label, 0))
+            if item.get("alerts"):
+                alert_count += 1
+        start = meta.get("start_time")
+        situation = start.strftime("%m-%d %H:%M") if hasattr(start, "strftime") else "일시 미상"
+        records.append({
+            "order": order,
+            "situation": situation,
+            "levels": levels,
+            "risk": risk_series,
+            "peak": max(labels, key=lambda l: rank.get(l, 0)) if labels else "-",
+            "alerts": alert_count,
+            "minutes": len(risk_series),
+        })
+    return records
+
+
 def _render_risk_history_compare(
     dto5_sequence: list[dict[str, Any]],
     features: pd.DataFrame,
@@ -270,6 +333,11 @@ def _render_risk_history_compare(
         person_id = str(features.iloc[0].get("person_id"))
         current_sid = int(features.iloc[0].get("session_id"))
         records = _person_history_rows(scenario_id, person_id, current_sid)
+    else:
+        # 실 DB 세션: 같은 user_id의 다른 세션을 과거 기록으로 조회
+        db_sid = st.session_state.get("_monitor_db_session_id")
+        if db_sid:
+            records = _db_history_rows(str(db_sid))
     render_panel_banner(2, "과거 산행 기록", "기록을 선택하면 이번 산행의 위험도 추이와 과거 산행 기록을 겹쳐 비교하는 panel")
     by_order = {r["order"]: r for r in records}
     record: dict[str, Any] | None = None
@@ -306,28 +374,16 @@ def _render_risk_history_compare(
                 name=f"기록 {record['order']} ({record['situation']})",
                 line={"width": 2, "color": LINE_NORMAL},
             ))
-        # 이번 산행 곡선 — [3] 대표 위험도 흐름과 동일 규격
-        # (등급이 바뀌면 위험 등급 그래프의 구간색으로 선 색 전환)
-        zone_fill = ("#ddeee6", "#fbecc4", "#f9dcbc", "#eda6a6")
-
+        # 이번 산행 = 진초록 단일 선, 과거 기록 = 연한 초록(#a3b285, 10분 평균 색과 동일)
         def _zone_of(value):
             v = value or 0.0
             return 0 if v < 0.5 else 1 if v < 0.65 else 2 if v < 0.85 else 3
 
-        # 같은 등급 구간을 하나의 조각으로 묶어 조각별 색으로 그림
-        run_start = 0
-        for i in range(1, len(xs_cur) + 1):
-            boundary = i == len(xs_cur) or _zone_of(ys_cur[i]) != _zone_of(ys_cur[run_start])
-            if not boundary:
-                continue
-            seg_lo = max(run_start - 1, 0)  # 이전 조각과 이어지도록 경계점 포함
-            fig.add_trace(go.Scatter(
-                x=xs_cur[seg_lo:i], y=ys_cur[seg_lo:i], mode="lines", showlegend=False,
-                name="이번 산행",
-                line={"width": 3, "color": zone_fill[_zone_of(ys_cur[run_start])]},
-                hovertemplate="%{x}분차 %{y:.4f}<extra></extra>",
-            ))
-            run_start = i
+        fig.add_trace(go.Scatter(
+            x=xs_cur, y=ys_cur, mode="lines", name="이번 산행",
+            line={"width": 3, "color": LINE_CURRENT},
+            hovertemplate="%{x}분차 %{y:.4f}<extra></extra>",
+        ))
         # 알림 시점 세모 표시 — [3] 대표 위험도 흐름과 동일 (해당 등급 글씨색, 아래 방향 세모)
         grade_ink = ("#16734f", "#8a5900", "#a8571a", "#7a1f1f")
         alerts_idx, _ = _anomaly_indices(dto5_sequence[: pos + 1])
