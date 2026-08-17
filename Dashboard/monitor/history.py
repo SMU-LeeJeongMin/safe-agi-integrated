@@ -300,11 +300,15 @@ def _db_history_rows(current_sid: str) -> list[dict[str, Any]]:
             levels.append(rank.get(label, 0))
             if item.get("alerts"):
                 alert_count += 1
+        # 기록 목록은 알림 목록과 동일 시각 표기(KST, 년-월-일 시:분),
+        # 차트 범례는 폭 절약을 위해 월-일 시:분 축약 표기 사용
+        situation = format_kst(meta.get("start_time"))
         start = meta.get("start_time")
-        situation = start.strftime("%m-%d %H:%M") if hasattr(start, "strftime") else "일시 미상"
+        short_label = start.strftime("%m-%d %H:%M") if hasattr(start, "strftime") else situation
         records.append({
             "order": order,
             "situation": situation,
+            "short": short_label,
             "levels": levels,
             "risk": risk_series,
             "peak": max(labels, key=lambda l: rank.get(l, 0)) if labels else "-",
@@ -372,7 +376,7 @@ def _render_risk_history_compare(
         if record is not None:
             fig.add_trace(go.Scatter(
                 x=list(range(len(record["risk"]))), y=record["risk"], mode="lines",
-                name=f"과거 산행 ({record['situation']})",
+                name=f"과거 산행 ({record.get('short') or record['situation']})",
                 line={"width": 2, "color": LINE_NORMAL},
             ))
         # 이번 산행 = [3] 대표 위험도 흐름과 동일하게 등급 구간색 선, 과거 기록 = 연한 초록
@@ -431,10 +435,14 @@ def _render_risk_history_compare(
         fig.update_layout(
             title={"text": "전체 산행 위험 등급 비교" if record is not None else "대표 위험도 흐름",
                    "font": {"size": 20}, "y": 0.97, "yanchor": "top"},
-            height=352,
-            margin={"l": 8, "r": 8, "t": 120, "b": 8},
+            height=340,
+            margin={"l": 8, "r": 8, "t": 78, "b": 8},
             plot_bgcolor="#ffffff", font={"size": 16},
-            legend={"orientation": "h", "x": 0, "xanchor": "left", "y": 1.06, "yanchor": "bottom"},
+            # 제목과 범례는 붙이고(y 축소), 범례 항목 사이는 entrywidth로 벌림
+            legend={
+                "orientation": "h", "x": 0, "xanchor": "left", "y": 1.0, "yanchor": "bottom",
+                "entrywidth": 175, "entrywidthmode": "pixels",
+            },
         )
         fig.update_xaxes(gridcolor="#eef1ee", zeroline=False,
                          title_text=f"현재 시점: {pos}분차",
