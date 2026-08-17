@@ -381,8 +381,8 @@ def _render_risk_history_compare(
         if record is not None:
             fig.add_trace(go.Scatter(
                 x=list(range(len(record["risk"]))), y=record["risk"], mode="lines",
-                # 범례 항목 사이 간격은 이름 끝 공백으로 조절 (전체 날짜 표기 유지)
-                name=f"과거 산행 ({record['situation']})\u00a0\u00a0\u00a0",
+                # 범례는 "과거 산행"만 표기 (날짜와 시각은 왼쪽 기록 목록에서 확인)
+                name="과거 산행",
                 line={"width": 2, "color": LINE_PAST},
             ))
         # 현재 산행 = [3] 대표 위험도 흐름과 동일하게 등급 구간색 선, 과거 기록 = 연한 회색
@@ -448,6 +448,8 @@ def _render_risk_history_compare(
             legend={
                 "orientation": "h", "x": 0, "xanchor": "left", "y": 1.0, "yanchor": "bottom",
                 "font": {"size": 15},
+                # 항목 사이 간격은 항목 폭으로 확보 (이름 끝 공백은 렌더 시 무시됨)
+                "entrywidth": 140, "entrywidthmode": "pixels",
             },
         )
         # 축 글씨: [1] 그래프와 동일 (눈금 14, 축 제목 16, 현재 시점 표기는 연초록)
