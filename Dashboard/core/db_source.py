@@ -27,6 +27,31 @@ LIVE_WINDOW_MIN = 10
 @st.cache_resource(show_spinner=False)
 def _engine():
     # 앱 기동 시 1회만 생성하는 read-only 엔진 (요청마다 생성 금지)
+    # 접속 슬롯 보호: 소규모 고정 풀(상시 2, 최대 5) + 죽은 연결 감지(pre_ping)
+    # + 10분 주기 반납(recycle)으로 대시보드가 DB 슬롯을 점유하지 않게 제한
+    import os
+
+    from dotenv import load_dotenv
+    from sqlalchemy import create_engine
+
+    load_dotenv()
+    host = os.environ.get("SAFE_DB_HOST")
+    port = os.environ.get("SAFE_DB_PORT", "5432")
+    db = os.environ.get("SAFE_DB_NAME", "safe_db")
+    user = os.environ.get("SAFE_DB_USER")
+    pw = os.environ.get("SAFE_DB_PASSWORD")
+    if all([host, user, pw]):
+        url = f"postgresql+psycopg2://{user}:{pw}@{host}:{port}/{db}"
+        return create_engine(
+            url,
+            pool_size=2,
+            max_overflow=3,
+            pool_timeout=10,
+            pool_recycle=600,
+            pool_pre_ping=True,
+            connect_args={"options": "-c default_transaction_read_only=on"},
+        )
+    # 접속 정보 부재 시 기존 경로 유지 (오류 메시지 동일)
     return get_engine()
 
 @st.cache_data(ttl=10, show_spinner=False)
