@@ -307,6 +307,7 @@ def _render_live_area(
 
     # ── 배치: 좌측 지도, 우측 지표 카드 + 게이지 + 주입 ──
     map_col, metrics_col = st.columns([1.25, 1.75], gap="medium")
+    legend_rows = 1  # 지도 범례 줄 수 (우측 컬럼 하강 높이 계산용)
 
     with map_col:
         if user_lat and user_lon:
@@ -333,6 +334,7 @@ def _render_live_area(
                 # POI 항목(위험 지점, 쉼터)은 둘째 줄에 함께 배치
                 legend.append(("br", ""))
                 legend.extend(poi_legend)
+                legend_rows = 2
             # 등산로 선 표시는 미사용 (참조표는 위치 옆 산, 등산로 거리 판정에만 사용)
             shelter = fatigue.get("nearest_shelter")
             if isinstance(shelter, dict) and shelter.get("lat") is not None:
@@ -371,6 +373,10 @@ def _render_live_area(
             st.caption("위치 데이터가 연결되면 사용자의 현재 위치 지도가 표시됩니다.")
 
     with metrics_col:
+        # 좌측 지도 위 범례 높이만큼 아래로 내려 지도 하단과 우측 블록 하단을 맞춤
+        st.markdown(
+            f'<div style="height:{29 * legend_rows}px;"></div>', unsafe_allow_html=True
+        )
         if not features.empty:
             start = max(0, pos - window + 1)
             metric_rows = [

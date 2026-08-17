@@ -475,17 +475,25 @@ def render_location_map(
                 )
             return f'<span class="legend-dot {dot_class}"></span>'
 
-        # ("br", "") 항목은 줄바꿈 지시자 (뒤 항목부터 새 줄에 배치)
-        legend_html = "".join(
-            '<span style="flex:0 0 100%; height:0; margin:0;"></span>'
-            if dot_class == "br"
-            else f'<span>{_legend_marker(dot_class)}{_safe(text)}</span>'
-            for dot_class, text in legend
+        # ("br", "") 항목은 줄바꿈 지시자. 빈 flex 항목으로 끼우면 빈 줄이 하나 더
+        # 생겨 간격이 벌어지므로, 항목을 줄 단위로 나눠 각각 별도 행으로 그린다
+        rows: list[list[tuple[str, str]]] = [[]]
+        for dot_class, text in legend:
+            if dot_class == "br":
+                rows.append([])
+                continue
+            rows[-1].append((dot_class, text))
+        rows_html = "".join(
+            '<div class="icon-row dto5-map-legend" style="margin:2px 0;">'
+            + "".join(
+                f'<span>{_legend_marker(dot_class)}{_safe(text)}</span>'
+                for dot_class, text in row
+            )
+            + '</div>'
+            for row in rows
+            if row
         )
-        st.markdown(
-            f'<div class="icon-row dto5-map-legend">{legend_html}</div>',
-            unsafe_allow_html=True,
-        )
+        st.markdown(rows_html, unsafe_allow_html=True)
 
     try:
         import pydeck as pdk
