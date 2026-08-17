@@ -683,6 +683,52 @@ def _attachable_keys(session_csv):
     return usable, skipped
 
 
+#  정박점 파일 인벤토리 (10차 Phase 0 신설)
+# ──────────────────────────────────────────────────────────
+#  Input/scenario_pipeline/data/*.json 은 .gitignore 대상이다(원본 재배포 방지).
+#  따라서 새 클론·다른 사람 환경에는 없고, 없으면 a1_session_synth.load_geo_context 가
+#  PLACEHOLDER 폴백으로 조용히 넘어간다. 그 자체는 설계된 동작이나, **어느 정박점이
+#  폴백이었는지가 출력에 드러나지 않아** 등급 분포 차이를 규칙 결함으로 오진하게 된다.
+#
+#  실제 사례 — accident_cluster_anchor.json 이 없는 환경에서 A5 분포가
+#  '정상 99.22% · 주의 0.00% · 경고 0.78%' 로 붕괴해 단조감소가 깨졌고, 파일이 있는
+#  환경에서는 '96.72 / 2.05 / 1.13 / 0.11' 로 정상이었다. 같은 시드·같은 484 세션인데
+#  결과가 갈렸고 출력에는 사유가 없었다.
+#  → 인벤토리를 먼저 찍고, 해당 정박점이 없으면 그 시나리오 검사를 xfail 로 낮춘다.
+ANCHOR_FILES = {
+    "accident_cluster_anchor.json": ("A5", "사고 클러스터 (density, severity) 결합 분포"),
+    "trail_network.json":           ("A1·F3", "등산로 폴리라인 실측"),
+    "hazard_poi.json":              ("A1", "위험 POI 좌표"),
+    "accident_points.json":         ("A1·A5", "사고 좌표 (밀도 산출)"),
+    "age_risk_table.json":          ("A1·A5", "연령 위험 가중표"),
+}
+
+
+def _anchor_dir():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+
+
+def _anchor_status():
+    """{파일명: bool} — 존재 여부."""
+    d = _anchor_dir()
+    return {f: os.path.exists(os.path.join(d, f)) for f in ANCHOR_FILES}
+
+
+def report_anchor_inventory():
+    """스위트 시작 시 정박점 실태를 먼저 찍는다(분포 해석의 전제)."""
+    st = _anchor_status()
+    print("\n[0] 정박점 파일 인벤토리  (data/ · .gitignore 대상 — 환경마다 다름)")
+    for f, ok in st.items():
+        who, what = ANCHOR_FILES[f]
+        mark = "있음" if ok else "없음 → PLACEHOLDER 폴백"
+        print(f"     {f:34s} [{who:6s}] {mark}   ({what})")
+    missing = [f for f, ok in st.items() if not ok]
+    if missing:
+        print("     ⚠️ 폴백 정박점이 있는 환경입니다. 등급 분포를 다른 환경과 직접 비교하지 마십시오.")
+        print("        accident_cluster_anchor.json 은 accident_cluster.py 선행 실행으로 생성됩니다.")
+    return st
+
+
 def test_joint_distributions(session_csv):
     """신호가 방출된 전 시나리오 동시 부착 + 등급 분포 요건 확인."""
     from scenario_spec import REGISTRY
@@ -749,10 +795,17 @@ def test_joint_distributions(session_csv):
     # F3 는 행동 라벨이나 '여유 소진 정도'와 단조 대응하므로 단조감소를 적용한다
     # (F4 의 y_f4_action 과 같은 판단. E1 처럼 체류시간 라벨이 아님)
     _dist("F3", "y_f3_action", ["정상", "하산 준비", "지금 하산", "즉시 하산"])
-    # A5 컷오프는 10차 Phase 3 역산 대기(잠정값). 9차 시점부터 주의 등급 0% 로
-    # 단조감소가 깨져 있으며, 이는 규칙 결함이 아니라 컷오프 미확정의 결과다.
-    _dist("A5", "y_a5_label", ["정상", "주의", "경고", "위험"], xfail=True,
-          note="컷오프 잠정값 — 10차 Phase 3 역산 대기. 확정 후 xfail 해제")
+    # A5 — 정박점(accident_cluster_anchor.json)이 있으면 단조감소를 **요구**한다.
+    #   파일이 없는 환경에서는 cl_joint=None 폴백으로 분포가 붕괴하므로 xfail 로 낮춘다.
+    #   컷오프 자체는 10차 Phase 3 역산 대기(잠정값)이나, 정박점이 있는 환경에서는
+    #   잠정 컷오프로도 단조감소가 성립함이 확인됐다(96.72/2.05/1.13/0.11).
+    _a5_anchored = _anchor_status().get("accident_cluster_anchor.json", False)
+    _dist("A5", "y_a5_label", ["정상", "주의", "경고", "위험"],
+          xfail=not _a5_anchored,
+          note=("컷오프 잠정값(Phase 3 역산 대기) — 정박점 있음, 단조감소 요구"
+                if _a5_anchored else
+                "accident_cluster_anchor.json 부재 → PLACEHOLDER 폴백. "
+                "분포 붕괴는 규칙 결함이 아니라 정박점 부재의 결과"))
     if os.path.exists(out):
         os.remove(out)
 
@@ -980,6 +1033,7 @@ def main():
         print(" !!    python test_scenario_specs.py out/all_sessions.csv")
         print(" " + "!" * 64)
         print()
+    report_anchor_inventory()
     if base and sess:
         test_f1_equivalence(base, sess)
     test_timeline()
