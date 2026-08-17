@@ -18,10 +18,15 @@ from utils.time_utils import format_kst
 
 # 비교 구간 길이 (알림 발생 전 10분)
 ALERT_CONTEXT_MIN = 10
-# 이번 산행 라인 색 (모니터링 공통 진초록)
+# 현재 산행 강조 색 (모니터링 공통 진초록)
 LINE_CURRENT = "#2e6b35"
 # 평소 산행 비교 라인과 알림 시점 점선 색 ([1] 그래프의 현재 시점 표시와 동일한 연한 초록)
 LINE_NORMAL = "#a3b285"
+# 과거 산행 라인 색: 실시간 모니터링 지표 라벨("심박수")과 동일한 회색을
+# 연하게 표시 (현재 산행 선이 더 도드라지도록 투명도 적용)
+LINE_PAST = "rgba(102, 112, 133, 0.45)"
+# [1] 시간별 그래프와 동일한 눈금 글씨 색
+AXIS_TICK_COLOR = "#2a3f5f"
 
 
 # 비교 지표: (표시명, 단위, 컬럼)
@@ -327,8 +332,8 @@ def _render_risk_history_compare(
 ) -> None:
     """과거 산행 기록과 현재 위험도 통합 비교.
 
-    과거 기록이 있으면 이번 산행(진초록)과 겹쳐 비교하고,
-    없으면 이번 산행 추이만 표시한다 (목록 자리에 안내 문구).
+    과거 기록이 있으면 현재 산행(등급 구간색)과 겹쳐 비교하고,
+    없으면 현재 산행 추이만 표시한다 (목록 자리에 안내 문구).
     """
     if features.empty:
         return
@@ -342,7 +347,7 @@ def _render_risk_history_compare(
         db_sid = st.session_state.get("_monitor_db_session_id")
         if db_sid:
             records = _db_history_rows(str(db_sid))
-    render_panel_banner(2, "과거 산행 기록", "기록을 선택하면 이번 산행의 위험도 추이와 과거 산행 기록을 겹쳐 비교하는 panel")
+    render_panel_banner(2, "과거 산행 기록", "기록을 선택하면 현재 산행의 위험도 추이와 과거 산행 기록을 겹쳐 비교하는 panel")
     by_order = {r["order"]: r for r in records}
     record: dict[str, Any] | None = None
     list_col, chart_col = st.columns([0.95, 2.05], gap="medium")
@@ -376,10 +381,11 @@ def _render_risk_history_compare(
         if record is not None:
             fig.add_trace(go.Scatter(
                 x=list(range(len(record["risk"]))), y=record["risk"], mode="lines",
-                name=f"과거 산행 ({record.get('short') or record['situation']})",
-                line={"width": 2, "color": LINE_NORMAL},
+                # 범례 항목 사이 간격은 이름 끝 공백으로 조절 (전체 날짜 표기 유지)
+                name=f"과거 산행 ({record['situation']})\u00a0\u00a0\u00a0",
+                line={"width": 2, "color": LINE_PAST},
             ))
-        # 이번 산행 = [3] 대표 위험도 흐름과 동일하게 등급 구간색 선, 과거 기록 = 연한 초록
+        # 현재 산행 = [3] 대표 위험도 흐름과 동일하게 등급 구간색 선, 과거 기록 = 연한 회색
         def _zone_of(value):
             v = value or 0.0
             return 0 if v < 0.5 else 1 if v < 0.65 else 2 if v < 0.85 else 3
@@ -410,7 +416,7 @@ def _render_risk_history_compare(
         # 범례 전용 항목: 현재 등급의 구간색 표시
         legend_zone = _zone_of(ys_cur[-1] if ys_cur else None)
         fig.add_trace(go.Scatter(
-            x=[None], y=[None], mode="lines", name="이번 산행",
+            x=[None], y=[None], mode="lines", name="현재 산행",
             line={"width": 3, "color": ZONE_LINE[legend_zone]},
         ))
         # 알림 시점 세모 표시 — [3] 대표 위험도 흐름과 동일 (해당 등급 글씨색, 아래 방향 세모)
@@ -430,7 +436,7 @@ def _render_risk_history_compare(
         fig.add_vline(x=pos, line_dash="dash", line_color=LINE_NORMAL)
         fig.add_annotation(
             x=pos, y=1.0, yref="y", text="현재 시점", showarrow=False,
-            yanchor="bottom", font={"size": 13, "color": LINE_NORMAL},
+            yanchor="bottom", font={"size": 15, "color": LINE_NORMAL},
         )
         fig.update_layout(
             title={"text": "전체 산행 위험 등급 비교" if record is not None else "대표 위험도 흐름",
@@ -438,18 +444,19 @@ def _render_risk_history_compare(
             height=340,
             margin={"l": 8, "r": 8, "t": 78, "b": 8},
             plot_bgcolor="#ffffff", font={"size": 16},
-            # 제목과 범례는 붙이고(y 축소), 범례 항목 사이는 entrywidth로 벌림
+            # 글씨 규격은 [1] 시간별 그래프(style_feature_fig)와 동일
             legend={
                 "orientation": "h", "x": 0, "xanchor": "left", "y": 1.0, "yanchor": "bottom",
-                "entrywidth": 175, "entrywidthmode": "pixels",
+                "font": {"size": 15},
             },
         )
+        # 축 글씨: [1] 그래프와 동일 (눈금 14, 축 제목 16, 현재 시점 표기는 연초록)
         fig.update_xaxes(gridcolor="#eef1ee", zeroline=False,
                          title_text=f"현재 시점: {pos}분차",
-                         tickfont={"size": 14, "color": "#8a8f8a"},
-                         title_font={"size": 14, "color": LINE_NORMAL})
+                         tickfont={"size": 14, "color": AXIS_TICK_COLOR},
+                         title_font={"size": 16, "color": LINE_NORMAL})
         fig.update_yaxes(gridcolor="#eef1ee", zeroline=False, range=[0, 1],
-                         tickfont={"size": 14, "color": "#8a8f8a"})
+                         tickfont={"size": 14, "color": AXIS_TICK_COLOR})
         st.plotly_chart(fig, use_container_width=True,
                         key=f"risk_history::{scenario_id}::{target}",
                         config={"displayModeBar": False})
