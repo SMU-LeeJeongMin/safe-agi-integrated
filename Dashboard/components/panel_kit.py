@@ -403,6 +403,27 @@ def render_json_expander(data: Any, title: str = "DTO-5 JSON 상세 보기", emp
             st.caption(empty_text or "DTO-5 파일이 연결되면 공식 JSON을 그대로 표시합니다.")
 
 
+def _triangle_icon(color: list) -> dict:
+    """위쪽 꼭지점 삼각형 마커 아이콘 (SVG data URL).
+
+    글자 마커(TextLayer)는 한글, 특수문자 폰트 아틀라스가 깨져 거대한 사각형이
+    그려지는 문제가 있어 도형 아이콘으로 대체. 크기는 픽셀 고정이라 확대, 축소와
+    무관하게 같은 크기로 보인다.
+    """
+    r, g, b = (int(c) for c in list(color)[:3])
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">'
+        f'<polygon points="16,3 30,29 2,29" fill="%23{r:02x}{g:02x}{b:02x}" />'
+        '</svg>'
+    )
+    return {
+        "url": "data:image/svg+xml;charset=utf-8," + svg,
+        "width": 32,
+        "height": 32,
+        "anchorY": 16,  # 좌표에 삼각형 중심이 오도록 정렬
+    }
+
+
 def render_location_map(
     points: list[dict],
     zoom: float,
@@ -473,8 +494,13 @@ def render_location_map(
         marker_df = all_df[marker_mask & all_df["marker"].notna()].copy()
         scatter_df = all_df[~(marker_mask & all_df["marker"].notna())].copy()
 
-        # 라벨이 있는 점만 위에 작은 글씨 표시 (알림 지점의 등급 표기 등)
-        text_df = scatter_df[scatter_df["label"].astype(str).str.len() > 0].copy()
+        # 라벨이 있는 점만 위에 작은 글씨 표시 (알림 지점의 등급 표기 등).
+        # 한글 라벨은 기본 폰트 아틀라스(ASCII)에 없어 깨진 조각으로 그려지므로 제외하고
+        # 범례와 마우스오버 툴팁으로 안내한다 (아틀라스 확장은 렌더 파손 사례 있음)
+        text_df = scatter_df[
+            scatter_df["label"].astype(str).str.len().gt(0)
+            & scatter_df["label"].astype(str).map(lambda s: s.isascii())
+        ].copy()
         text_df["lat"] = text_df["lat"] + 0.00018
 
         layers = [
@@ -502,23 +528,21 @@ def render_location_map(
                 get_color=[20, 35, 63, 255],
                 get_text_anchor="middle",
                 get_alignment_baseline="bottom",
-                character_set="auto",  # 기본값(ASCII)은 한글, 특수문자를 그리지 않음
             ),
         ]
         if len(marker_df):
-            # POI 글자 마커 층 (세모 등). 색은 점과 동일하게 color 필드 사용
+            # POI 세모 마커 층: 색은 점과 동일하게 color 필드에서 아이콘 생성
+            marker_df = marker_df.copy()
+            marker_df["icon"] = [_triangle_icon(c) for c in marker_df["color"]]
             layers.append(
                 pdk.Layer(
-                    "TextLayer",
+                    "IconLayer",
                     id="map-markers",
                     data=marker_df,
                     get_position="[lon, lat]",
-                    get_text="marker",
-                    get_size=20,
-                    get_color="color",
-                    get_text_anchor="middle",
-                    get_alignment_baseline="center",
-                    character_set="auto",  # 세모(▲)는 ASCII 밖 글자라 명시 필요
+                    get_icon="icon",
+                    get_size=22,
+                    size_units="pixels",
                     pickable=True,
                 )
             )
