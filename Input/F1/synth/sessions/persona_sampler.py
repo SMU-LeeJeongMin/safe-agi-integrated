@@ -119,7 +119,17 @@ def _load_summary():
 
 
 def _load_samples():
-    """{(variable, 'band|gender'): np.array(values)} — 부트스트랩용."""
+    """
+    {(variable, 'band|gender'): np.array(values)} — 부트스트랩용.
+
+    원본 표본 CSV(dist_samples_knhanes.csv)는 .gitignore 제외 대상이므로 새 클론·
+    CI 환경에는 존재하지 않는다. 그 경우 빈 dict 를 반환하고, 호출부 _bootstrap()
+    이 dist_summary_knhanes.csv 의 mean/std 정규근사 경로로 넘어간다
+    (부트스트랩 → 정규근사 열화, 실행 중단이 아님).
+    반환값이 빈 dict 라도 조용히 빈 분포로 진행되지 않음을 test 로 고정한다.
+    """
+    if not os.path.exists(KNHANES_SAMPLES):
+        return {}
     store = {}
     with open(KNHANES_SAMPLES, encoding="utf-8-sig") as fp:
         for r in csv.DictReader(fp):
