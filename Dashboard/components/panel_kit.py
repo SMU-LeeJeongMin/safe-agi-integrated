@@ -410,6 +410,7 @@ def render_location_map(
     circle: dict | None = None,
     height: int | None = None,
     select_key: str | None = None,
+    paths: list[dict] | None = None,
 ) -> int | None:
     """현재 위치와 대상 지점을 표시하는 공용 지도.
 
@@ -420,6 +421,7 @@ def render_location_map(
     circle: {"lat", "lon", "radius"}를 주면 대상 주변에 반경 원을 함께 그린다.
     select_key: 지정 시 점 클릭 이벤트를 받아 클릭된 점의 minute 값을 반환
       (미지원 환경에서는 표시만 하고 None 반환)
+    paths: [{"path": [[lon, lat], ...]}] 목록. 등산로 등 선형 요소를 점 아래에 깔아 그린다.
     """
     map_df = pd.DataFrame(points)
 
@@ -500,6 +502,7 @@ def render_location_map(
                 get_color=[20, 35, 63, 255],
                 get_text_anchor="middle",
                 get_alignment_baseline="bottom",
+                character_set="auto",  # 기본값(ASCII)은 한글, 특수문자를 그리지 않음
             ),
         ]
         if len(marker_df):
@@ -515,8 +518,25 @@ def render_location_map(
                     get_color="color",
                     get_text_anchor="middle",
                     get_alignment_baseline="center",
+                    character_set="auto",  # 세모(▲)는 ASCII 밖 글자라 명시 필요
                     pickable=True,
                 )
+            )
+
+        if paths:
+            # 등산로 폴리라인은 가장 아래에 깔아 점과 마커가 위에 보이게 함
+            layers.insert(
+                0,
+                pdk.Layer(
+                    "PathLayer",
+                    data=pd.DataFrame(paths),
+                    get_path="path",
+                    get_color=[104, 142, 93, 170],   # 연초록 등산로 선
+                    get_width=4,
+                    width_units="pixels",
+                    width_min_pixels=2,
+                    pickable=False,
+                ),
             )
 
         if circle is not None and to_float_or_none(circle.get("radius")) and float(circle["radius"]) > 0:

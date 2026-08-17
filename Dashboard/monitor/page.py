@@ -134,8 +134,12 @@ def _alert_map_points(payload, pos: int) -> list[dict]:
     return points
 
 
-def _nearest_mountain(lat: float, lon: float, max_deg: float = 0.09) -> str | None:
-    """세션 좌표에서 가장 가까운 참조 산 이름. 반경(약 10km) 밖이면 None."""
+def _nearest_mountain(lat: float, lon: float, max_deg: float = 0.045) -> str | None:
+    """세션 좌표에서 가장 가까운 참조 산 이름. 반경(약 5km) 밖이면 None.
+
+    산 중심점 기준 직선거리라 등산 여부 판정이 아닌 이름 병기 용도.
+    GPX 또는 trail_nodes 적재 시 등산로와의 거리 기준으로 교체 예정.
+    """
     if not lat or not lon:
         return None
     best_name, best_dist = None, max_deg
@@ -197,7 +201,19 @@ def _render_live_area(
             f'<span style="color:#2e6b35; font-size:1.06rem; font-weight:800;">{safe_html(value_text)}</span>'
             '</span>'
         )
-    loc_pair = _status_pair("위치", f"{user_lat:.5f}, {user_lon:.5f}") if (user_lat and user_lon) else ""
+    # 위치 좌표 옆에 산 이름과 등산로까지의 거리를 괄호로 병기
+    # (DTO-2 등산로 참조표 기준. 참조표 부재 시 기존 산 중심점 방식으로 폴백)
+    from monitor.trail_ref import location_label
+
+    loc_text = f"{user_lat:.5f}, {user_lon:.5f}"
+    trail_label = location_label(user_lat, user_lon)
+    if trail_label:
+        loc_text += trail_label
+    else:
+        fallback_name = _nearest_mountain(user_lat, user_lon)
+        if fallback_name:
+            loc_text += f" ({fallback_name})"
+    loc_pair = _status_pair("위치", loc_text) if (user_lat and user_lon) else ""
     st.markdown(
         (
             '<div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap; '
@@ -258,9 +274,7 @@ def _render_live_area(
                 for _lv, (g_label, g_hex, _rgba) in sorted(_MAP_GRADE.items()):
                     if g_label in shown:
                         legend.append((f"icon:#{g_hex}:●", f"{g_label} 알림"))
-            mountain_name = _nearest_mountain(user_lat, user_lon)
-            if mountain_name:
-                legend.append(("icon:#1f7a5a:▲", mountain_name))
+            # 산 이름은 상단 위치 좌표 옆 괄호 표기로 이동 (범례 미표시)
             # 주변 안전 지점(POI) 층: 현재 위치 반경 이내만 표시
             # (DB pois는 읽기 전용 조회, 표시 값은 시연용 예시 병행)
             from monitor.poi_layer import poi_map_points
@@ -271,6 +285,12 @@ def _render_live_area(
             if poi_points:
                 points = poi_points + points  # 현재 위치 점이 위에 그려지게 뒤에 배치
                 legend.extend(poi_legend)
+            # 등산로 폴리라인 층 (DTO-2 실데이터 참조표, 현재 위치 주변만)
+            from monitor.trail_ref import trail_paths_near
+
+            trail_paths = trail_paths_near(user_lat, user_lon)
+            if trail_paths:
+                legend.append(("icon:#688e5d:—", "등산로"))
             shelter = fatigue.get("nearest_shelter")
             if isinstance(shelter, dict) and shelter.get("lat") is not None:
                 shelter_name = shelter.get("name") or "쉼터"
@@ -289,6 +309,7 @@ def _render_live_area(
                 select_key=(
                     f"monitor_map_sel::{scenario_id}::{target}" if alert_points else None
                 ),
+                paths=trail_paths,
             )
             if alert_points:
                 st.markdown(
