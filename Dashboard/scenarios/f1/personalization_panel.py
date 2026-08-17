@@ -152,61 +152,9 @@ def render_personalization_panel(row: pd.Series, dto5: dict) -> None:
         unsafe_allow_html=True,
     )
 
-    render_subsection("동일 시점 위험도 비교")
-    st.markdown(
-        '<div class="panel-description">아래 카드는 같은 현재 입력을 세 가지 기준으로 다시 계산한 결과입니다.</div>',
-        unsafe_allow_html=True,
-    )
+    # 동일 시점 위험도 비교 섹션은 개인화 중계로 대체 예정이라 삭제
 
-    persona_cards = [
-        _persona_card(
-            title="기본 모델",
-            subtitle=base_subtitle,
-            adapter=adapter_v0,
-            dto5=dto5_v0,
-            interpretation="아직 개인 데이터가 없어 모든 사용자에게 같은 기준을 적용",
-            tone="neutral",
-        ),
-        _persona_card(
-            title="평소 심박 낮은 사용자",
-            subtitle=f"초반 산행 심박 평균 {_support_mean(PERSONA_LOW):.1f} bpm 반영",
-            adapter=adapter_low,
-            dto5=dto5_low,
-            interpretation="평소 기준이 낮아 같은 심박도 더 큰 부담으로 해석되는 효과",
-            tone="low",
-        ),
-        _persona_card(
-            title="평소 심박 높은 사용자",
-            subtitle=f"초반 산행 심박 평균 {_support_mean(PERSONA_HIGH):.1f} bpm 반영",
-            adapter=adapter_high,
-            dto5=dto5_high,
-            interpretation="평소 기준이 높아 같은 심박도 상대적으로 덜 위험하게 해석되는 효과",
-            tone="high",
-        ),
-    ]
-    # 계산 단계 카드와 동일한 그리드로 같은 높이 유지
-    st.markdown(
-        '<div class="model-step-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">'
-        + "".join(persona_cards)
-        + '</div>',
-        unsafe_allow_html=True,
-    )
+    # 개인화 중계 — 선택 세션의 실제 초반 30분 관측으로 실제 적응 계산을 재생
+    from components.panel_kit import render_adaptation_mockup
 
-    st.markdown('<div class="maml-detail-gap"></div>', unsafe_allow_html=True)
-    with st.expander("개인화 계산 상세 보기"):
-        st.markdown(
-            """
-            - **사용한 초반 관측 수**: 개인 기준을 만들 때 사용한 저강도 구간 심박 개수입니다.  
-            - **개인화 반영률**: 집단 기준과 개인 관측값을 얼마나 섞을지 정하는 비율입니다.  
-            - **조정된 기준 심박**: 개인화 후 모델이 사용하는 기준 심박입니다.  
-            - **조정된 변동 폭**: 개인화 후 심박 변동성을 반영한 값입니다.
-            """
-        )
-        detail_df = _summary_df(
-            [
-                ("기본 모델", adapter_v0),
-                ("평소 심박 낮은 사용자", adapter_low),
-                ("평소 심박 높은 사용자", adapter_high),
-            ]
-        )
-        st.dataframe(detail_df, use_container_width=True, hide_index=True)
+    render_adaptation_mockup("F1", row)

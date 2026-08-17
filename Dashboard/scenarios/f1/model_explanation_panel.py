@@ -120,9 +120,24 @@ def _fatigue_rule_text(row: pd.Series, fatigue_state: str) -> str:
 # 로드맵 길: 직선 구간 + 둥근 코너의 비탈길.
 # 왼쪽 가장자리에서 들어와 -> 오른쪽 U턴 -> 왼쪽 U턴 -> 좁은 계단식 하강 -> 중앙 종점.
 MODEL_STAGES = [
-    {"name": "e1_biometric", "desc": "생체 신호만 반영한 위험 점수"},
-    {"name": "e2_combined", "desc": "생체, 이동량, 누적 시간, 환경을 반영한 종합 점수"},
+    {"name": "e1_biometric", "desc": "생체 신호만 반영한 위험 점수",
+     "formula": "e1 = 0.5×심박 부담도 + 0.3×SpO2 저하 + 0.2×개인 편차"},
+    {"name": "e2_combined", "desc": "생체, 이동량, 누적 시간, 환경을 반영한 종합 점수",
+     "formula": "e2 = 0.55×e1 + 0.20×이동 저하 + 0.15×누적 + 0.10×환경"},
 ]
+
+REP_FORMULA = "representative = max(e1_biometric, e2_combined)"
+
+
+def _formula_tooltip(formula: str | None) -> str:
+    """제목 옆 i 아이콘에 원본 계산식(대입값 없음)을 표시하는 툴팁 HTML"""
+    if not formula:
+        return ""
+    return (
+        '<span class="dto1-tooltip" aria-label="계산식 보기" style="margin-left:6px;">i'
+        f'<span class="dto1-tooltip-text">{_safe(formula)}</span>'
+        '</span>'
+    )
 
 
 def _render_model_cards(values: dict[str, float], rep: float) -> None:
@@ -135,14 +150,14 @@ def _render_model_cards(values: dict[str, float], rep: float) -> None:
         value = values.get(stage["name"], 0.0)
         cards.append(
             '<div class="model3-card">'
-            f'<div class="model3-name">{stage["name"]}</div>'
+            f'<div class="model3-name">{stage["name"]}{_formula_tooltip(stage.get("formula"))}</div>'
             f'<div class="model3-value">{value:.4f}</div>'
             f'<div class="model3-desc">{stage["desc"]}</div>'
             '</div>'
         )
     cards.append(
         '<div class="model3-card highlight">'
-        '<div class="model3-name">representative</div>'
+        f'<div class="model3-name">representative{_formula_tooltip(REP_FORMULA)}</div>'
         f'<div class="model3-value">{rep:.4f}</div>'
         '<div class="model3-desc">e1과 e2 중 더 큰 값을 대표 위험도로 사용</div>'
         '</div>'
@@ -211,65 +226,18 @@ def render_model_explanation_panel(
             f'위험 등급 <span class="whatif-chip" style="color:{chip_color}; background:{chip_bg};">{_safe(risk_label)}</span>'
             f'&nbsp;피로 상태 <span class="whatif-chip">{_safe(fatigue_state)}</span>'
             '</div>'
-            '<b style="color:#2e6b35;">판단 근거</b>'
+            '<b style="color:#374151; font-size:1.06rem; font-weight:800;">판단 근거</b>'
             f'<div class="safe-muted" style="margin-top:4px;">{"".join(reason_lines)}</div>'
             '</div>'
         ),
         unsafe_allow_html=True,
     )
 
-    # 계산 단계는 버튼 없이 바로 표시. 기여도 분해는 [2] 기여도 그래프가 담당하므로 미표시
+    # 계산 단계 카드는 라이브 중계(모델 계산 과정)로 대체되어 미표시
     # (모델 코드 수령 후 이 아래에 모델 기준 기여도 섹션 추가 예정)
     del explanation
-    st.markdown('<div class="model-section-gap"></div>', unsafe_allow_html=True)
-    render_subsection("모델 계산 단계")
-    step_cards = [
-        step_card(
-            "Step 1. e1_biometric",
-            "심박 부담도, SpO2 저하, 개인 기준 편차를 사용한 생체 위험 점수",
-            f"{e1:.4f}",
-            [
-                ("공식", "0.5×심박 부담도 + 0.3×SpO2 저하 + 0.2×개인 편차"),
-                (
-                    "대입",
-                    f"0.5×{comp['hr_ratio']:.3f} + 0.3×{comp['spo2_drop']:.3f} + 0.2×{comp['hr_z_norm']:.3f} = {e1:.4f}",
-                ),
-            ],
-        ),
-        step_card(
-            "Step 2. e2_combined",
-            "생체 점수에 이동량, 누적 산행 시간, 환경 보정을 더한 종합 점수",
-            f"{e2:.4f}",
-            [
-                ("공식", "0.55×e1 + 0.20×이동 저하 + 0.15×누적 + 0.10×환경"),
-                (
-                    "대입",
-                    f"0.55×{e1:.4f} + 0.20×{comp['move']:.3f} + 0.15×{comp['accu']:.3f} + 0.10×{comp['env']:.3f} = {e2:.4f}",
-                ),
-            ],
-        ),
-        step_card(
-            "Step 3. representative",
-            "두 위험 점수 중 더 큰 값을 최종 대표 위험도로 선택",
-            f"{rep:.4f}",
-            [
-                ("공식", "max(e1_biometric, e2_combined)"),
-                ("대입", f"max({e1:.4f}, {e2:.4f}) = {rep:.4f}"),
-            ],
-        ),
-        step_card(
-            "Step 4. fatigue.state",
-            "심박 과부하, SpO2 등급, 휴식 주기를 함께 확인한 피로 상태",
-            fatigue_state,
-            [
-                ("규칙", "과부하 지속, SpO2 경고, 90분 도래 여부를 확인"),
-                ("현재", _fatigue_rule_text(row, str(fatigue_state))),
-            ],
-        ),
-    ]
-    st.markdown(
-        f'<div class="model-step-grid" style="grid-template-columns: repeat({len(step_cards)}, minmax(0, 1fr));">'
-        + "".join(step_cards)
-        + '</div>',
-        unsafe_allow_html=True,
-    )
+
+    # 모델 학습 과정 동적 목업 (교수님 요청 — 모델 코드 확정 시 실제 로그로 교체)
+    from components.panel_kit import render_training_progress_mockup
+
+    render_training_progress_mockup("F1")

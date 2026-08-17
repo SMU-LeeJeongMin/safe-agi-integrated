@@ -10,6 +10,7 @@ import pandas as pd
 
 from core import rulebook
 from core import dto5_spec
+from dto6 import spec as dto6_spec
 from scenarios.scenario_kit import ScenarioView, WhatIfMetric, fmt, user_info_items
 from utils.explanation import to_float
 
@@ -295,7 +296,11 @@ def _a1_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
             "Alert",
             [
                 ("type", alert_type if alert_on else "A1"),
-                ("level", str(alert_level) if alert_on and alert_level is not None else str(level)),
+                (
+                    "level",
+                    str(alert_level) if alert_on and alert_level is not None else "-",
+                    "alerts[].level 기준 등급 (낙석 lv2, 낭떠러지 lv3. risk.level 미사용)",
+                ),
                 ("label", label),
             ],
             True,
@@ -306,6 +311,16 @@ def _a1_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
                 ("lat", fmt(row.get("user_lat"), 6)),
                 ("lon", fmt(row.get("user_lon"), 6)),
                 ("hazard_type", str(row.get("hazard_type") or "-")),
+                (
+                    "poi_id",
+                    str(row.get("hazard_poi_id") or "- (POI 연계 대기)"),
+                    "규격 필드: 위험 지점 POI 식별자",
+                ),
+                (
+                    "detour_available",
+                    str(row.get("detour_available") or "- (경로 연계 대기)"),
+                    "규격 필드: 우회 경로 존재 여부",
+                ),
             ],
             True,
         ),
@@ -627,14 +642,36 @@ def _f4_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
     level = risk.get("level", 0)
     label = str(risk.get("label", "-"))
     changed = isinstance(level, int) and level >= 1
+    # 규격 5.4: course_recommendation.top3_courses[] (course_id, name, score,
+    # distance_m, est_min, difficulty). 코스 DB 연계 전이라 예시 값으로 구조 정합 표시
+    if changed:
+        top3 = dto6_spec.sample_top3_courses(
+            to_float(row.get("remaining_dist_m"), default=None),
+            to_float(row.get("trail_difficulty"), default=None),
+        )
+        course_blocks = [
+            (
+                f"{rank}위 {course['name']}",
+                dto6_spec.course_line(course),
+                "예시 코스 (코스 DB 연계 대기), 구조는 규격 top3_courses 정합",
+                True,
+            )
+            for rank, course in enumerate(top3, start=1)
+        ]
+    else:
+        course_blocks = [
+            (
+                "top3_courses",
+                "null (현재 코스 유지)",
+                "재추천 발동 시 추천 코스 3건(course_id, name, score, distance_m, est_min, difficulty) 제공",
+                True,
+            )
+        ]
     return [
         (
             "Course Recommendation",
-            [
-                ("action_code", str(level)),
-                ("action", label),
-            ],
-            True,
+            course_blocks,
+            False,
         ),
         (
             "Course 상태",
@@ -989,7 +1026,11 @@ def _a2_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
             "Alert",
             [
                 ("type", "A2"),
-                ("level", str(level)),
+                (
+                    "level",
+                    str(min(int(level), 3)) if alert_on else "-",
+                    "alerts[].level 기준 등급 (risk.level은 v1.2에서 제거되어 일원화)",
+                ),
                 ("label", label),
             ],
             True,
@@ -1000,6 +1041,11 @@ def _a2_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
                 ("거리", fmt(row.get("dist_to_sighting_m"), 0, " m")),
                 ("최근 출몰", fmt(row.get("sighting_recency_h"), 0, "시간 전")),
                 ("위험 등급", fmt(row.get("animal_risk_grade"), 2)),
+                (
+                    "poi_id",
+                    str(row.get("sighting_poi_id") or "- (POI 연계 대기)"),
+                    "규격 필드: 출몰 지점 POI 식별자",
+                ),
             ],
             True,
         ),
@@ -1326,13 +1372,29 @@ def _e1_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
     else:
         e1_title = dto5_spec.NO_ALERT_TITLE
         e1_message = dto5_spec.no_alert_message("E1")
+    # 알림 등급은 alerts[].level 기준으로 표시 (risk.level 제거 — v1.2 일원화)
+    alert_level = trigger_to_alert_level.get(str(trigger), 2) if alert_on else None
+    # DTO-1 트리거(T-1 낙상, T-2 심박 급변, T-3 장시간 정지)와 이름이 겹치므로
+    # "에스컬레이션 단계"로 구분 표기 (v1.5 용어 충돌 대응)
+    escalation_names = {"T-1": "앱 팝업", "T-2": "보호자 문자", "T-3": "구조 요청"}
+    escalation_text = (
+        f"{trigger} ({escalation_names.get(str(trigger), '-')})" if trigger != "-" else "-"
+    )
     return [
         (
             "Escalation",
             [
-                ("level", str(level)),
+                (
+                    "alert_level",
+                    str(alert_level) if alert_level is not None else "-",
+                    "alerts[].level 기준 등급 (risk.level은 v1.2에서 제거되어 일원화)",
+                ),
                 ("action", label),
-                ("trigger", str(trigger), "T-1 앱 팝업 / T-2 보호자 문자 / T-3 구조 요청"),
+                (
+                    "에스컬레이션 단계",
+                    escalation_text,
+                    "T-1 앱 팝업 / T-2 보호자 문자 / T-3 구조 요청\nDTO-1 트리거(T-1 낙상 등)와 다른 개념",
+                ),
             ],
             True,
         ),
@@ -1629,13 +1691,28 @@ def _f3_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
     else:
         f3_title = dto5_spec.NO_ALERT_TITLE
         f3_message = dto5_spec.no_alert_message("F3")
+    # 알림 등급은 alerts[].level 기준으로 표시 (risk.level 제거 — v1.2 일원화)
+    if warn_on:
+        f3_alert_level = "3"
+    elif isinstance(level, int) and level >= 1:
+        f3_alert_level = "2"
+    else:
+        f3_alert_level = "-"
     return [
         (
             "Descent Warning",
             [
                 ("required", "true" if warn_on else "false", "일몰 전 하산 불가 판단 여부"),
-                ("level", str(level)),
-                ("action", label),
+                (
+                    "reason",
+                    "일몰임박" if warn_on else "null",
+                    "규격 값: null / 일몰임박 / 기상급변\nE2(기상 급변)가 같은 필드를 공용으로 사용",
+                ),
+                (
+                    "alert_level",
+                    f3_alert_level,
+                    "alerts[].level 기준 등급 (risk.level은 v1.2에서 제거되어 일원화)",
+                ),
             ],
             True,
         ),
@@ -1984,7 +2061,11 @@ def _f2_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
             [
                 ("representative", fmt(risk.get("representative"), 4)),
                 ("risk_label", label),
-                ("risk_level", str(level)),
+                (
+                    "alert_level",
+                    (str(2 if level >= 2 else 1) if isinstance(level, int) and level >= 1 else "-"),
+                    "alerts[].level 기준 등급 (risk.level은 v1.2에서 제거되어 일원화)",
+                ),
             ],
             True,
         ),
@@ -1992,7 +2073,12 @@ def _f2_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
             "Recovery",
             [
                 ("advice", advice, "주의 등급 이상이면 회복 산행(강도를 낮춰 지속) 안내"),
-                ("nearest_shelter", "없음 (POI 연계 대기)", "회복 산행 안내 시 가까운 쉼터를 함께 제공 예정"),
+                (
+                    "nearest_shelter",
+                    "null (POI 연계 대기)",
+                    "규격 5.6 확정: F2 = risk + nearest_shelter\n"
+                    "poi_id, name, lat, lon, distance_m, est_min 구조로 제공 예정",
+                ),
             ],
             True,
         ),

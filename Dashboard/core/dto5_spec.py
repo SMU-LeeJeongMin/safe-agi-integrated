@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 # (알림 유형, 알림 레벨) -> (제목, 메시지)
 # 알림 레벨은 DTO-5 5.5 기준(alerts[].level)의 값
 # A1은 위험 유형(낙석, 낭떠러지)에 따라 레벨과 문구가 분리됨
@@ -144,3 +146,4 @@ def a1_alert_phrase(hazard_type: str | None) -> tuple[str, int, str, str] | None
     title, message = ALERT_PHRASES[(type_key, level)]
     display_type = type_key.replace("_", "(") + ")" if "_" in type_key else type_key
     return display_type, level, title, message
+

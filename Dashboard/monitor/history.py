@@ -306,21 +306,41 @@ def _render_risk_history_compare(
                 name=f"기록 {record['order']} ({record['situation']})",
                 line={"width": 2, "color": LINE_NORMAL},
             ))
-        fig.add_trace(go.Scatter(
-            x=xs_cur, y=ys_cur, mode="lines", name="이번 산행",
-            line={"width": 2, "color": LINE_CURRENT},
-        ))
-        # 이번 산행의 알림 시점 마름모 (경고 주황, 위험 빨강)
+        # 이번 산행 곡선 — [3] 대표 위험도 흐름과 동일 규격
+        # (등급이 바뀌면 위험 등급 그래프의 구간색으로 선 색 전환)
+        zone_fill = ("#ddeee6", "#fbecc4", "#f9dcbc", "#eda6a6")
+
+        def _zone_of(value):
+            v = value or 0.0
+            return 0 if v < 0.5 else 1 if v < 0.65 else 2 if v < 0.85 else 3
+
+        # 같은 등급 구간을 하나의 조각으로 묶어 조각별 색으로 그림
+        run_start = 0
+        for i in range(1, len(xs_cur) + 1):
+            boundary = i == len(xs_cur) or _zone_of(ys_cur[i]) != _zone_of(ys_cur[run_start])
+            if not boundary:
+                continue
+            seg_lo = max(run_start - 1, 0)  # 이전 조각과 이어지도록 경계점 포함
+            fig.add_trace(go.Scatter(
+                x=xs_cur[seg_lo:i], y=ys_cur[seg_lo:i], mode="lines", showlegend=False,
+                name="이번 산행",
+                line={"width": 3, "color": zone_fill[_zone_of(ys_cur[run_start])]},
+                hovertemplate="%{x}분차 %{y:.4f}<extra></extra>",
+            ))
+            run_start = i
+        # 알림 시점 세모 표시 — [3] 대표 위험도 흐름과 동일 (해당 등급 글씨색, 아래 방향 세모)
+        grade_ink = ("#16734f", "#8a5900", "#a8571a", "#7a1f1f")
         alerts_idx, _ = _anomaly_indices(dto5_sequence[: pos + 1])
-        warn = [i for i in alerts_idx if _dto5_level(dto5_sequence, i) < 3]
-        dang = [i for i in alerts_idx if _dto5_level(dto5_sequence, i) >= 3]
-        for marks, color in ((warn, "#e07a2f"), (dang, "#c83e3e")):
-            if marks:
-                fig.add_trace(go.Scatter(
-                    x=marks, y=[ys_cur[i] for i in marks], mode="markers", showlegend=False,
-                    marker={"size": 10, "color": color, "symbol": "diamond"},
-                    hovertemplate="%{x}분차 알림<extra></extra>",
-                ))
+        by_zone: dict[int, list[int]] = {}
+        for i in alerts_idx:
+            by_zone.setdefault(_zone_of(ys_cur[i] if i < len(ys_cur) else 0.0), []).append(i)
+        for zone, marks in by_zone.items():
+            fig.add_trace(go.Scatter(
+                x=marks, y=[(ys_cur[i] or 0.0) + 0.05 for i in marks], mode="markers",
+                showlegend=False,
+                marker={"size": 11, "color": grade_ink[zone], "symbol": "triangle-down"},
+                hovertemplate="%{x}분차 알림<extra></extra>",
+            ))
         # 현재 수신 시점 점선
         fig.add_vline(x=pos, line_dash="dash", line_color=LINE_NORMAL)
         fig.add_annotation(
@@ -328,7 +348,7 @@ def _render_risk_history_compare(
             yanchor="bottom", font={"size": 13, "color": LINE_NORMAL},
         )
         fig.update_layout(
-            title={"text": "산행 전체 위험도 추이 비교" if record is not None else "이번 산행 위험도 추이",
+            title={"text": "산행 전체 위험도 추이 비교" if record is not None else "대표 위험도 흐름",
                    "font": {"size": 20}},
             height=340,
             margin={"l": 8, "r": 8, "t": 104, "b": 8},

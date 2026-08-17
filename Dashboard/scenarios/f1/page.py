@@ -66,6 +66,8 @@ def render(payload: ScenarioPayload, definition: ScenarioDefinition) -> None:
 
     render_anchor("model-explanation-panel")
     st.markdown('<div style="height:96px;"></div>', unsafe_allow_html=True)
+    # [3] 라이브 중계용 현재 세션 데이터 (세션, 사용자 변경 시 함께 갱신)
+    st.session_state["_broadcast_feed"] = (payload.features, payload.dto5_sequence)
     render_model_explanation_panel(row, dto5, reason_text, explanation=payload.explanation)
 
     render_anchor("whatif-simulating-panel")

@@ -10,14 +10,13 @@ from components.panel_kit import render_panel_banner, render_subsection
 from utils.explanation import build_whatif_features, get_nested, to_float
 
 
-# 등급 텍스트 색 (기존 zone 팔레트와 동일)
-GRADE_COLORS = {"정상": "#16734f", "주의": "#8a5900", "경고": "#a8571a", "위험": "#8f1010"}
-# 등급 캡슐의 연한 배경과 테두리 (글자색과 같은 계열의 옅은 톤)
+# 등급 캡슐 색 = 위험 등급 그래프와 동일 (배경 = 구간색, 글씨 = 마커 글씨색)
+GRADE_COLORS = {"정상": "#16734f", "주의": "#8a5900", "경고": "#a8571a", "위험": "#7a1f1f"}
 GRADE_CHIP_TONES = {
-    "정상": ("#eaf8f0", "#c7ead5"),
-    "주의": ("#fff4db", "#f1d19a"),
-    "경고": ("#ffe8d3", "#f0c49a"),
-    "위험": ("#ffe0e0", "#f2b6b6"),
+    "정상": ("#ddeee6", "#ddeee6"),
+    "주의": ("#fbecc4", "#fbecc4"),
+    "경고": ("#f9dcbc", "#f9dcbc"),
+    "위험": ("#eda6a6", "#eda6a6"),
 }
 
 # 지표 정의: (표시명, 단위, 슬라이더 범위, 스텝, row 컬럼, 포맷)

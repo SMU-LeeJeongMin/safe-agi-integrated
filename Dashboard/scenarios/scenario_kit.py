@@ -21,6 +21,7 @@ from components.panel_kit import (
     persona_card,
     render_detail_expander,
     render_input_bubbles,
+    render_adaptation_mockup,
     render_json_expander,
     render_location_map,
     render_panel_banner,
@@ -28,6 +29,7 @@ from components.panel_kit import (
     render_scenario_header,
     render_soft_notice,
     render_subsection,
+    render_training_progress_mockup,
     step_card,
     style_feature_fig,
 )
@@ -35,12 +37,13 @@ from core import rulebook, trainset
 from utils.explanation import format_id, format_profile, get_nested, to_float
 
 # 등급 텍스트 색과 캡슐 톤 — F1 What-If 팔레트와 동일 계열 (tone 0~3 순서)
-TONE_COLORS = ("#16734f", "#8a5900", "#a8571a", "#8f1010")
+# 등급 캡슐 색 = 위험 등급 그래프와 동일 (배경 = 구간색, 글씨 = 마커 글씨색)
+TONE_COLORS = ("#16734f", "#8a5900", "#a8571a", "#7a1f1f")
 TONE_CHIPS = (
-    ("#eaf8f0", "#c7ead5"),
-    ("#fff4db", "#f1d19a"),
-    ("#ffe8d3", "#f0c49a"),
-    ("#ffe0e0", "#f2b6b6"),
+    ("#ddeee6", "#ddeee6"),
+    ("#fbecc4", "#fbecc4"),
+    ("#f9dcbc", "#f9dcbc"),
+    ("#eda6a6", "#eda6a6"),
 )
 # persona_card risk_tone 클래스 매핑용 표준 라벨 (tone index 순서)
 TONE_STD_LABELS = ("정상", "주의", "경고", "위험")
@@ -407,20 +410,44 @@ def render_model_explanation(view: ScenarioView, row: pd.Series, dto5: dict, exp
     rep = to_float(risk.get("representative"))
     label = str(risk.get("label", "-"))
 
-    # 모델 단계 카드 (점수 2종 + 대표값 강조)
+    # 점수별 원본 계산식 수집 (대입값 없는 공식) — 계산 단계 정의에서 추출
+    formulas: dict[str, str] = {}
+    rep_formula: str | None = None
+    for step in view.steps(row, dto5):
+        formula = next((v for k, v in step.get("rows", []) if str(k) == "공식"), None)
+        if not formula:
+            continue
+        title = str(step.get("title", ""))
+        if "representative" in title:
+            rep_formula = str(formula)
+        for score_col, _desc in view.stages:
+            if score_col in title:
+                formulas[score_col] = str(formula)
+
+    def _formula_tooltip(formula: str | None) -> str:
+        if not formula:
+            return ""
+        body = escape(formula).replace("\n", "<br/>")
+        return (
+            '<span class="dto1-tooltip" aria-label="계산식 보기" style="margin-left:6px;">i'
+            f'<span class="dto1-tooltip-text">{body}</span>'
+            '</span>'
+        )
+
+    # 모델 단계 카드 (점수 2종 + 대표값 강조, 제목 옆 i에 원본 계산식)
     cards: list[str] = []
     for score_col, description_text in view.stages:
         value = to_float(scores.get(score_col))
         cards.append(
             '<div class="model3-card">'
-            f'<div class="model3-name">{escape(score_col)}</div>'
+            f'<div class="model3-name">{escape(score_col)}{_formula_tooltip(formulas.get(score_col))}</div>'
             f'<div class="model3-value">{value:.4f}</div>'
             f'<div class="model3-desc">{escape(description_text)}</div>'
             '</div>'
         )
     cards.append(
         '<div class="model3-card highlight">'
-        '<div class="model3-name">representative</div>'
+        f'<div class="model3-name">representative{_formula_tooltip(rep_formula)}</div>'
         f'<div class="model3-value">{rep:.4f}</div>'
         f'<div class="model3-desc">{escape(view.rep_description)}</div>'
         '</div>'
@@ -456,8 +483,12 @@ def render_model_explanation(view: ScenarioView, row: pd.Series, dto5: dict, exp
         )
         reason_lines.append(f'<div class="story-item"><span>{escape(item["reason"])}{tooltip_html}</span></div>')
     trigger = risk.get("trigger")
+    # DTO-1 트리거(T-1 낙상, T-2 심박 급변, T-3 장시간 정지)와 이름이 겹치므로
+    # E1 에스컬레이션 단계임을 표기로 구분 (v1.5 용어 충돌 대응)
     trigger_html = (
-        f'&nbsp;Trigger <span class="whatif-chip">{escape(str(trigger))}</span>' if trigger else ""
+        f'&nbsp;에스컬레이션 단계 <span class="whatif-chip">{escape(str(trigger))}</span>'
+        if trigger
+        else ""
     )
     st.markdown(
         (
@@ -465,29 +496,19 @@ def render_model_explanation(view: ScenarioView, row: pd.Series, dto5: dict, exp
             '<div class="whatif-side-status" style="margin-bottom:14px;">'
             f'{escape(view.grade_name)} {_label_chip(view, label)}{trigger_html}'
             '</div>'
-            '<b style="color:#2e6b35;">판단 근거</b>'
+            '<b style="color:#374151; font-size:1.06rem; font-weight:800;">판단 근거</b>'
             f'<div class="safe-muted" style="margin-top:4px;">{"".join(reason_lines)}</div>'
             '</div>'
         ),
         unsafe_allow_html=True,
     )
 
-    # 계산 단계는 버튼 없이 바로 표시. 기여도 분해는 [2] 기여도 그래프가 담당하므로 미표시
+    # 계산 단계 카드는 라이브 중계(모델 계산 과정)로 대체되어 미표시
     # (모델 코드 수령 후 이 아래에 모델 기준 기여도 섹션 추가 예정)
     del explanation
-    st.markdown('<div class="model-section-gap"></div>', unsafe_allow_html=True)
-    render_subsection("모델 계산 단계")
-    steps = view.steps(row, dto5)
-    step_cards = [
-        step_card(step["title"], step["summary"], step["value"], step["rows"])
-        for step in steps
-    ]
-    st.markdown(
-        f'<div class="model-step-grid" style="grid-template-columns: repeat({len(step_cards)}, minmax(0, 1fr));">'
-        + "".join(step_cards)
-        + '</div>',
-        unsafe_allow_html=True,
-    )
+
+    # 모델 계산 과정 라이브 중계 (교수님 요청 — 모델 코드 확정 시 실기록 연결)
+    render_training_progress_mockup(view.scenario_id)
 
 
 # ── [4] What-If Simulating Panel ──────────────────────────
@@ -644,55 +665,10 @@ def render_personalization(view: ScenarioView, row: pd.Series, dto5: dict) -> No
         unsafe_allow_html=True,
     )
 
-    render_subsection("동일 시점 위험도 비교")
-    st.markdown(
-        '<div class="panel-description">아래 카드는 같은 현재 입력을 개인 특성만 바꿔 규칙 오라클로 다시 판정한 결과입니다.</div>',
-        unsafe_allow_html=True,
-    )
+    # 동일 시점 위험도 비교 섹션은 개인화 중계로 대체 예정이라 삭제
 
-    personas = view.personas(row)
-    detail_rows: list[dict[str, Any]] = []
-    persona_cards: list[str] = []
-    from components.panel_kit import risk_tone
-
-    for persona in personas:
-        result = rulebook.judge(view.scenario_id, row, overrides=persona.get("overrides") or {})
-        tone_idx = _tone_index(view, result["label"])
-        std_label = TONE_STD_LABELS[min(tone_idx, 3)]
-        persona_cards.append(
-            persona_card(
-                title=persona["title"],
-                subtitle=persona["subtitle"],
-                metrics=[
-                    (view.persona_metric_label, persona["metric_value"]),
-                    ("대표 점수", fmt(result["representative"], 4)),
-                ],
-                risk_pill_class=risk_tone(std_label),
-                risk_pill_text=f"{view.grade_name}: {result['label']}",
-                state_pill_text="규칙 오라클 재판정",
-                interpretation=persona["interpretation"],
-                tone=persona.get("tone", "neutral"),
-            )
-        )
-        detail_rows.append(
-            {
-                "비교 대상": persona["title"],
-                view.persona_metric_label: persona["metric_value"],
-                "대표 점수": fmt(result["representative"], 4),
-                view.grade_name: result["label"],
-            }
-        )
-    # 계산 단계 카드와 동일한 그리드로 같은 높이 유지
-    st.markdown(
-        f'<div class="model-step-grid" style="grid-template-columns: repeat({len(persona_cards)}, minmax(0, 1fr));">'
-        + "".join(persona_cards)
-        + '</div>',
-        unsafe_allow_html=True,
-    )
-
-    st.markdown('<div class="maml-detail-gap"></div>', unsafe_allow_html=True)
-    with st.expander("개인화 계산 상세 보기"):
-        st.dataframe(pd.DataFrame(detail_rows), use_container_width=True, hide_index=True)
+    # 개인화 중계 (F1 계열 심박 데이터가 있는 세션에서만 표시)
+    render_adaptation_mockup(view.scenario_id, row)
 
 
 # ── [6] DTO-5 Output Panel ────────────────────────────────
@@ -749,13 +725,17 @@ def render_dto5(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
     st.markdown('<div class="dto5-quad">' + "".join(quads_html) + '</div>', unsafe_allow_html=True)
 
     st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)
-    render_json_expander(dto5, empty_text="정답 라벨 또는 Model DTO-5가 연결되면 JSON을 그대로 표시합니다.")
-
     user_lat = to_float(row.get("user_lat"), default=None)
     user_lon = to_float(row.get("user_lon"), default=None)
+    # DTO-5 최상위 필드 user_location 표시 (v1.5 규격 — row 좌표를 규격 위치로 승격)
+    display_dto5 = dto5
+    if isinstance(dto5, dict) and dto5 and user_lat and user_lon:
+        display_dto5 = {"user_location": {"lat": user_lat, "lon": user_lon}, **dto5}
+    render_json_expander(display_dto5, empty_text="정답 라벨 또는 Model DTO-5가 연결되면 JSON을 그대로 표시합니다.")
+
     if user_lat and user_lon:
         st.markdown('<div class="dto5-section-gap"></div>', unsafe_allow_html=True)
-        render_subsection("현재 위치")
+        render_subsection("현재 위치 (user_location)")
         render_location_map(
             points=[{"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"}],
             zoom=13.25,
@@ -866,6 +846,8 @@ def render_page(view: ScenarioView, payload, render_title_panel: Callable[[], No
     row = payload.row_at(selected_idx)
     dto5 = payload.dto5_at(selected_idx)
     reason_text = _reason_text(view, row, dto5)
+    # [3] 라이브 중계용 현재 세션 데이터 (세션, 사용자 변경 시 함께 갱신)
+    st.session_state["_broadcast_feed"] = (payload.features, payload.dto5_sequence)
 
     render_anchor("dashboard-top")
     render_title_panel()

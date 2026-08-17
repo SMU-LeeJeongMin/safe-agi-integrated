@@ -47,7 +47,7 @@ def main() -> None:
     query_source = _query_value("source")
 
     query_applied = False
-    if query_page in {"intro", "scenario", "dashboard", "monitor"}:
+    if query_page in {"intro", "scenario", "dashboard", "monitor", "dto6"}:
         st.session_state["page"] = query_page
         query_applied = True
     if query_scenario:
@@ -89,6 +89,13 @@ def main() -> None:
         from monitor.page import render_monitor_page
 
         render_monitor_page()
+        return
+
+    if page == "dto6":
+        # DTO-6 응답 뷰어 골격 (서버 연동 전 구조 표시)
+        from dto6.page import render_dto6_page
+
+        render_dto6_page()
         return
 
     selected_scenario = st.session_state.get("selected_scenario", "F1")

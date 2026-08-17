@@ -137,11 +137,19 @@ def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str) -> None:
     )
 
     # DTO-5 상세 보기 (나비 구성 바로 아래로 이동)
+    # user_location은 DTO-5 최상위 필드 (v1.5 규격 — row 좌표를 규격 위치로 승격)
     st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)
-    render_json_expander(dto5)
+    _lat = to_float(row.get("user_lat"), default=None)
+    _lon = to_float(row.get("user_lon"), default=None)
+    display_dto5 = (
+        {"user_location": {"lat": _lat, "lon": _lon}, **dto5}
+        if isinstance(dto5, dict) and dto5 and _lat and _lon
+        else dto5
+    )
+    render_json_expander(display_dto5)
 
     st.markdown('<div class="dto5-section-gap"></div>', unsafe_allow_html=True)
-    render_subsection("현재 위치와 추천 쉼터")
+    render_subsection("현재 위치(user_location)와 추천 쉼터")
     # 추천 쉼터가 없어도 현재 위치가 수집되어 있으면 지도 표시
     user_lat = to_float(row.get("user_lat"), default=None)
     user_lon = to_float(row.get("user_lon"), default=None)

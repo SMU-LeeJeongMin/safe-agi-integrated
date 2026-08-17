@@ -1047,7 +1047,9 @@ def inject_global_css() -> None:
         }
         .risk-zone-danger b { color: #8f1010; }
         .model-button-gap { height: 14px; }
-        .model-section-gap { height: 34px; }
+        /* 소제목 위 간격 규격: 스페이서 18px + 소제목 margin-top 30px = 48px
+           (위험 등급 그래프 앞 18px 스페이서와 동일 실측 간격) */
+        .model-section-gap { height: 18px; }
         .model-after-steps-gap { height: 34px; }
         .model-importance-item {
             margin: 0 0 22px;
@@ -1241,10 +1243,11 @@ def inject_global_css() -> None:
             background: #ffffff;
             color: #344054;
         }
-        .maml-risk-pill.normal { background: #eaf8f0; color: #16734f; }
-        .maml-risk-pill.caution { background: #fff4db; color: #8a5900; }
-        .maml-risk-pill.warning { background: #fff4ea; color: #a8571a; }
-        .maml-risk-pill.danger { background: #ffe9e9; color: #8f1010; }
+        /* 등급 캡슐 색 = 위험 등급 그래프와 동일 (배경 = 구간색, 글씨 = 마커 글씨색) */
+        .maml-risk-pill.normal { background: #ddeee6; color: #16734f; }
+        .maml-risk-pill.caution { background: #fbecc4; color: #8a5900; }
+        .maml-risk-pill.warning { background: #f9dcbc; color: #a8571a; }
+        .maml-risk-pill.danger { background: #eda6a6; color: #7a1f1f; }
         .maml-interpretation {
             color: #475467;
             font-size: 1rem;
@@ -2123,10 +2126,22 @@ def render_scenario_select_page() -> None:
         pill_class="green",
         extra_class="monitor",
     )
+    # DTO-6 응답 뷰어 진입 카드 (산행 시작 시 코스 추천 골격 화면)
+    dto6_card = _scenario_paper_card_html(
+        code="DTO-6",
+        title="산행 시작 시 코스 추천 뷰어",
+        href="?page=dto6",
+        paper_eyebrow="DTO-6 VIEWER",
+        paper_desc="산 선택 시 요청(mountain_id) → 응답(top3_courses) 구조를 보여주는 골격 화면",
+        paper_meta="서버 연동 전 예시 데이터 표시, 8/26 시연 시 safe-api 연결 자리",
+        open_label="화면 열기 →",
+        pill_label="골격",
+        pill_class="gray",
+    )
     st.markdown(
         (
             '<div style="height:18px;"></div>'
-            f'<div class="scenario-grid">{monitor_card}</div>'
+            f'<div class="scenario-grid">{monitor_card}{dto6_card}</div>'
         ),
         unsafe_allow_html=True,
     )
