@@ -44,9 +44,13 @@ def _render_scenario_panel_links(scenario_id: str, current_scenario: str) -> str
     return f'<div class="sidebar-nav scenario-sidebar-nav">{links}</div>'
 
 
-def _render_all_scenario_navigation(current_scenario: str) -> None:
-    """선택 화면과 같은 순서로 모든 시나리오 및 패널을 표시한다."""
-    for number, (scenario_id, definition) in enumerate(SCENARIOS.items(), start=1):
+def _render_all_scenario_navigation(current_scenario: str, start: int = 1) -> None:
+    """선택 화면과 같은 순서로 모든 시나리오 및 패널을 표시한다.
+
+    start는 expander 라벨 번호 시작값. DTO-6 화면처럼 앞에 다른 항목이 오는
+    경우 번호가 1부터 다시 시작하지 않도록 이어붙이는 데 사용한다.
+    """
+    for number, (scenario_id, definition) in enumerate(SCENARIOS.items(), start=start):
         # expander 라벨은 마크다운으로 렌더링되어 "1. "이 순서 리스트로 파싱되며
         # 번호가 사라짐. "1\."로 점을 이스케이프해 일반 텍스트로 표시한다.
         with st.expander(
@@ -57,6 +61,23 @@ def _render_all_scenario_navigation(current_scenario: str) -> None:
                 _render_scenario_panel_links(scenario_id, current_scenario),
                 unsafe_allow_html=True,
             )
+
+
+def render_all_scenario_navigation(current_scenario: str = "", start: int = 1) -> None:
+    """시나리오 expander 네비게이션 공개 래퍼.
+
+    DTO-6 화면 사이드바가 같은 디자인을 재사용하기 위한 진입점.
+    current_scenario를 비우면 모든 expander가 접힌 상태로 표시됨
+    """
+    _render_all_scenario_navigation(current_scenario, start=start)
+
+
+def render_panel_links(links: list[tuple[str, str]]) -> str:
+    """시나리오 expander 내부 링크 묶음 HTML (DTO-6 화면 공용)"""
+    body = "".join(
+        f'<a href="{href}" target="_self">{escape(label)}</a>' for label, href in links
+    )
+    return f'<div class="sidebar-nav scenario-sidebar-nav">{body}</div>'
 
 
 def _dto_timestamp(dto5_sequence: list[dict[str, Any]], index: int) -> Any:
@@ -208,15 +229,10 @@ def render_sidebar(
             """,
             unsafe_allow_html=True,
         )
+        # 산행 중(DTO-5) 시나리오 목록만 표시한다.
+        # 산행 전(DTO-6)과 실시간 모니터링은 각 화면 사이드바에서만 다루고
+        # 화면 사이 이동은 사이드바 상단 홈 아이콘(시나리오 선택)으로 처리
         _render_all_scenario_navigation(current_scenario)
-        st.markdown(
-            (
-                '<div class="sidebar-nav sidebar-nav-monitor" style="margin-top:10px;">'
-                '<a href="?page=monitor" target="_self">실시간 모니터링 (BETA)</a>'
-                '</div>'
-            ),
-            unsafe_allow_html=True,
-        )
 
     render_sidebar_links()
 

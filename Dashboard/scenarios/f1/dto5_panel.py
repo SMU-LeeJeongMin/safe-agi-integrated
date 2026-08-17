@@ -176,6 +176,14 @@ def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str) -> None:
     if points:
         render_location_map(points=points, zoom=13.25, legend=legend)
         if not has_shelter:
-            render_soft_notice("현재 상태에서는 추천 쉼터가 없어 현재 위치만 표시합니다.")
+            render_soft_notice(
+                "규격 5.6 nearest_shelter가 null 상태라 현재 위치만 표시합니다. "
+                "DTO-3 쉼터 POI가 연계되면 쉼터 지점과 거리를 함께 표시합니다."
+            )
     else:
-        render_soft_notice("위치(user_lat/user_lon)가 수집되지 않아 지도를 표시할 수 없습니다. 추천 쉼터도 현재 상태에서는 없습니다.")
+        # F1 학습셋은 생체 신호 중심이라 좌표 컬럼(user_lat, user_lon)이 없다.
+        # 지도를 조용히 감추지 않고 미수집 상태를 화면에 남긴다.
+        render_soft_notice(
+            "F1 학습셋에 위치 좌표(user_lat, user_lon)가 없어 지도를 표시할 수 없습니다. "
+            "DTO-1 GPS 좌표가 F1 파이프라인에 포함되면 이 자리에 현재 위치와 추천 쉼터를 표시합니다."
+        )

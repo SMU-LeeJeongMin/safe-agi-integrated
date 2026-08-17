@@ -256,17 +256,36 @@ def _watch_icon_b64() -> str:
     return base64.b64encode(path.read_bytes()).decode("ascii")
 
 
+@st.cache_data(show_spinner=False)
+def input_icon_b64(filename: str) -> str:
+    """[1] Input 카드 왼쪽 아이콘 (assets 파일명 지정, base64).
+
+    워치 유입이 아닌 입력(DTO-6 앱 요청 등)에서 아이콘만 바꿔 쓰기 위한 진입점
+    """
+    import base64
+    path = Path(__file__).resolve().parent.parent / "assets" / filename
+    return base64.b64encode(path.read_bytes()).decode("ascii")
+
+
 # 말풍선 배경색 (연한 세이지 그린 팔레트, 제목 배너의 진초록과 구분)
 BUBBLE_COLORS = ["#a3b285"]  # [2] 패널 연한 초록으로 통일 ([1] 말풍선, [6] 꽃잎 공용)
 
 
-def render_input_bubbles(bubbles: list[tuple[str, list[tuple]]], time_text: str | None = None) -> None:
+def render_input_bubbles(
+    bubbles: list[tuple[str, list[tuple]]],
+    time_text: str | None = None,
+    clock_title: str = "현재 시점",
+    icon_file: str = "watch_green.png",
+    icon_alt: str = "워치",
+) -> None:
     """[1] Input 데이터를 왼쪽 현재 시점 카드 + 오른쪽 2x2 입력 카드 구도로 렌더링한다.
 
     bubbles: (카드 제목, 블록 목록) 목록. 블록은 metric_block과 동일 형식.
     왼쪽 카드는 "현재 시점" 제목과 날짜, 시각을 왼쪽 정렬로 표기하고
     하단 왼쪽에 손목 워치 아이콘을 배치한다.
     입력 카드 내부 블록은 라벨/값 2열 그리드로 배치한다.
+    clock_title, icon_file, icon_alt는 워치 유입이 아닌 입력(DTO-6 앱 요청 등)에서
+    제목과 아이콘만 바꿔 같은 구도를 재사용하기 위한 선택 인자.
     """
     cards_html = "".join(
         (
@@ -291,7 +310,7 @@ def render_input_bubbles(bubbles: list[tuple[str, list[tuple]]], time_text: str 
             '<div class="dto1-grid">'
             '<div class="dto1-clock-card">'
             '<div class="dto1-clock-head">'
-            '<div class="dto1-clock-title">현재 시점</div>'
+            f'<div class="dto1-clock-title">{_safe(clock_title)}</div>'
             '<div class="dto1-metric-block">'
             '<div class="dto1-label-row">'
             f'<span class="dto1-label">{_safe(date_part)}</span>'
@@ -300,7 +319,8 @@ def render_input_bubbles(bubbles: list[tuple[str, list[tuple]]], time_text: str 
             '</div>'
             '</div>'
             '<div class="dto1-clock-wrap">'
-            f'<img class="dto1-watch-img" src="data:image/png;base64,{_watch_icon_b64()}" alt="워치" />'
+            f'<img class="dto1-watch-img" src="data:image/png;base64,{input_icon_b64(icon_file)}"'
+            f' alt="{_safe(icon_alt)}" />'
             '</div>'
             '</div>'
             f'<div class="dto1-input-cards">{cards_html}</div>'
@@ -583,17 +603,22 @@ def render_location_map(
 
         if paths:
             # 등산로 폴리라인은 가장 아래에 깔아 점과 마커가 위에 보이게 함
+            path_df = pd.DataFrame(paths)
+            # 항목이 color([r,g,b,a]) 또는 width를 지정하면 선별로 다른 색과 굵기를 적용
+            # (DTO-6 추천 코스 3건 구분 등). 미지정 시 기존 연초록 등산로 선 유지
+            path_color = "color" if "color" in path_df.columns else [104, 142, 93, 170]
+            path_width = "width" if "width" in path_df.columns else 4
             layers.insert(
                 0,
                 pdk.Layer(
                     "PathLayer",
-                    data=pd.DataFrame(paths),
+                    data=path_df,
                     get_path="path",
-                    get_color=[104, 142, 93, 170],   # 연초록 등산로 선
-                    get_width=4,
+                    get_color=path_color,
+                    get_width=path_width,
                     width_units="pixels",
                     width_min_pixels=2,
-                    pickable=False,
+                    pickable="tooltip" in path_df.columns,
                 ),
             )
 

@@ -1,54 +1,231 @@
-# DTO-6 (산행 시작 시 코스 추천) 규격 상수와 예시 데이터
-# 출처: DTO v1.5 및 이메일 확정 사항
-#   요청: mountain_id, mountain_name
-#   응답: code, msg, type="inference_course", top3_courses[]
+# DTO-6 (산행 시작 시 코스 추천) 규격 상수와 적합도 산출 공식
+# 출처: DTO v1.5 6장 및 이메일 확정 사항
+#   요청: mountain_id, mountain_name (헤더 env, userId)
+#   응답: code, msg, type="inference_course", timestamp, top3_courses[]
 #   top3_courses 항목: course_id, name, score, distance_m, est_min, difficulty
-# 용도: DTO-6 응답 뷰어 골격과 F4 [6] course_recommendation 표시 공용
-# 주의: 코스 DB 연계 전까지 예시 데이터로 구조만 정합하게 표시
+# 용도: DTO-6 화면과 F4 [6] course_recommendation 표시 공용
+#
+# 적합도(score) 공식은 규칙 기반 초기값. DTO-4 등반 이력이 축적되면
+# 가중치를 학습값으로 교체하는 자리이며 [3] 패널에 학습 대기 상태로 표기
 
 from __future__ import annotations
 
-# 난이도 표기 (규격 difficulty 값 표시용)
-DIFFICULTY_LABELS = {1: "쉬움", 2: "보통", 3: "어려움"}
+import math
+from typing import Any
 
-# DTO-6 요청 예시 (구조 표시용)
-SAMPLE_REQUEST: dict[str, Any] = {
-    "mountain_id": 116301101,
-    "mountain_name": "북한산",
+from dto6.profile import UserProfile
+
+# ── 규격 표기 ─────────────────────────────────────────────
+
+# 난이도 표기 (규격 difficulty 1~5)
+DIFFICULTY_LABELS = {1: "쉬움", 2: "보통", 3: "다소 어려움", 4: "어려움", 5: "매우 어려움"}
+
+# 응답 최상위 필드. code, msg는 문서 6.5 예시 값 기준
+RESPONSE_CODE_OK = "0"
+RESPONSE_MSG_OK = "성공적으로 처리되었습니다"
+RESPONSE_TYPE = "inference_course"
+
+# 응답 구조 표기 방식
+#   문서 6.5 예시는 course_recommendation.top3_courses[] 중첩 구조,
+#   기존 코드 주석의 이메일 확정 사항은 top3_courses 최상위 구조로 서로 다름
+#   화면은 문서 구조를 기본으로 표시하고, 확정되면 이 상수만 바꿔 전환
+NEST_UNDER_COURSE_RECOMMENDATION = True
+
+# 대안 흐름 (규격 6.3). 정책 미확정 항목이라 화면에서 상태만 시연
+TIMEOUT_SEC = 3.0
+FALLBACK_NOTICE = "3초 초과 또는 서버 오류 시 추천 코스 미표출 (정책 추후 논의 필요)"
+
+# ── 적합도 산출 ───────────────────────────────────────────
+
+# 누적 상승 100m를 평지 1km로 환산 (등산 부하 환산 관례)
+ASCENT_TO_KM = 100.0
+# Naismith 규칙: 누적 상승 600m당 1시간 가산
+NAISMITH_ASCENT_M_PER_HOUR = 600.0
+
+# 적합도 가중치 (합 1.0). DTO-4 이력 학습 전 규칙 기반 초기값
+SCORE_WEIGHTS: dict[str, float] = {
+    "fit_load": 0.35,
+    "fit_terrain": 0.25,
+    "fit_time": 0.20,
+    "popularity": 0.20,
 }
 
-# DTO-6 응답 예시 (구조 표시용 — 코스 DB 연계 전 예시 값)
-SAMPLE_RESPONSE: dict[str, Any] = {
-    "code": 200,
-    "msg": "success",
-    "type": "inference_course",
-    "top3_courses": [
-        {
-            "course_id": "C-1163-02",
-            "name": "북한산성 입구 순환 코스",
-            "score": 0.91,
-            "distance_m": 5200,
-            "est_min": 150,
-            "difficulty": 1,
-        },
-        {
-            "course_id": "C-1163-05",
-            "name": "대남문 능선 코스",
-            "score": 0.84,
-            "distance_m": 7400,
-            "est_min": 210,
-            "difficulty": 2,
-        },
-        {
-            "course_id": "C-1163-01",
-            "name": "백운대 정상 코스",
-            "score": 0.72,
-            "distance_m": 8600,
-            "est_min": 260,
-            "difficulty": 3,
-        },
-    ],
+SCORE_ITEM_LABELS = {
+    "fit_load": "체력 적합",
+    "fit_terrain": "지형 적합",
+    "fit_time": "시간 적합",
+    "popularity": "코스 인기도",
 }
+
+# 기여도 막대 색 (model-contrib-fill 클래스, 빈 문자열은 기본 진초록)
+SCORE_ITEM_COLORS = {
+    "fit_load": "",
+    "fit_terrain": "green",
+    "fit_time": "amber",
+    "popularity": "gray",
+}
+
+SCORE_ITEM_NOTES = {
+    "fit_load": "코스 환산 부하가 개인 소화 가능 부하의 85% 근처일 때 최대",
+    "fit_terrain": "난이도 근접도와 평균 경사 여유의 평균",
+    "fit_time": "예상 소요 시간이 확보 시간을 넘지 않으면서 충분히 쓸 때 최대",
+    "popularity": "DTO-2 링크 popular 가중 평균을 전체 코스 5~95 분위로 정규화",
+}
+
+# 부하 적합 곡선 형태 (목표 비율과 폭)
+LOAD_TARGET_RATIO = 0.85
+LOAD_SIGMA = 0.45
+
+
+def _clip01(value: float) -> float:
+    return max(0.0, min(1.0, value))
+
+
+def difficulty_int(course: dict[str, Any]) -> int:
+    """규격 difficulty(1~5 정수) 표기값. 참조표의 가중 평균을 반올림"""
+    raw = course.get("difficulty_raw", course.get("difficulty", 3))
+    try:
+        return max(1, min(5, int(round(float(raw)))))
+    except (TypeError, ValueError):
+        return 3
+
+
+def course_load_km(course: dict[str, Any]) -> float:
+    """코스 환산 부하 (거리 km + 누적 상승 m / 100)"""
+    distance_km = float(course.get("distance_m", 0) or 0) / 1000.0
+    ascent_km = float(course.get("ascent_m", 0) or 0) / ASCENT_TO_KM
+    return distance_km + ascent_km
+
+
+def est_min(course: dict[str, Any], user: UserProfile) -> int:
+    """개인 보행 속도를 반영한 예상 소요 시간 (분, Naismith 규칙)"""
+    distance_km = float(course.get("distance_m", 0) or 0) / 1000.0
+    ascent_m = float(course.get("ascent_m", 0) or 0)
+    speed = max(1.0, float(user.speed_kmh))
+    walk_min = distance_km / speed * 60.0
+    climb_min = ascent_m / NAISMITH_ASCENT_M_PER_HOUR * 60.0
+    return int(round(walk_min + climb_min))
+
+
+def score_items(course: dict[str, Any], user: UserProfile,
+                popular_low: float, popular_high: float) -> dict[str, float]:
+    """적합도 항목별 점수 (각 0~1)"""
+    # 체력 적합: 부하 비율이 목표(85%) 근처일 때 최대, 과부하와 과소 모두 감점
+    capacity = max(1.0, float(user.load_capacity_km))
+    ratio = course_load_km(course) / capacity
+    fit_load = math.exp(-((ratio - LOAD_TARGET_RATIO) ** 2) / (2 * LOAD_SIGMA ** 2))
+
+    # 지형 적합: 난이도 근접도와 경사 여유의 평균
+    difficulty_gap = abs(difficulty_int(course) - float(user.pref_difficulty))
+    difficulty_fit = _clip01(1.0 - difficulty_gap / 4.0)
+    tolerance = max(1.0, float(user.slope_tolerance))
+    slope = float(course.get("slope_deg_mean", 0) or 0)
+    slope_fit = 1.0 if slope <= tolerance else _clip01(1.0 - (slope - tolerance) / tolerance)
+    fit_terrain = 0.5 * difficulty_fit + 0.5 * slope_fit
+
+    # 시간 적합: 확보 시간 안에서 충분히 쓰면 높고, 초과하면 급감
+    available = max(1.0, float(user.available_min))
+    time_ratio = est_min(course, user) / available
+    if time_ratio <= 1.0:
+        fit_time = _clip01(0.55 + 0.45 * time_ratio)
+    else:
+        fit_time = _clip01(1.0 - 2.0 * (time_ratio - 1.0))
+
+    # 인기도: 전체 코스 5~95 분위 정규화
+    span = max(1.0, float(popular_high) - float(popular_low))
+    popularity = _clip01((float(course.get("popular_mean", 0) or 0) - float(popular_low)) / span)
+
+    return {
+        "fit_load": _clip01(fit_load),
+        "fit_terrain": _clip01(fit_terrain),
+        "fit_time": fit_time,
+        "popularity": popularity,
+    }
+
+
+def score_course(course: dict[str, Any], user: UserProfile,
+                 popular_low: float, popular_high: float) -> dict[str, Any]:
+    """코스 1건의 적합도와 규격 필드를 함께 산출
+
+    반환: 참조표 필드 + {"items", "score", "est_min", "difficulty", "load_km"}
+    """
+    items = score_items(course, user, popular_low, popular_high)
+    total = sum(SCORE_WEIGHTS[key] * value for key, value in items.items())
+    result = dict(course)
+    result["items"] = items
+    result["score"] = round(_clip01(total), 2)
+    result["est_min"] = est_min(course, user)
+    result["difficulty"] = difficulty_int(course)
+    result["load_km"] = round(course_load_km(course), 1)
+    return result
+
+
+def rank_courses(courses: list[dict[str, Any]], user: UserProfile,
+                 popular_low: float, popular_high: float) -> list[dict[str, Any]]:
+    """산의 전체 코스를 적합도 내림차순으로 정렬 (동점은 course_id 순)"""
+    scored = [score_course(course, user, popular_low, popular_high) for course in courses]
+    scored.sort(key=lambda c: (-c["score"], str(c["course_id"])))
+    return scored
+
+
+def top3_payload(scored: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """규격 top3_courses[] 형태로 상위 3건 축약 (규격 필드만 남김)"""
+    return [
+        {
+            "course_id": course["course_id"],
+            "name": course["name"],
+            "score": course["score"],
+            "distance_m": int(course["distance_m"]),
+            "est_min": int(course["est_min"]),
+            "difficulty": int(course["difficulty"]),
+        }
+        for course in scored[:3]
+    ]
+
+
+def build_request(mountain_id: str, mountain_name: str) -> dict[str, Any]:
+    """DTO-6 요청 JSON 생성 (규격 6.4.3)"""
+    return {"mountain_id": str(mountain_id), "mountain_name": mountain_name}
+
+
+def build_response(scored: list[dict[str, Any]], timestamp: str) -> dict[str, Any]:
+    """DTO-6 정상 응답 JSON 생성 (규격 6.5)"""
+    top3 = top3_payload(scored)
+    response: dict[str, Any] = {
+        "code": RESPONSE_CODE_OK,
+        "msg": RESPONSE_MSG_OK,
+        "type": RESPONSE_TYPE,
+        "timestamp": timestamp,
+    }
+    if NEST_UNDER_COURSE_RECOMMENDATION:
+        response["course_recommendation"] = {"top3_courses": top3}
+    else:
+        response["top3_courses"] = top3
+    return response
+
+
+def build_error_response(kind: str, timestamp: str) -> dict[str, Any]:
+    """대안 흐름 응답 JSON 생성 (규격 6.3, 코드 값은 정책 확정 대기)"""
+    if kind == "timeout":
+        return {
+            "code": "TIMEOUT",
+            "msg": f"AI 서버 응답 {TIMEOUT_SEC:.0f}초 초과",
+            "type": RESPONSE_TYPE,
+            "timestamp": timestamp,
+            "course_recommendation": None,
+        }
+    return {
+        "code": "ERROR",
+        "msg": "AI 서버 처리 오류",
+        "type": RESPONSE_TYPE,
+        "timestamp": timestamp,
+        "course_recommendation": None,
+    }
+
+
+# ── F4 (산행 중 재추천) 표시용 ────────────────────────────
+# DTO-5 course_recommendation은 시작 시 추천과 별개 규격이나 항목 구조는 동일.
+# 산행 중 잔여 구간 기준 대안 코스라 코스 참조표로 대체할 수 없어 예시 유지
 
 
 def sample_top3_courses(remaining_dist_m: float | None = None,
@@ -76,7 +253,7 @@ def sample_top3_courses(remaining_dist_m: float | None = None,
             "score": 0.79,
             "distance_m": int(base_dist * 0.85),
             "est_min": int(base_dist * 0.85 / 35.0),
-            "difficulty": min(easy + 1, 3),
+            "difficulty": min(easy + 1, 5),
         },
         {
             "course_id": "C-ALT-03",
@@ -84,7 +261,7 @@ def sample_top3_courses(remaining_dist_m: float | None = None,
             "score": 0.71,
             "distance_m": int(base_dist * 0.7),
             "est_min": int(base_dist * 0.7 / 30.0),
-            "difficulty": min(easy + 1, 3),
+            "difficulty": min(easy + 1, 5),
         },
     ]
 

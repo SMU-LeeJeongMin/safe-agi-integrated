@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import math
 import uuid as uuid_module
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -64,6 +65,24 @@ class WhatIfMetric:
     fmt: str
 
 
+@dataclass(frozen=True)
+class MapTarget:
+    """[6] 지도에 시나리오별로 표시할 대상 정의.
+
+    파이프라인은 대상까지의 거리만 제공하고 대상 좌표는 주지 않는다.
+    따라서 지점 마커를 임의 좌표로 찍지 않고, 현재 위치를 중심으로
+    실거리를 반지름으로 하는 원을 그려 "대상은 이 원 위 어딘가"로 표기한다.
+
+    label           대상 명칭 (소제목, 범례, 설명 문구 공용)
+    radius_column   현재 위치에서 대상까지의 실거리 컬럼. None이면 원 미표시
+    pending_note    거리 또는 좌표 미수신 사유 (radius_column이 None일 때 안내)
+    """
+
+    label: str
+    radius_column: str | None = None
+    pending_note: str | None = None
+
+
 @dataclass
 class ScenarioView:
     """시나리오 하나의 화면 구성 정의 (값 출처는 core.rulebook → scenario_pipeline)"""
@@ -93,6 +112,8 @@ class ScenarioView:
     banner_texts: dict[int, tuple[str, str]] = field(default_factory=dict)
     # [2] 하단 설명 카드 — (row) -> 스토리 dict (없으면 카드 미표시)
     story: Callable[[pd.Series], dict[str, Any]] | None = None
+    # [6] 지도 대상 — 시나리오가 알려야 할 지점 (없으면 현재 위치만 표시)
+    map_target: MapTarget | None = None
 
 
 # ── 공통 헬퍼 ──────────────────────────────────────────────
@@ -735,12 +756,89 @@ def render_dto5(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
 
     if user_lat and user_lon:
         st.markdown('<div class="dto5-section-gap"></div>', unsafe_allow_html=True)
+        render_target_map(view, row, user_lat, user_lon)
+
+
+# ── [6] 시나리오별 지도 ────────────────────────────────────
+
+# 지도 폭 기준값과 원이 화면에서 차지할 비율 (줌 산출용)
+_MAP_WIDTH_PX = 700.0
+_CIRCLE_SCREEN_RATIO = 0.6
+_DEFAULT_ZOOM = 13.25
+
+
+def zoom_for_radius(lat: float, radius_m: float) -> float:
+    """반경 원이 지도 폭의 약 60%를 차지하도록 줌 레벨을 산출한다.
+
+    웹 메르카토르 기준 1픽셀 거리 = 156543 × cos(위도) / 2^zoom (미터)
+    """
+    if not radius_m or radius_m <= 0:
+        return _DEFAULT_ZOOM
+    target_px = _MAP_WIDTH_PX * _CIRCLE_SCREEN_RATIO
+    meters_per_px = (2.0 * radius_m) / target_px
+    base = 156543.03392 * math.cos(math.radians(lat))
+    zoom = math.log2(base / meters_per_px)
+    # 과도한 확대, 축소 방지 (전국 단위로 빠지거나 건물 단위로 붙는 것을 막음)
+    return max(9.0, min(16.0, zoom))
+
+
+def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_lon: float) -> None:
+    """현재 위치와 시나리오 대상까지의 거리 반경 원을 표시한다.
+
+    대상 좌표가 파이프라인에 없으므로 지점 마커를 임의로 찍지 않는다.
+    거리는 실값이므로 반경 원으로 표기하고, 방향을 알 수 없음을 문구로 명시한다.
+    """
+    target = view.map_target
+    if target is None:
         render_subsection("현재 위치 (user_location)")
+        st.markdown(
+            '<div class="panel-description">DTO-5 최상위 필드 user_location의 좌표입니다.</div>',
+            unsafe_allow_html=True,
+        )
         render_location_map(
             points=[{"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"}],
-            zoom=13.25,
+            zoom=_DEFAULT_ZOOM,
             legend=[("dot-blue", "현재 위치")],
         )
+        return
+
+    distance = to_float(row.get(target.radius_column), default=None) if target.radius_column else None
+
+    if distance is None or distance <= 0:
+        render_subsection(f"현재 위치 (user_location)와 {target.label}")
+        note = target.pending_note or f"{target.label} 위치와 거리가 아직 연결되지 않았습니다."
+        st.markdown(
+            f'<div class="panel-description">현재 위치 좌표는 실값입니다. {escape(note)}</div>',
+            unsafe_allow_html=True,
+        )
+        render_location_map(
+            points=[{"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"}],
+            zoom=_DEFAULT_ZOOM,
+            legend=[("dot-blue", "현재 위치")],
+        )
+        return
+
+    render_subsection(f"현재 위치 (user_location)와 {target.label}까지 거리")
+    st.markdown(
+        (
+            '<div class="panel-description">'
+            f'원의 반지름은 현재 위치에서 {escape(target.label)}까지의 실제 거리 '
+            f'{distance:,.0f} m입니다. 파이프라인이 거리만 제공하고 대상 좌표는 주지 않으므로 '
+            f'{escape(target.label)}은 이 원 위 어딘가에 있으며 방향은 알 수 없습니다. '
+            'DTO-3 POI 좌표가 연계되면 이 자리에 실제 지점을 표시합니다.'
+            '</div>'
+        ),
+        unsafe_allow_html=True,
+    )
+    render_location_map(
+        points=[{"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"}],
+        zoom=zoom_for_radius(user_lat, distance),
+        legend=[
+            ("dot-blue", "현재 위치"),
+            ("dot-red", f"{target.label}까지 {distance:,.0f} m (원 위 어딘가, 방향 미상)"),
+        ],
+        circle={"lat": user_lat, "lon": user_lon, "radius": distance},
+    )
 
 
 # ── [7] InferenceResult 저장 Panel ────────────────────────

@@ -1,137 +1,120 @@
-# DTO-6 응답 뷰어 (골격 화면)
-# 산행 시작 시 코스 추천의 요청, 응답 구조를 미리 보여주는 화면
-# - DTO-5의 course_recommendation(산행 중 재추천)과 별개의 시작 시 추천 규격
-# - 서버 연동 전이므로 예시 데이터로 구조만 표시. 8/26 시연 시 safe-api 응답을
-#   같은 자리에 연결하는 것으로 소스만 교체 예정
+# DTO-6 (산행 시작 시 코스 추천) 화면
+# 시나리오 페이지와 같은 흐름: 사이드바 상단 바 → hero 배너 → [1]부터 [7] panel
+# 데이터 원천은 DTO-2 실데이터 기반 코스 참조표(Dashboard/assets/courses)이며,
+# 8/26 시연 시 safe-api 응답을 [6] 패널 자리에 연결하는 것으로 소스만 교체 예정
 
 from __future__ import annotations
 
-from html import escape
+from datetime import datetime, timezone
 
 import streamlit as st
 
-from components.panel_kit import render_json_expander, render_subsection
-from dto6 import spec
+from components.panel_kit import render_scenario_header, render_soft_notice
+from components.sidebar import render_sidebar_topbar
+from scenarios.common import render_anchor
+from dto6 import course_ref, panels, profile, spec
+from utils.time_utils import format_kst
 
-GREY_TEXT = "#667085"
-GREEN_DARK = "#2e6b35"
-
-
-def _field_bubble(label: str, value: object, note: str = "") -> str:
-    note_html = (
-        f'<div style="font-size:0.78rem;color:{GREY_TEXT};margin-top:2px;">{escape(note)}</div>'
-        if note
-        else ""
-    )
-    return (
-        '<div style="background:#fff;border:1px solid #dde4d8;border-radius:12px;'
-        'padding:12px 16px;flex:1;min-width:0;">'
-        f'<div style="font-size:0.82rem;color:{GREY_TEXT};">{escape(label)}</div>'
-        f'<div style="font-size:1.05rem;font-weight:700;color:#1f2937;margin-top:2px;">{escape(str(value))}</div>'
-        f'{note_html}'
-        '</div>'
-    )
+PANEL_GAP_HTML = '<div style="height:96px;"></div>'
 
 
-def _course_card(rank: int, course: dict) -> str:
-    difficulty = spec.DIFFICULTY_LABELS.get(int(course.get("difficulty", 0)), "-")
-    highlight = rank == 1
-    border = GREEN_DARK if highlight else "#dde4d8"
-    badge_bg = GREEN_DARK if highlight else "#eef3ea"
-    badge_color = "#fff" if highlight else GREEN_DARK
-    rows = (
-        ("course_id", str(course.get("course_id", "-"))),
-        ("score", f"{course.get('score', 0):.2f}"),
-        ("distance_m", f"{course.get('distance_m', 0):,} m"),
-        ("est_min", f"약 {course.get('est_min', 0)}분"),
-        ("difficulty", difficulty),
-    )
-    rows_html = "".join(
-        (
-            '<div style="display:flex;justify-content:space-between;font-size:0.86rem;margin-top:4px;">'
-            f'<span style="color:{GREY_TEXT};">{escape(k)}</span>'
-            f'<span style="color:#1f2937;font-weight:600;">{escape(v)}</span>'
-            '</div>'
+def _utc_timestamp() -> str:
+    """규격 timestamp (AI 처리 완료 시각, ISO 8601 UTC)"""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _request_time_text() -> str:
+    """[1] 패널 요청 시점 카드 표기 (KST)"""
+    return format_kst(datetime.now(timezone.utc), with_tz=False)
+
+
+def _render_hero(mountain: dict | None, user: profile.UserProfile | None) -> None:
+    if mountain and user:
+        summary = (
+            f'{mountain["mountain_name"]} 코스 {mountain["course_count"]}건을 '
+            f'{user.label} 프로필로 평가해 상위 3건을 반환'
+            '<br />DTO-5(산행 중 재추천)와 별개인 산행 시작 시 추천 규격'
         )
-        for k, v in rows
+    else:
+        summary = (
+            '산 선택 시 요청(mountain_id)과 응답(top3_courses) 구조를 보여주는 화면'
+            '<br />코스 참조표 연결 대기'
+        )
+    render_scenario_header(
+        eyebrow="DTO-6 COURSE RECOMMENDATION",
+        title="산행 시작 시 코스 추천 (DTO-6)",
+        summary_html=summary,
     )
-    return (
-        f'<div style="background:#fff;border:1.5px solid {border};border-radius:14px;'
-        'padding:16px 18px;flex:1;min-width:0;">'
-        f'<span style="display:inline-block;background:{badge_bg};color:{badge_color};'
-        f'border-radius:999px;padding:2px 10px;font-size:0.75rem;font-weight:700;">{rank}위 추천</span>'
-        f'<div style="font-size:1.02rem;font-weight:700;color:{GREEN_DARK};margin-top:8px;">'
-        f'{escape(str(course.get("name", "-")))}</div>'
-        f'{rows_html}'
-        '</div>'
+
+
+def _render_waiting() -> None:
+    """코스 참조표 미연결 시 안내"""
+    render_soft_notice(
+        "코스 참조표가 연결되지 않았습니다. "
+        "python Dashboard/tools/build_course_ref.py <DTO-2 JSON 폴더> <오르다AI_100대명산.xlsx> 를 "
+        "1회 실행하면 Dashboard/assets/courses 에 참조표가 생성됩니다."
     )
 
 
 def render_dto6_page() -> None:
-    """DTO-6 응답 뷰어 골격 페이지 렌더링"""
-    st.markdown(
-        (
-            '<div class="scenario-hero">'
-            '<div class="scenario-hero-eyebrow">DTO-6 VIEWER</div>'
-            '<h1 class="scenario-hero-title">산행 시작 시 코스 추천 (DTO-6)</h1>'
-            '<div class="scenario-hero-sub">'
-            '산 선택 시 요청과 응답(top3_courses) 구조를 보여주는 골격 화면'
-            '<br />서버 연동 전 예시 데이터 표시, 8/26 시연 시 safe-api 응답 연결 자리'
-            '</div>'
-            '</div>'
-            '<div style="height:24px;"></div>'
-        ),
-        unsafe_allow_html=True,
-    )
+    """DTO-6 화면 렌더링 (main.py의 ?page=dto6 진입점)"""
+    from dto6.sidebar import render_dto6_sidebar
 
-    st.markdown(
-        '<a href="?page=scenario" target="_self" style="color:#2e6b35;font-weight:600;">← 시나리오 선택으로</a>',
-        unsafe_allow_html=True,
-    )
+    render_sidebar_topbar("?page=dto6")
 
-    render_subsection("요청 (앱 → 서버)", first=True)
-    st.markdown(
-        (
-            '<div class="panel-description">사용자가 산을 선택하면 앱이 서버에 보내는 요청 필드입니다. '
-            'DTO-5의 course_recommendation(산행 중 재추천)과 별개인 산행 시작 시 추천 규격입니다.</div>'
-        ),
-        unsafe_allow_html=True,
-    )
-    req = spec.SAMPLE_REQUEST
-    st.markdown(
-        '<div style="display:flex;gap:12px;">'
-        + _field_bubble("mountain_id", req["mountain_id"], "산 식별자")
-        + _field_bubble("mountain_name", req["mountain_name"], "산 이름")
-        + '</div>',
-        unsafe_allow_html=True,
-    )
+    if not course_ref.available():
+        render_dto6_sidebar()
+        render_anchor("dto6-top")
+        _render_hero(None, None)
+        _render_waiting()
+        return
 
-    render_subsection("응답 (서버 → 앱)")
-    st.markdown(
-        (
-            '<div class="panel-description">모델이 개인 프로필과 산 정보를 바탕으로 추천 코스 3건을 반환합니다. '
-            '아래 값은 코스 DB 연계 전 구조 표시용 예시입니다.</div>'
-        ),
-        unsafe_allow_html=True,
-    )
-    res = spec.SAMPLE_RESPONSE
-    st.markdown(
-        '<div style="display:flex;gap:12px;margin-bottom:14px;">'
-        + _field_bubble("code", res["code"], "응답 상태")
-        + _field_bubble("msg", res["msg"])
-        + _field_bubble("type", res["type"], "코스 추천 응답 식별 값")
-        + '</div>',
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        '<div style="display:flex;gap:12px;">'
-        + "".join(
-            _course_card(rank, course)
-            for rank, course in enumerate(res["top3_courses"], start=1)
+    mountain, profile_key = render_dto6_sidebar()
+    user = profile.preset(profile_key)
+
+    render_anchor("dto6-top")
+    _render_hero(mountain, user)
+
+    if not mountain:
+        _render_waiting()
+        return
+
+    meta = course_ref.meta()
+    popular_low = float(meta.get("popular_p05", 0.0))
+    popular_high = float(meta.get("popular_p95", 1.0))
+    courses = course_ref.courses_of(mountain["mountain_id"])
+    if not courses:
+        render_soft_notice(
+            f"{mountain['mountain_name']}의 코스 경로가 참조표에 없습니다. 다른 산을 선택해 주세요."
         )
-        + '</div>',
-        unsafe_allow_html=True,
-    )
+        return
 
-    st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)
-    render_json_expander(res, title="DTO-6 응답 JSON 상세 보기")
+    scored = spec.rank_courses(courses, user, popular_low, popular_high)
+    request = spec.build_request(mountain["mountain_id"], mountain["mountain_name"])
+    timestamp = _utc_timestamp()
+    response = spec.build_response(scored, timestamp)
+
+    st.markdown('<div style="height:44px;"></div>', unsafe_allow_html=True)
+
+    render_anchor("dto6-request-panel")
+    panels.render_request_panel(mountain, user, request, _request_time_text())
+
+    render_anchor("dto6-feature-panel")
+    st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
+    panels.render_feature_panel(scored, user, meta)
+
+    render_anchor("dto6-model-panel")
+    st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
+    panels.render_model_panel(scored, user)
+
+    render_anchor("dto6-whatif-panel")
+    st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
+    panels.render_whatif_panel(courses, user, popular_low, popular_high)
+
+    render_anchor("dto6-map-panel")
+    st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
+    panels.render_map_panel(scored)
+
+    render_anchor("dto6-output-panel")
+    st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
+    panels.render_output_panel(scored, response, user)

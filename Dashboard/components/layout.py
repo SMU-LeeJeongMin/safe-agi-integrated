@@ -1392,6 +1392,14 @@ def inject_global_css() -> None:
         [data-testid="stSidebar"] [data-testid="stRadio"] label p {
             color: #ffffff !important;
         }
+        /* expander 흰 카드 안의 위젯은 위 흰 글씨 규칙에서 제외한다.
+           (DTO-6 사이드바의 프로필 토글처럼 흰 배경 위에 라디오를 두는 경우
+            흰 글씨가 되어 항목 이름이 보이지 않는 문제 방지) */
+        [data-testid="stSidebar"] [data-testid="stExpander"] [data-testid="stWidgetLabel"] p,
+        [data-testid="stSidebar"] [data-testid="stExpander"] [data-testid="stCheckbox"] p,
+        [data-testid="stSidebar"] [data-testid="stExpander"] [data-testid="stRadio"] label p {
+            color: #31333f !important;
+        }
         /* 진초록 바탕 위 슬라이더: 핸들 흰색, 트랙 세이지, 값 표기는 흰색 */
         [data-testid="stSidebar"] [data-testid="stSlider"] div[role="slider"] {
             background-color: #ffffff !important;
@@ -2088,6 +2096,35 @@ def render_scenario_select_page() -> None:
         unsafe_allow_html=True,
     )
 
+    # 산행 시작 시 코스 추천 (DTO-6) — 산행 중 시나리오와 성격이 달라 앞단에 별도 구획
+    dto6_card = _scenario_paper_card_html(
+        code="DTO-6",
+        title="산행 시작 시 코스 추천",
+        href="?page=dto6",
+        paper_eyebrow="DTO-6 COURSE RECOMMENDATION",
+        # 시나리오 카드 설명과 같은 길이감으로 한 줄 요약 (F1 카드 규격)
+        paper_desc="개인 프로필 기반 적합도 산출 → 추천 코스 3건 반환",
+        paper_meta="DTO-2 등산로망 파생 코스 398건 연동, 8/26 시연 시 safe-api 연결 자리",
+        open_label="화면 열기 →",
+        pill_label="시연 가능",
+        pill_class="green",
+    )
+    st.markdown(
+        (
+            '<div class="panel-subsection first"><span>산행 전 코스 추천 (DTO-6)</span></div>'
+            '<div class="panel-description">'
+            '앱에서 산을 선택한 시점에 개인에게 맞는 코스 3건을 반환하는 규격'
+            '</div>'
+            f'<div class="scenario-grid">{dto6_card}</div>'
+            '<div style="height:34px;"></div>'
+            '<div class="panel-subsection"><span>시나리오 9개 (DTO-5)</span></div>'
+            '<div class="panel-description">'
+            '산행 중 매 분 들어오는 워치, GPS, 환경 데이터로 위험을 판단하고 알림을 반환하는 시나리오 9종'
+            '</div>'
+        ),
+        unsafe_allow_html=True,
+    )
+
     cards: list[str] = []
     for code, title, desc, demo_ready in SCENARIOS:
         pill_label = "시연 가능" if demo_ready else "준비 중"
@@ -2126,22 +2163,14 @@ def render_scenario_select_page() -> None:
         pill_class="green",
         extra_class="monitor",
     )
-    # DTO-6 응답 뷰어 진입 카드 (산행 시작 시 코스 추천 골격 화면)
-    dto6_card = _scenario_paper_card_html(
-        code="DTO-6",
-        title="산행 시작 시 코스 추천 뷰어",
-        href="?page=dto6",
-        paper_eyebrow="DTO-6 VIEWER",
-        paper_desc="산 선택 시 요청(mountain_id) → 응답(top3_courses) 구조를 보여주는 골격 화면",
-        paper_meta="서버 연동 전 예시 데이터 표시, 8/26 시연 시 safe-api 연결 자리",
-        open_label="화면 열기 →",
-        pill_label="골격",
-        pill_class="gray",
-    )
     st.markdown(
         (
-            '<div style="height:18px;"></div>'
-            f'<div class="scenario-grid">{monitor_card}{dto6_card}</div>'
+            '<div style="height:34px;"></div>'
+            '<div class="panel-subsection"><span>실시간 위험 판단</span></div>'
+            '<div class="panel-description">'
+            '세션 유입값을 실시간 스트림으로 관찰하고 이벤트 주입으로 위험 반응을 확인하는 화면'
+            '</div>'
+            f'<div class="scenario-grid">{monitor_card}</div>'
         ),
         unsafe_allow_html=True,
     )

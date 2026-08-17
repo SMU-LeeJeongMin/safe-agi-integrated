@@ -11,7 +11,7 @@ import pandas as pd
 from core import rulebook
 from core import dto5_spec
 from dto6 import spec as dto6_spec
-from scenarios.scenario_kit import ScenarioView, WhatIfMetric, fmt, user_info_items
+from scenarios.scenario_kit import MapTarget, ScenarioView, WhatIfMetric, fmt, user_info_items
 from utils.explanation import to_float
 
 
@@ -399,6 +399,8 @@ A1_VIEW = ScenarioView(
         1: ("DTO-1 Input Panel", "사용자 위치, 워치 입력, 지형, 위험 POI가 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
         3: ("Model Explanation Panel", "공간 점수, 보정 점수, 대표값과 최종 판단 근거를 보여주는 panel"),
     },
+    # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
+    map_target=MapTarget(label="위험 지점 (낙석, 낭떠러지)", radius_column="dist_to_hazard_m"),
 )
 
 
@@ -758,6 +760,8 @@ F4_VIEW = ScenarioView(
         1: ("DTO-1 Input Panel", "코스 상태, 생체 부담, 체력 및 누적 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
         3: ("Model Explanation Panel", "코스 부담 점수와 종합 점수, 코스 판정 근거를 보여주는 panel"),
     },
+    # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
+    map_target=MapTarget(label="코스 목표 지점", radius_column="remaining_dist_m"),
 )
 
 
@@ -1124,6 +1128,8 @@ A2_VIEW = ScenarioView(
         1: ("DTO-1 Input Panel", "출몰 정보, 행동 및 생체, 시간대 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
         3: ("Model Explanation Panel", "구역 점수와 종합 점수, 경고 판정 근거를 보여주는 panel"),
     },
+    # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
+    map_target=MapTarget(label="야생동물 출몰 지점", radius_column="dist_to_sighting_m"),
 )
 
 
@@ -1483,6 +1489,9 @@ E1_VIEW = ScenarioView(
         3: ("Model Explanation Panel", "이상 점수와 에스컬레이션 점수, 승격 판정 근거를 보여주는 panel"),
         4: ("What-If Simulating Panel", "충격과 무응답 값을 바꿨을 때 에스컬레이션이 어떻게 달라지는지 확인하는 panel"),
     },
+    # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
+    map_target=MapTarget(label="구조 요청 전송 위치",
+                        pending_note="E1은 별도 대상 지점이 없고 현재 위치 자체가 보호자와 119로 전송되는 값입니다. 전송 이력은 서버 영역입니다."),
 )
 
 
@@ -1797,6 +1806,8 @@ F3_VIEW = ScenarioView(
         3: ("Model Explanation Panel", "여유 소진 점수와 하산 권고 판정 근거를 보여주는 panel"),
         4: ("What-If Simulating Panel", "여유 시간과 하산 속도를 바꿨을 때 하산 권고가 어떻게 달라지는지 확인하는 panel"),
     },
+    # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
+    map_target=MapTarget(label="하산 완료 지점", radius_column="descent_dist_m"),
 )
 
 
@@ -2156,6 +2167,9 @@ F2_VIEW = ScenarioView(
         1: ("DTO-1 Input Panel", "생체, 심리, 환경, 체력 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
         3: ("Model Explanation Panel", "복합 점수와 종합 점수, 회복 산행 권고 근거를 보여주는 panel"),
     },
+    # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
+    map_target=MapTarget(label="추천 쉼터 (nearest_shelter)",
+                        pending_note="규격 5.6 nearest_shelter가 null 상태입니다. DTO-3 쉼터 POI가 연계되면 쉼터까지 거리를 반경으로 표시합니다."),
 )
 
 
