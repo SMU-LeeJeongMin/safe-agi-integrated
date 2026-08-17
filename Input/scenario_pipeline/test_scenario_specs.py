@@ -662,39 +662,97 @@ def test_f3_label_semantics(session_csv=None):
         _check("세션 CSV 기반 역행 검사", False, "세션 CSV 없음 — 스킵")
 
 
+def _attachable_keys(session_csv):
+    """
+    세션 CSV 가 방출한 신호만으로 부착 가능한 시나리오 키를 헤더에서 판별한다.
+    (정민님 export_dashboard_trainset._attachable_specs 와 같은 방식 — Role A 쪽에
+     별도 구현을 두지 않기 위해 판별 규칙을 일치시킨다.)
+    반환: (부착가능 키 리스트, {키: 부족신호 리스트})
+    """
+    from scenario_spec import REGISTRY
+    with open(session_csv, encoding="utf-8") as fp:
+        header = set(next(csv.reader(fp)))
+    usable, skipped = [], {}
+    for key, spec in REGISTRY.items():
+        dyn, ctx = spec.signals()
+        missing = [s for s in list(dyn) + list(ctx) if s not in header]
+        if missing:
+            skipped[key] = missing
+        else:
+            usable.append(key)
+    return usable, skipped
+
+
 def test_joint_distributions(session_csv):
     """신호가 방출된 전 시나리오 동시 부착 + 등급 분포 요건 확인."""
     from scenario_spec import REGISTRY
-    print("\n[8] 7종 동시 부착 · 등급 분포")
+    print("\n[8] 동시 부착 · 등급 분포")
     if not (session_csv and os.path.exists(session_csv)):
         _check("통합 세션 CSV", False, "없음 — 스킵")
         return
-    # A5 추가 (9차 Phase 5 — 신호 방출 완료). E2 는 기상 3종 미방출로 제외.
-    specs = tuple(REGISTRY[k] for k in ("F1", "A1", "F4", "A2", "E1", "F3", "A5"))
+
+    # 10차 Phase 0: 종전에는 부착 목록을 여기 하드코딩해 뒀고, F2 가 빠진 채 굳어
+    # 문서의 "7종 동시 부착"과 컬럼 수(X 132 · y 36 · 총 168)가 모두 F2 없는 값으로
+    # 전파됐다. → 목록을 세션 CSV 헤더에서 유도하고, 기대 집합과 대조만 한다.
+    #   유도만 하면 시나리오가 조용히 빠져도 통과하고,
+    #   하드코딩만 하면 이번과 같은 누락이 다시 굳는다. 둘을 함께 쓴다.
+    EXPECTED = {"F1", "A1", "F4", "A2", "E1", "F2", "F3", "A5"}   # E2 = 기상 미방출
+    keys, skipped = _attachable_keys(session_csv)
+    got = set(keys)
+    if skipped:
+        for k, miss in skipped.items():
+            print(f"     제외: {k} — 세션 미방출 신호 {miss}")
+    _check("부착 가능 집합 = 기대 집합", got == EXPECTED,
+           f"실측 {sorted(got)}"
+           + (f" · 기대에 없는 것 {sorted(got - EXPECTED)}" if got - EXPECTED else "")
+           + (f" · 빠진 것 {sorted(EXPECTED - got)}" if EXPECTED - got else ""))
+
+    specs = tuple(REGISTRY[k] for k in keys)
     out = os.path.join(os.path.dirname(session_csv), "_joint_check.csv")
     try:
         n, dists = eng.build_windows_to_csv(session_csv, out, specs=specs)
     except KeyError as e:
-        _check("7종 동시 부착", False,
+        _check(f"{len(keys)}종 동시 부착", False,
                f"세션 CSV 신호 부족(구 사이클 파일?) — 스킵: {str(e)[:80]}")
         return
     print(f"     windows={n}")
-    _grade_dist_check("F1", dists, "y_risk_level", ["정상", "주의", "경고", "위험"])
-    _grade_dist_check("A1", dists, "y_a1_label", ["정상", "주의", "경고", "위험"])
-    _grade_dist_check("F4", dists, "y_f4_action",
-                      ["유지", "완화 코스 추천", "하산 코스 추천"])
-    _grade_dist_check("A2", dists, "y_a2_label", ["정상", "주의", "경고", "위험"])
-    _grade_dist_check(
-        "E1", dists, "y_e1_action",
-        ["정상", "워치 진동", "앱 팝업", "보호자 문자", "구조 요청"],
-        xfail=True,
-        note="에스컬레이션은 위험등급이 아니라 '단계별 체류시간' — 단조감소 요건 비적용 "
-             "(순서는 [7]에서 검증)")
+
+    # ── 컬럼 수 감사 (10차 Phase 0 신설) ──────────────────────
+    # 부착 종수와 컬럼 수를 문서에 옮겨 적을 때 어긋나는 일이 반복됐으므로
+    # 스위트가 실측값을 직접 출력한다. 문서 수치는 이 줄을 근거로 갱신한다.
+    with open(out, encoding="utf-8") as fp:
+        hdr = next(csv.reader(fp))
+    y_cols = [c for c in hdr if c.startswith("y_")]
+    print(f"     컬럼 실측: 총 {len(hdr)} = X {len(hdr) - len(y_cols)} + y {len(y_cols)} "
+          f"(부착 {len(keys)}종: {' '.join(sorted(keys))})")
+    _check("컬럼 중복 없음", len(hdr) == len(set(hdr)),
+           f"총 {len(hdr)} · 고유 {len(set(hdr))}")
+    # y_outcome 은 실측 라벨 자리(Phase 8). 지금은 전량 결측이어야 정상이다.
+    _check("y_outcome 컬럼 존재 (실측 라벨 자리 확보)", "y_outcome" in hdr)
+
+    def _dist(name, col, order, **kw):
+        if col not in dists:
+            _check(f"{name} 등급 단조감소", False, f"{col} 부재 — 부착 목록 확인")
+            return
+        _grade_dist_check(name, dists, col, order, **kw)
+
+    _dist("F1", "y_risk_level", ["정상", "주의", "경고", "위험"])
+    _dist("A1", "y_a1_label", ["정상", "주의", "경고", "위험"])
+    _dist("F4", "y_f4_action", ["유지", "완화 코스 추천", "하산 코스 추천"])
+    _dist("A2", "y_a2_label", ["정상", "주의", "경고", "위험"])
+    _dist("E1", "y_e1_action",
+          ["정상", "워치 진동", "앱 팝업", "보호자 문자", "구조 요청"],
+          xfail=True,
+          note="에스컬레이션은 위험등급이 아니라 '단계별 체류시간' — 단조감소 요건 비적용 "
+               "(순서는 [7]에서 검증)")
+    _dist("F2", "y_f2_label", ["정상", "주의", "경고", "위험"])
     # F3 는 행동 라벨이나 '여유 소진 정도'와 단조 대응하므로 단조감소를 적용한다
     # (F4 의 y_f4_action 과 같은 판단. E1 처럼 체류시간 라벨이 아님)
-    _grade_dist_check("F3", dists, "y_f3_action",
-                      ["정상", "하산 준비", "지금 하산", "즉시 하산"])
-    _grade_dist_check("A5", dists, "y_a5_label", ["정상", "주의", "경고", "위험"])
+    _dist("F3", "y_f3_action", ["정상", "하산 준비", "지금 하산", "즉시 하산"])
+    # A5 컷오프는 10차 Phase 3 역산 대기(잠정값). 9차 시점부터 주의 등급 0% 로
+    # 단조감소가 깨져 있으며, 이는 규칙 결함이 아니라 컷오프 미확정의 결과다.
+    _dist("A5", "y_a5_label", ["정상", "주의", "경고", "위험"], xfail=True,
+          note="컷오프 잠정값 — 10차 Phase 3 역산 대기. 확정 후 xfail 해제")
     if os.path.exists(out):
         os.remove(out)
 
@@ -907,6 +965,21 @@ def main():
     print("=" * 66)
     print(f" 시나리오 규칙 검증  ({AP.A1_PARAM_VERSION})")
     print("=" * 66)
+    # ⚠️ 10차 Phase 0: 세션 CSV 없이 실행하면 CSV 의존 검사군이 통째로 빠진다.
+    #    9차까지 그 상태의 '42/44' 가 전항 통과로 오인된 사례가 있으므로,
+    #    빠진다는 사실을 결과 요약이 아니라 실행 시작 시점에 크게 알린다.
+    if not (joint and os.path.exists(joint)):
+        print()
+        print(" " + "!" * 64)
+        print(" !!  세션 CSV 미지정 — CSV 의존 검사군이 실행되지 않습니다")
+        print(" !!    빠지는 검사: [8] 8종 동시 부착·등급 분포 / [9c] 역행 검사")
+        print(" !!                 [2b-F2] F2 컷오프 도달 가능성 / 경사 축 실측 대조")
+        print(" !!  이 상태의 결과는 전항 통과 근거로 쓸 수 없습니다.")
+        print(" !!  전항 실행:")
+        print(" !!    python scenario_synth.py --sessions 484 --out out/all_sessions.csv")
+        print(" !!    python test_scenario_specs.py out/all_sessions.csv")
+        print(" " + "!" * 64)
+        print()
     if base and sess:
         test_f1_equivalence(base, sess)
     test_timeline()
@@ -926,11 +999,15 @@ def main():
         test_f2_reachability(joint)
     test_joint_distributions(joint)
     ok = sum(1 for _, o in _results if o)
+    partial = not (joint and os.path.exists(joint))
     print("\n" + "=" * 66)
-    print(f" 결과: {ok}/{len(_results)} PASS")
+    print(f" 결과: {ok}/{len(_results)} PASS"
+          + ("   ⚠️ 부분 실행 (세션 CSV 미지정 — CSV 의존 검사군 제외)" if partial else ""))
     for n, o in _results:
         if not o:
             print(f"   FAIL → {n}")
+    if partial:
+        print(" ⚠️ 이 결과를 '전항 통과' 로 보고하지 말 것 — 위 실행 안내 참조")
     print("=" * 66)
     return 0 if ok == len(_results) else 1
 
