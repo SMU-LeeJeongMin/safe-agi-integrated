@@ -312,6 +312,172 @@ def test_e1():
 
 
 # ══════════════════════════════════════════════════════════
+#  [2b-slope] slope_deg 축 발동 가능성 (A1 · F4 · A5 공통)
+# ══════════════════════════════════════════════════════════
+#  [2b-F2]의 축 발동 검사를 slope_deg 를 쓰는 세 시나리오로 복제한 것.
+#  Phase 4 §2-③ 에서 드러난 문제 — 합성 고도장의 slope_deg 는 중위 5.7° 로
+#  거의 상수인데 세 시나리오의 SLOPE_LO 는 10~25° 다. 축이 사실상 죽어 있다.
+#  실측 앵커(사고 31,526행 경사 중위 19.5° · p95 33.0°)와 3.4배 어긋난다.
+#  상수를 바꾸면 A1(승인) · F4(컷오프 확정)에 파급되므로 xfail 로 노출만 한다.
+SLOPE_ANCHOR_MEDIAN_DEG = 19.5    # MEASURED: 사고 31,526행
+SLOPE_ANCHOR_P95_DEG = 33.0
+
+
+def test_slope_axis(session_csv):
+    import csv as _csv
+    import numpy as _np
+    import a1_params as A1P
+    import f4_params as F4P
+    import a5_params as A5P
+    print("\n[2b-slope] slope_deg 축 발동 가능성 (A1·F4·A5)")
+    if not session_csv or not os.path.exists(session_csv):
+        print("     (세션 CSV 없음 — 생략)")
+        return
+    rows = list(_csv.DictReader(open(session_csv, encoding="utf-8")))
+    sl = _np.array([float(r["slope_deg"]) for r in rows])
+    print(f"     세션 slope_deg  중위 {_np.median(sl):.2f}° · p95 "
+          f"{_np.percentile(sl,95):.2f}° · max {sl.max():.2f}°")
+    print(f"     실측 사고지점    중위 {SLOPE_ANCHOR_MEDIAN_DEG}° · p95 "
+          f"{SLOPE_ANCHOR_P95_DEG}°  → 합성 고도장이 "
+          f"{SLOPE_ANCHOR_MEDIAN_DEG/_np.median(sl):.1f}배 완만")
+    cases = [("A1", A1P.SLOPE_LO, A1P.SLOPE_HI, 0.20),
+             ("F4", F4P.SLOPE_LO, F4P.SLOPE_HI, 0.50),
+             ("A5", A5P.SLOPE_LO, A5P.SLOPE_HI, 0.20)]
+    for sid, lo, hi, w in cases:
+        frac = _np.clip((sl - lo) / (hi - lo), 0.0, 1.0)
+        zero = float((frac == 0).mean())
+        _check(f"축 발동 가능 {sid}.slope_deg (가중 {w})", zero < 0.95,
+               f"LO={lo} HI={hi} → 기여 0 인 분 {zero*100:.2f}% · "
+               f"평균 기여 {frac.mean():.4f} · 실현 최대 {frac.max():.3f}",
+               xfail=(zero >= 0.95))
+    print("     ⚠️ 원인은 상수가 아니라 합성 고도장이다. F2-3(고도 축)·착수메모 §3"
+          "(좌표계)과 뿌리가 같으므로 '대상 산 범위' 한 안건으로 결정한다.")
+
+
+# ══════════════════════════════════════════════════════════
+#  E2 순서 수용 (기상 급변 × 사용자 이상 동시 → E-Call)
+# ══════════════════════════════════════════════════════════
+#  E1 과 같은 '단계' 라벨이므로 단조감소(분포) 대신 순서(단조 비감소)를 수용 기준으로 쓴다.
+#  단 기상이 회복되면 등급 하강은 정당한 완화다(F3 (b) 와 같은 처리).
+def test_e2():
+    from scenario_spec import E2, _e2_scores, _e2_level
+    import e1_params as EP
+    import e2_params as E2P
+    print("\n[10] E2 기상 급변 × 사용자 이상 동시 (E-Call)")
+    print(f"     ⚠️ 정박점 상태: {E2P.E2_ANCHOR_STATUS}")
+    print(f"     컷오프 {E2P.CUT_L1}/{E2P.CUT_L2}/{E2P.CUT_L3} [PENDING · 구조검증 전용] "
+          f"· joint = sqrt(user·weather)")
+
+    n, t_user = 14, 6
+    wxr = np.clip(np.linspace(0.0, 0.95, n), 0, 1)          # 기상 단조 악화
+    wxd = np.concatenate([np.zeros(3), np.arange(n - 3, dtype=float) * 5.0])
+    lit = np.zeros(n)
+    hrz = np.full(n, 0.8); hrz[t_user:] = 4.2               # 사용자 이상 발생
+    nomot = np.zeros(n); nomot[t_user:] = np.minimum(np.arange(n - t_user), 12.0)
+    sig = {"weather_risk_score": wxr, "weather_deterioration_dur_min": wxd,
+           "lightning_flag": lit, "hr_z_personal": hrz,
+           "no_motion_dur_min": nomot, "hour_of_day": np.full(n, 15)}
+    sc = _e2_scores(sig)
+    rep = E2.rep_fn(sc); lv0 = _e2_level(rep)
+    feats = {"lightning_flag__max": lit, "weather_deterioration_dur_min__max": wxd}
+    lab = E2.override_fn({"y_ee_level": lv0}, rep, feats, sc)
+    seq = np.asarray(lab["y_ee_level"], int)
+    for t in range(n):
+        mark = " ←사용자 이상 발생" if t == t_user else ""
+        print(f"     t={t:>2} 기상 {wxr[t]:.2f} 지속 {wxd[t]:>4.0f}분 hr_z {hrz[t]:.1f} "
+              f"무동작 {nomot[t]:>2.0f}분 | user {sc['y_ee1'][t]:.3f} wx {sc['y_ee2'][t]:.3f} "
+              f"joint {rep[t]:.3f} gate {int(sc['y_ee_gate'][t])} → level {seq[t]} "
+              f"{lab['y_ee_action'][t]}{mark}")
+
+    gate = np.asarray(sc["y_ee_gate"], int)
+    # 두 축의 임계 통과 시점이 다르다(사용자 t=6, 기상 t=7). E-Call 은 '동시' 요건이므로
+    # t_user 가 아니라 gate 가 2 가 되는 첫 분에서 발동해야 한다.
+    t_both = int(np.argmax(gate >= E2P.MIN_AXES_FOR_ECALL))
+    _check("이상 없는 초기 구간 정상(level 0)", bool((seq[:3] == 0).all()),
+           f"{[int(v) for v in seq[:3]]}")
+    _check(f"단일 축만 이상인 구간(t<{t_both})에서 E-Call 미발동",
+           bool((seq[:t_both] < 3).all()), f"{[int(v) for v in seq[:t_both]]}")
+    _check(f"2축 동시(t={t_both}, 기상 {wxr[t_both]:.2f} ≥ {E2P.WX_RISK_THRESHOLD}) "
+           f"→ E-Call 조건 발동(level 3)",
+           bool(seq[t_both] == 3 and seq[t_both - 1] < 3))
+    _check("에스컬레이션 단조 비감소 (기상 미회복 구간)",
+           bool((np.diff(seq) >= 0).all()), f"{[int(v) for v in seq]}")
+
+    # 단일 축 단독 불변식 — 곱 게이트가 산술로 막는지 확인
+    for name, u, w in (("사용자 이상 단독", 1.0, 0.0), ("기상 급변 단독", 0.0, 1.0)):
+        z = np.zeros(3)
+        s2 = _e2_scores({"weather_risk_score": np.full(3, w),
+                         "weather_deterioration_dur_min": np.full(3, 60.0 * w),
+                         "lightning_flag": z,
+                         "hr_z_personal": np.full(3, EP.Z_MAX * u),
+                         "no_motion_dur_min": np.full(3, EP.NO_MOTION_REF_MIN * u),
+                         "hour_of_day": np.full(3, 15)})
+        r = E2.rep_fn(s2)
+        lv = E2.override_fn({"y_ee_level": _e2_level(r)}, r,
+                            {"lightning_flag__max": z}, s2)["y_ee_level"]
+        _check(f"{name}으로 등급 발동 불가 — joint {r[0]:.3f} < 주의컷 {E2P.CUT_L1}",
+               bool(r[0] < E2P.CUT_L1 and np.asarray(lv, int).max() == 0))
+
+    # 낙뢰 하드룰 — 생체 무관 발동
+    z = np.zeros(4)
+    s3 = _e2_scores({"weather_risk_score": np.full(4, 0.10),
+                     "weather_deterioration_dur_min": z, "lightning_flag": np.ones(4),
+                     "hr_z_personal": np.full(4, 0.5), "no_motion_dur_min": z,
+                     "hour_of_day": np.full(4, 15)})
+    r3 = E2.rep_fn(s3)
+    lv3 = np.asarray(E2.override_fn({"y_ee_level": _e2_level(r3)}, r3,
+                                    {"lightning_flag__max": np.ones(4)}, s3)["y_ee_level"], int)
+    _check(f"낙뢰 하드룰 → level ≥ 2 (점수 {r3[0]:.3f} 는 정상 대역인데도 발동)",
+           bool((lv3 >= 2).all()))
+
+    # 하드룰이 조용히 무동작하지 않는지 — F3 결함 ① 유형 재발 방지
+    try:
+        E2.override_fn({"y_ee_level": _e2_level(r3)}, r3, {}, s3)
+        _check("하드룰 집계 컬럼 누락 시 즉시 실패(_require_feats)", False, "예외 미발생")
+    except KeyError as e:
+        _check("하드룰 집계 컬럼 누락 시 즉시 실패(_require_feats)",
+               "lightning_flag__max" in str(e))
+
+    # descent_warning reason 중재 (F3 와 같은 DTO-5 필드)
+    reason = lab["y_ee_descent_reason"]
+    ok = all((reason[t] == E2P.DESCENT_REASON) == (seq[t] >= E2P.DESCENT_REASON_PRIORITY_LEVEL)
+             for t in range(n))
+    _check(f"descent_warning reason 은 level ≥ {E2P.DESCENT_REASON_PRIORITY_LEVEL} 에서만 "
+           f"'{E2P.DESCENT_REASON}'", ok)
+    _check("descent 라벨이 F3 스케일과 동일 집합",
+           set(E2P.DESCENT_LABEL.values()) == {"정상", "하산 준비", "지금 하산", "즉시 하산"})
+
+    # 기상 회복 시 하강 허용 — E1 역행 버그와 성격이 다르다(정당한 완화)
+    wxr2 = np.array([0.2, 0.5, 0.9, 0.9, 0.4, 0.1]); m = len(wxr2)
+    s4 = _e2_scores({"weather_risk_score": wxr2,
+                     "weather_deterioration_dur_min": np.array([0., 10, 30, 40, 5, 0]),
+                     "lightning_flag": np.zeros(m), "hr_z_personal": np.full(m, 4.2),
+                     "no_motion_dur_min": np.full(m, 6.0), "hour_of_day": np.full(m, 15)})
+    r4 = E2.rep_fn(s4)
+    lv4 = np.asarray(E2.override_fn({"y_ee_level": _e2_level(r4)}, r4,
+                                    {"lightning_flag__max": np.zeros(m)}, s4)["y_ee_level"], int)
+    print(f"     기상 회복 궤적 {[float(v) for v in wxr2]} → level {[int(v) for v in lv4]}")
+    _check("기상 회복 시 등급 하강 허용 (정당한 완화)",
+           bool(lv4[2] >= 3 and lv4[-1] < lv4[2]))
+
+    # 오라클 방향 sanity — 양 축 동시 상승 스윕
+    k = 6
+    u = np.linspace(0, 1, k)
+    s5 = _e2_scores({"weather_risk_score": u,
+                     "weather_deterioration_dur_min": u * E2P.WX_DETERIOR_REF_MIN,
+                     "lightning_flag": np.zeros(k),
+                     "hr_z_personal": u * EP.Z_MAX,
+                     "no_motion_dur_min": u * EP.NO_MOTION_REF_MIN,
+                     "hour_of_day": np.full(k, 15)})
+    r5 = E2.rep_fn(s5)
+    print(f"     동시 상승 스윕 {' → '.join(f'{v:.3f}' for v in r5)}")
+    _check(f"동시 상승 스윕 y 단조 증가 — {r5[0]:.3f} → {r5[-1]:.3f}",
+           bool((np.diff(r5) >= 0).all() and r5[-1] > r5[0]))
+    _check("스윕이 4등급 전부를 관통 — 등급 " + str(sorted(set(_e2_level(r5).tolist()))),
+           sorted(set(_e2_level(r5).tolist())) == [0, 1, 2, 3])
+
+
+# ══════════════════════════════════════════════════════════
 #  F3 수용 시나리오 (일몰 → 하산 권고)  · 컷오프 [제안] 검산
 # ══════════════════════════════════════════════════════════
 #  margin = min_to_sunset − expected_descent_min
@@ -497,18 +663,19 @@ def test_f3_label_semantics(session_csv=None):
 
 
 def test_joint_distributions(session_csv):
-    """5개 시나리오 동시 부착 + 등급 분포 요건 확인."""
+    """신호가 방출된 전 시나리오 동시 부착 + 등급 분포 요건 확인."""
     from scenario_spec import REGISTRY
-    print("\n[8] 6종 동시 부착 · 등급 분포")
+    print("\n[8] 7종 동시 부착 · 등급 분포")
     if not (session_csv and os.path.exists(session_csv)):
         _check("통합 세션 CSV", False, "없음 — 스킵")
         return
-    specs = tuple(REGISTRY[k] for k in ("F1", "A1", "F4", "A2", "E1", "F3"))
+    # A5 추가 (9차 Phase 5 — 신호 방출 완료). E2 는 기상 3종 미방출로 제외.
+    specs = tuple(REGISTRY[k] for k in ("F1", "A1", "F4", "A2", "E1", "F3", "A5"))
     out = os.path.join(os.path.dirname(session_csv), "_joint_check.csv")
     try:
         n, dists = eng.build_windows_to_csv(session_csv, out, specs=specs)
     except KeyError as e:
-        _check("6종 동시 부착", False,
+        _check("7종 동시 부착", False,
                f"세션 CSV 신호 부족(구 사이클 파일?) — 스킵: {str(e)[:80]}")
         return
     print(f"     windows={n}")
@@ -527,6 +694,7 @@ def test_joint_distributions(session_csv):
     # (F4 의 y_f4_action 과 같은 판단. E1 처럼 체류시간 라벨이 아님)
     _grade_dist_check("F3", dists, "y_f3_action",
                       ["정상", "하산 준비", "지금 하산", "즉시 하산"])
+    _grade_dist_check("A5", dists, "y_a5_label", ["정상", "주의", "경고", "위험"])
     if os.path.exists(out):
         os.remove(out)
 
@@ -748,6 +916,8 @@ def main():
     test_f4()
     test_a2()
     test_e1()
+    test_e2()
+    test_slope_axis(sess)
     test_f3()
     test_f3_reachability()
     test_f3_label_semantics(joint)

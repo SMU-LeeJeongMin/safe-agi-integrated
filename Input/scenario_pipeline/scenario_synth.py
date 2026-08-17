@@ -44,6 +44,7 @@ import a2_params as AP2
 import e1_params as EP
 import f3_params as F3P
 import f2_params as F2P
+import a5_params as A5P
 import kasi_sunset as KASI
 
 # ── 아키타입: 어느 시나리오를 발동시키는가 ────────────────
@@ -62,6 +63,11 @@ ARCHETYPES = [
     #      생체는 부분 부하로 묶여 있으므로 F1 경고 대역에 들어가지 않는다.
     ("f2_moderate",        0.12, "F2",  None),   # 주의 대역 (복합 부하 경미)
     ("f2_combined",        0.08, "F2",  None),   # 경고~위험 대역 (복합 부하 누적)
+    # A5 — 사고 클러스터 접근. 목표거리는 a5_params 반경에서 역산했다.
+    #      R_CLUSTER_OUTER=300 → 근접 정규화 구간, R_CLUSTER_INNER=50 → 하드룰 발동.
+    #      두 대역을 나눠 배치해야 하드룰과 연속 점수가 각각 검증된다(A1 2종 배치와 동일).
+    ("cluster_edge",       0.10, "A5",  (120.0, 260.0)),  # 반경 내·핵심 밖
+    ("cluster_core",       0.07, "A5",  (18.0, 42.0)),    # 핵심 반경 진입 → 하드룰
 ]
 
 # 전 시나리오 신호 (엔진이 스펙 합집합으로 골라 쓴다)
@@ -75,10 +81,11 @@ DYN = ["hr_mean_bpm", "hr_ratio_maxhr", "hr_z_personal", "spo2_min_pct",
        "impact_g", "impact_peak_g", "impact_recency_min",
        "no_motion_dur_min", "no_response_dur_min",
        "min_to_sunset", "expected_descent_min", "descent_speed_mpm",
-       "sunset_margin_min"]
+       "sunset_margin_min", "dist_to_accident_cluster_m"]
 CTX = ["cumulative_min", "heat_index", "accident_prior", "age_risk_weight",
        "fitness_level", "past_load",
-       "sighting_recency_h", "animal_risk_grade", "hour_of_day"]
+       "sighting_recency_h", "animal_risk_grade", "hour_of_day",
+       "accident_cluster_density", "accident_severity"]
 META = ["session_id", "minute_idx", "persona_name", "age", "gender", "situation",
         "active_scenario", "user_lat", "user_lon", "altitude_m", "hazard_type",
         "label_origin", "param_versions",
@@ -93,6 +100,8 @@ ANCHORS = {
     "F4_fitness_level": "PENDING (국민체력100 체력분포 확인 대기)",
     "F4_trail_difficulty": "PENDING (trail_links×trail_nodes×mountains 유도 대기)",
     "A2_sighting": "PENDING (야생동물 출몰 데이터 미확보 — 구조 검증용)",
+    "A5_cluster_attr": "MEASURED (사고 31,526행 → 439 클러스터 density·severity 결합분포)",
+    "A5_cluster_coord": "PLACEHOLDER (좌표계 불일치 — 세션 궤적 기준 배치, 실좌표 매핑 별건)",
     "A2_animal_grade": "PENDING (동물 위험등급 safe_db 부재 — 외부 확보 필요)",
     "E1_impact": "PENDING (낙상 실측 없음, 공개 낙상 3종 상업 라이선스 제외)",
     "E1_no_response": "PENDING (앱 응답 로그 없음 — iNavi 필수)",
@@ -243,11 +252,20 @@ def _trail_arc_length(tlat, tlon):
 #    되므로 교체. 실효 암전(≈19:30) 이후 입산은 1% 미만으로 둔다 — 드물지만 실재하는
 #    경우이며, 학습 표본으로는 --focus F3 보강셋에서 확보한다.
 #    국립공원 입산 시각 통계 확보 시 실분포로 대체(별건 과제).
-_START_HOURS = np.arange(6, 20)
-_START_W = np.array([3, 8, 12, 14, 13, 10, 8, 6, 5, 4, 2, 1, 0.5, 0.2], float)
+# ⚠️ 상한 18시 → 17시 (9차 Phase 5). 18·19시 입산은 가중 0.7% 인데도 F3 '즉시 하산'
+#    라벨의 최대 공급원이었다(타 아키타입 즉시 하산 280분 중 266분). 일반 등산 세션의
+#    입산 시각으로 18시 이후는 야간 산행이며 별도 시나리오다. F3 자기 아키타입은
+#    입산시각을 목표 margin 에서 역산하므로 이 분포를 쓰지 않아 영향받지 않는다.
+_START_HOURS = np.arange(6, 18)
+_START_W = np.array([3, 8, 12, 14, 13, 10, 8, 6, 5, 4, 2, 1], float)
 _START_W = _START_W / _START_W.sum()
-# A2 박명 시간대 — 새벽(5·6시) 4 : 해질녘(17·18시) 1
-_A2_TWILIGHT_HOURS = [5, 5, 5, 5, 6, 6, 6, 6, 17, 18]
+# A2 박명 시간대 — 새벽(5·6시) 4 : 해질녘(17시) 1
+#   ⚠️ 저녁 18시 제외 (9차 Phase 5). 18시 입산은 45분 뒤 18:45 이고 하산 소요를 더하면
+#      박명 종료를 넘어간다 — 이는 A2(야생동물 출몰)가 아니라 F3(야간 산행) 사건이다.
+#      A2 는 '박명 대역에 산에 있는' 상태만 필요하므로 17시 입산으로 충족된다.
+#      실측 근거: F3 '즉시 하산' 우발 공급의 78~98%(시드별)가 wildlife_zone 이었고,
+#      이 때문에 F3 단조감소가 시드 4개 중 2개에서 깨졌다.
+_A2_TWILIGHT_HOURS = [5, 5, 5, 5, 6, 6, 6, 6, 17, 17]
 
 
 def _session_sighting(rng, lat, lon, active):
@@ -320,7 +338,12 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
     rem = n_sessions - int(quota.sum())
     if rem > 0:                        # 잔여는 소수부가 큰 순서로 배분(결정적)
         frac = probs * n_sessions - np.floor(probs * n_sessions)
-        for i in np.argsort(-frac)[:rem]:
+        # ⚠️ kind="stable" 필수. 가중치가 같은 아키타입은 소수부도 같아지고(예: A1
+        #    off_trail_approach 0.10 == A5 cluster_edge 0.10 → frac 0.428571 동일),
+        #    기본 정렬(introsort)은 불안정하므로 numpy 버전·플랫폼에 따라 잔여 1건이
+        #    다른 아키타입으로 간다. 실제로 두 환경에서 31/32 가 뒤바뀌어 학습셋이
+        #    바이트 단위로 재현되지 않았다. stable 이면 ARCHETYPES 선언 순서로 고정된다.
+        for i in np.argsort(-frac, kind="stable")[:rem]:
             quota[i] += 1
     plan = np.repeat(np.arange(len(ARCHETYPES)), quota)
     plan = plan[rng.permutation(len(plan))]      # 순서만 추첨(세션 순서 편향 방지)
@@ -329,9 +352,16 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
     os.makedirs(os.path.dirname(out_csv) or ".", exist_ok=True)
     counts = {a[0]: 0 for a in ARCHETYPES}
     clamped = 0   # F3 입산시각 역산이 허용 범위에서 잘린 건수(목표 margin 미달성)
+    # [결함 수정] 모듈 docstring 이 meta.f3_risk_from_other_archetypes 에 감사 기록한다고
+    #   적어 두었으나 구현이 없었다. 이 누락 때문에 F3 '즉시 하산' 의 대부분이 타
+    #   아키타입의 우발적 늦은 입산에서 나온다는 사실이 드러나지 않았고, 아키타입을
+    #   추가할 때마다 단조감소 요건이 흔들렸다(시드 4개 중 2개 실패). 이제 기록한다.
+    #   판정 경계는 F3 하드룰과 동일하게 margin ≤ 0(일몰 전 하산 불가)을 쓴다.
+    f3_incidental = {}
     pv = (f"{AP.A1_PARAM_VERSION}|{FP.F4_PARAM_VERSION}|"
           f"{AP2.A2_PARAM_VERSION}|{EP.E1_PARAM_VERSION}|"
-          f"{F3P.F3_PARAM_VERSION}|{F2P.F2_PARAM_VERSION}")
+          f"{F3P.F3_PARAM_VERSION}|{F2P.F2_PARAM_VERSION}|"
+          f"{A5P.A5_PARAM_VERSION}")
 
     with open(out_csv, "w", newline="", encoding="utf-8") as fp:
         w = csv.DictWriter(fp, fieldnames=cols); w.writeheader()
@@ -348,7 +378,10 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                     else int(rng.choice(_START_HOURS, p=_START_W)))
 
             # ── 궤적 (A1 아키타입만 이탈) ──
-            lat, lon = A1S.build_track(rng, ctx, (name, 0.0, target_rng), n_min)
+            # A5 는 이탈 시나리오가 아니므로 궤적 이탈을 걸지 않는다. target_rng 는
+            # 클러스터 배치 목표거리로만 쓴다(A1 의 POI 접근 목표거리와 의미가 다르다).
+            trk_target = None if active == "A5" else target_rng
+            lat, lon = A1S.build_track(rng, ctx, (name, active, trk_target), n_min)
             alt = A1S.altitude_field(lat, lon, ctx["hz_lat"], ctx["hz_lon"], trail_lon0)
 
             # ── A1 공간 신호 ──
@@ -361,6 +394,31 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                                     radius_m=A1S.ACC_RADIUS_M,
                                     cap=A1S.ACC_DENSITY_CAP)
             agew = float(age_risk_weight(age, ctx["age_risk_table"])[0])
+
+            # ── A5 공간 신호 ──
+            # 클러스터를 궤적 기준으로 배치한다(이탈 없음 — A5 는 지정로가 다발 구간을
+            # 지나는 시나리오다). A5 아키타입이 아니면 R_CLUSTER_OUTER 밖으로 보내
+            # A5 가 침묵하게 한다 — 없으면 타 시나리오 세션에서 A5 가 함께 발동한다.
+            # ⚠️ 공유 rng 를 쓰면 안 된다. A5 추첨을 공유 스트림에 끼우면 그 뒤의 모든
+            #    신호(생체·일몰·부하)가 밀려서 **타 시나리오의 등급 분포가 바뀐다.**
+            #    실제로 F3 단조감소가 깨졌다(지금 하산 1.08% < 즉시 하산 1.22%).
+            #    세션별 독립 스트림을 파생해 기존 시나리오의 실현값을 보존한다.
+            rng_a5 = np.random.default_rng((int(seed) * 1_000_003 + sid) ^ 0xA5A5)
+            cl_target = (float(rng_a5.uniform(*target_rng)) if active == "A5"
+                         else float(rng_a5.uniform(*A1S.CLUSTER_FAR_RANGE_M)))
+            cl_lat, cl_lon = A1S.place_session_cluster(rng_a5, lat, lon, cl_target)
+            cl_dist, _, _ = nearest_hazard(lat, lon,
+                                           np.array([cl_lat]), np.array([cl_lon]))
+            cl_d_attr, cl_s_attr = A1S.sample_cluster_attrs(
+                rng_a5, ctx, high_density=(name == "cluster_core"))
+            # ⚠️ density·severity 를 무조건 방출하면 A5 가 '근접' 없이 발동한다.
+            #    검산: prox=0 이어도 0.25·1.000 + 0.10·0.893 = 0.339 > 주의컷 0.25.
+            #    F2 결함 ⑩(단일 축 단독으로 상위 등급)과 같은 유형이다.
+            #    두 신호는 '근접한 클러스터의 속성' 이므로 반경 밖에서는 정의되지 않는다
+            #    → R_CLUSTER_OUTER 밖에서 0 으로 게이팅한다(스펙 수식은 건드리지 않음).
+            in_range = cl_dist <= A5P.R_CLUSTER_OUTER
+            cl_dens = np.where(in_range, cl_d_attr, 0.0)
+            cl_sev = np.where(in_range, cl_s_attr, 0.0)
 
             # ── F4 신호 ──
             past_load = float(np.clip(rng.beta(2, 4) + (0.25 if active == "F4" else 0), 0, 1))
@@ -568,6 +626,9 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                     "slope_deg": round(float(slope[t]), 3),
                     "approaching_flag": float(appr[t]),
                     "accident_density": round(float(dens[t]), 4),
+                    "dist_to_accident_cluster_m": round(float(cl_dist[t]), 2),
+                    "accident_cluster_density": round(float(cl_dens[t]), 4),
+                    "accident_severity": round(float(cl_sev[t]), 4),
                     "remaining_dist_m": round(float(remaining[t]), 1),
                     "trail_difficulty": round(float(trail_diff[t]), 4),
                     "dist_to_sighting_m": round(float(d_sight[t]), 2),
@@ -596,17 +657,49 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             "max_hr_method": A1S.MAX_HR_METHOD,
             "archetype_counts": counts, "param_versions": pv,
             "f3_start_clock_clamped": clamped,
+            "f3_risk_from_other_archetypes": dict(
+                sorted(f3_incidental.items(), key=lambda kv: -kv[1])),
             "focus": focus or None,
             "focus_boost": (focus_boost if focus else None),
             "distribution_requirement": ("면제(보강셋 — 의도적 편향)" if focus
                                         else "등급 분포 단조감소 적용"),
             "a1_profile": AP.A1_PROFILE,
             "label_origin": "SCENARIO_VIRTUAL", "anchor_origin": ANCHORS,
-            "ready_for_training": ["F1", "A1", "F4", "F3", "F2"],
-            "structural_only": ["A2", "E1"]}
+            **_scenario_status(cols)}
     json.dump(meta, open(os.path.splitext(out_csv)[0] + "_meta.json", "w",
                          encoding="utf-8"), ensure_ascii=False, indent=2)
     return out_csv, meta
+
+
+def _scenario_status(emitted_cols):
+    """시나리오 상태를 scenario_spec 에서 유도한다.
+
+    [결함 수정] 이 목록은 8차부터 문자열 리터럴로 박혀 있었다. 그래서 A5 를 추가했을 때
+      structural_only 에 반영되지 않아 meta 가 A5 를 조용히 누락한 상태였다.
+      '정의만 되고 참조 0건'(RECOVERY_ADVISE_LEVEL) · '조용한 기본값 낙하'(SEVERITY_WEIGHT)
+      와 같은 부류이므로 유도값으로 바꾼다.
+    또 신호가 방출되지 않은 시나리오를 structural_only 에 섞지 않고 **별 항목으로 분리**한다.
+      두 상태는 의미가 다르다 — 전자는 '스펙은 검증 가능하나 정박점 미확보',
+      후자는 '세션 CSV 에 입력 신호 자체가 없어 학습셋 생성이 불가'.
+    """
+    import scenario_spec as SS
+    have = set(emitted_cols)
+    ready, structural, missing = [], [], {}
+    for sid, spec in SS.REGISTRY.items():
+        dyn, ctx = spec.signals()
+        need = [k for k in list(dyn) + list(ctx) if k not in have]
+        if need:
+            missing[sid] = need
+        elif sid in SS.READY:
+            ready.append(sid)
+        else:
+            structural.append(sid)
+    order = list(SS.REGISTRY)
+    key = lambda v: order.index(v)
+    return {"ready_for_training": sorted(ready, key=key),
+            "structural_only": sorted(structural, key=key),
+            "signals_not_emitted": {k: missing[k] for k in sorted(missing, key=key)}}
+
 
 
 def main():
@@ -627,6 +720,9 @@ def main():
     print(f"wrote {path}")
     print(f"  archetypes: {meta['archetype_counts']}")
     print(f"  학습 가능: {meta['ready_for_training']} / 구조 검증만: {meta['structural_only']}")
+    if meta.get("signals_not_emitted"):
+        for sid, need in meta["signals_not_emitted"].items():
+            print(f"  · 신호 미방출: {sid} — {', '.join(need)}")
     if meta.get("focus"):
         print(f"  ⚠️ 보강셋(focus={meta['focus']}, x{meta['focus_boost']}) — "
               f"분포 요건 {meta['distribution_requirement']}")

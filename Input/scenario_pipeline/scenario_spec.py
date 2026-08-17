@@ -46,6 +46,7 @@ import e1_params as EP
 import f2_params as F2P
 import f3_params as F3P
 import a5_params as A5P
+import e2_params as E2P
 
 # F1 기본 신호 — 기존 코드 호환용으로 이름 유지
 DYNAMIC_SIGNALS = ["hr_mean_bpm", "hr_ratio_maxhr", "hr_z_personal",
@@ -714,10 +715,117 @@ A5 = ScenarioSpec(
 )
 
 
+# ══════════════════════════════════════════════════════════════════
+#  E2 · 기상 급변 + 사용자 이상 동시 → E-Call   (상수: e2_params)
+# ══════════════════════════════════════════════════════════════════
+#  점수 컬럼은 y_ee1/y_ee2/y_ee_joint/y_ee_gate — y_e2 는 F1 소유이므로 재사용 금지.
+#  동시성을 가중합이 아니라 곱(기하평균) 게이트로 표현한다(e2_params 판단 3).
+#    user    = 0.50·hr_z_n + 0.50·no_motion_n        (E1 W_ER1 에서 impact 제거·재정규화)
+#    weather = 0.75·weather_risk + 0.25·deterior_n   (E1 W_ER2 의 '지속' 항 0.25 계승)
+#    joint   = sqrt(user · weather)                  ← 한쪽이 0 이면 0
+#  낙뢰는 연속 점수에 넣지 않고 하드룰 전용(이중계상 회피 · 판단 4).
+#  ⚠️ lightning_flag / weather_deterioration_dur_min 은 하드룰이 __max 를 참조하므로
+#     반드시 required_dynamic 이어야 한다(context 로 분류하면 조용히 무동작 — F3 결함 ①).
+# ------------------------------------------------------------------
+E2_DYNAMIC = ["weather_risk_score", "weather_deterioration_dur_min",
+              "lightning_flag", "hr_z_personal", "no_motion_dur_min"]
+E2_CONTEXT = ["hour_of_day"]
+
+
+def _e2_scores(sig):
+    # 사용자 이상 축 — 원신호에서 다시 계산한다. F1 의 y_e1 컬럼을 읽지 않는다(순환참조).
+    hr = _clipv(sig["hr_z_personal"] / EP.Z_MAX)
+    nomot = _clipv(sig["no_motion_dur_min"] / EP.NO_MOTION_REF_MIN)
+    wu = E2P.W_E2_USER
+    user = _clipv(wu["hr"] * hr + wu["no_motion"] * nomot)
+
+    # 기상 축
+    wxr = _clipv(sig["weather_risk_score"])
+    wxd = _clipv(sig["weather_deterioration_dur_min"] / E2P.WX_DETERIOR_REF_MIN)
+    ww = E2P.W_E2_WEATHER
+    weather = _clipv(ww["risk"] * wxr + ww["duration"] * wxd)
+
+    # 동시성 결합 — 분 단위 오라클로 계산해야 한다.
+    # sqrt(max(u)·max(w)) ≠ max(sqrt(u·w)) 이므로 window max 는 joint 에 직접 걸어야 한다.
+    joint = _clipv(np.sqrt(user * weather))
+
+    # 축 발동 개수 — 하드룰(2축 동시)에서 쓰기 위해 점수로 내보내 window max 를 통과시킨다.
+    gate = ((wxr >= E2P.WX_RISK_THRESHOLD).astype(float)
+            + ((sig["hr_z_personal"] >= EP.HR_Z_THRESHOLD)
+               | (sig["no_motion_dur_min"] >= EP.NO_MOTION_MIN_THRESHOLD)).astype(float))
+    return {"y_ee1": _rnd4(user), "y_ee2": _rnd4(weather),
+            "y_ee_joint": _rnd4(joint), "y_ee_gate": gate}
+
+
+def _e2_rep(ws):
+    # 대표값은 joint 단독. max(user, weather) 를 쓰면 단일 축 단독 발동이 되살아난다.
+    return ws["y_ee_joint"]
+
+
+def _e2_level(rep):
+    lv = np.zeros(rep.shape, dtype=int)
+    lv[rep >= E2P.CUT_L1] = 1
+    lv[rep >= E2P.CUT_L2] = 2
+    lv[rep >= E2P.CUT_L3] = 3
+    return lv
+
+
+def _e2_action(rep):
+    return np.vectorize(lambda v: E2P.ESCALATION_LABEL[int(v)], otypes=[object])(
+        _e2_level(rep))
+
+
+def _e2_override(labels, rep, feats, win_scores):
+    """
+    적용 순서: 낙뢰 → 2축 동시.
+      · 낙뢰 감지                    → level ≥ 2 (생체 무관 하산 권고)
+      · 기상 급변 AND 사용자 이상     → level ≥ 3 (E-Call 조건 발동 = 검증표 통과 기준)
+    descent_warning 은 F3 와 같은 DTO-5 필드이므로 라벨 스케일을 F3 체계로 사상하고
+    reason 우선순위를 함께 내보낸다(정민님 인계).
+    """
+    lv = np.asarray(labels["y_ee_level"], dtype=int).copy()
+
+    if E2P.HARD_RULE_LIGHTNING:
+        _require_feats("E2", "낙뢰 감지 → 하산 권고", feats, "lightning_flag__max")
+        lit = np.asarray(feats["lightning_flag__max"]) > 0
+        lv[lit] = np.maximum(lv[lit], 2)
+
+    if E2P.HARD_RULE_SIMULTANEOUS:
+        gate = np.asarray(win_scores.get("y_ee_gate", np.zeros_like(rep)))
+        both = gate >= E2P.MIN_AXES_FOR_ECALL
+        lv[both] = np.maximum(lv[both], 3)
+
+    labels["y_ee_level"] = lv
+    labels["y_ee_action"] = np.vectorize(
+        lambda v: E2P.ESCALATION_LABEL[int(v)], otypes=[object])(lv)
+    labels["y_ee_descent"] = np.vectorize(
+        lambda v: E2P.DESCENT_LABEL[int(v)], otypes=[object])(lv)
+    labels["y_ee_descent_reason"] = np.where(
+        lv >= E2P.DESCENT_REASON_PRIORITY_LEVEL, E2P.DESCENT_REASON, "")
+    return labels
+
+
+E2 = ScenarioSpec(
+    id="E2", score_fn=_e2_scores,
+    score_output_cols=["y_ee1", "y_ee2", "y_ee_joint", "y_ee_gate"],
+    rep_fn=_e2_rep,
+    grades=[("y_ee_level", _e2_level), ("y_ee_action", _e2_action),
+            ("y_ee_descent", lambda rep: np.vectorize(
+                lambda v: E2P.DESCENT_LABEL[int(v)], otypes=[object])(_e2_level(rep))),
+            ("y_ee_descent_reason", lambda rep: np.where(
+                _e2_level(rep) >= E2P.DESCENT_REASON_PRIORITY_LEVEL,
+                E2P.DESCENT_REASON, ""))],
+    required_dynamic=E2_DYNAMIC, required_context=E2_CONTEXT,
+    override_fn=_e2_override, rep_col="y_ee_rep",
+    note=("기상 급변 × 사용자 이상 동시성(곱 게이트). E1 의 하위 조건부가 아니다 — "
+          f"충격·응답 신호를 쓰지 않는다. ⚠️ {E2P.E2_ANCHOR_STATUS}"),
+)
+
+
 REGISTRY = {"F1": F1, "A1": A1, "F4": F4, "A2": A2, "E1": E1,
-            "F2": F2, "F3": F3, "A5": A5}
+            "F2": F2, "F3": F3, "A5": A5, "E2": E2}   # 9종 완성
 
 # 정박점이 확보된(=모델 학습에 바로 쓸 수 있는) 시나리오만 추린 뷰
 READY = {"F1": F1, "A1": A1, "F4": F4, "F3": F3, "F2": F2}
-# 구조 검증용(정박점/신호 미확보) — F2·A5 는 synth 신호 방출 전까지 여기.
-STRUCTURAL_ONLY = {"A2": A2, "E1": E1, "A5": A5}
+# 구조 검증용(정박점/신호 미확보) — E2 는 기상 3종 신호 미방출로 여기.
+STRUCTURAL_ONLY = {"A2": A2, "E1": E1, "A5": A5, "E2": E2}
