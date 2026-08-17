@@ -261,6 +261,16 @@ def _render_live_area(
             mountain_name = _nearest_mountain(user_lat, user_lon)
             if mountain_name:
                 legend.append(("icon:#1f7a5a:▲", mountain_name))
+            # 주변 안전 지점(POI) 층: 현재 위치 반경 이내만 표시
+            # (DB pois는 읽기 전용 조회, 표시 값은 시연용 예시 병행)
+            from monitor.poi_layer import poi_map_points
+
+            poi_points, poi_legend = poi_map_points(
+                user_lat, user_lon, session_key=str(target)
+            )
+            if poi_points:
+                points = poi_points + points  # 현재 위치 점이 위에 그려지게 뒤에 배치
+                legend.extend(poi_legend)
             shelter = fatigue.get("nearest_shelter")
             if isinstance(shelter, dict) and shelter.get("lat") is not None:
                 shelter_name = shelter.get("name") or "쉼터"

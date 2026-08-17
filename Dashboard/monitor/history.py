@@ -344,11 +344,12 @@ def _render_risk_history_compare(
     list_col, chart_col = st.columns([0.95, 2.05], gap="medium")
     with list_col:
         if records:
+            # 알림 목록과 동일 규격: "시각, 최고 등급, 알림 N건" (기록 번호 미표기)
             selected_order = st.radio(
                 f"기록 목록 ({len(records)}건)",
                 list(by_order.keys()),
                 format_func=lambda o: (
-                    f"기록 {o} ({by_order[o]['situation']}), "
+                    f"{by_order[o]['situation']}, "
                     f"최고 {by_order[o]['peak']}, 알림 {by_order[o]['alerts']}건"
                 ),
                 key=f"monitor_history_sel::{scenario_id}::{target}",
@@ -371,18 +372,42 @@ def _render_risk_history_compare(
         if record is not None:
             fig.add_trace(go.Scatter(
                 x=list(range(len(record["risk"]))), y=record["risk"], mode="lines",
-                name=f"기록 {record['order']} ({record['situation']})",
+                name=f"과거 산행 ({record['situation']})",
                 line={"width": 2, "color": LINE_NORMAL},
             ))
-        # 이번 산행 = 진초록 단일 선, 과거 기록 = 연한 초록(#a3b285, 10분 평균 색과 동일)
+        # 이번 산행 = [3] 대표 위험도 흐름과 동일하게 등급 구간색 선, 과거 기록 = 연한 초록
         def _zone_of(value):
             v = value or 0.0
             return 0 if v < 0.5 else 1 if v < 0.65 else 2 if v < 0.85 else 3
 
+        ZONE_LINE = ("#b7d7c6", "#f2d98f", "#eec18c", "#e08282")
+        runs: list[tuple[int, list[int], list[float | None]]] = []
+        cur_zone: int | None = None
+        run_x: list[int] = []
+        run_y: list[float | None] = []
+        for i in range(1, len(xs_cur)):
+            z = _zone_of(ys_cur[i])
+            if z != cur_zone:
+                if run_x:
+                    runs.append((cur_zone, run_x, run_y))
+                cur_zone = z
+                run_x = [xs_cur[i - 1]]
+                run_y = [ys_cur[i - 1]]
+            run_x.append(xs_cur[i])
+            run_y.append(ys_cur[i])
+        if run_x:
+            runs.append((cur_zone, run_x, run_y))
+        for z, rx, ry in runs:
+            fig.add_trace(go.Scatter(
+                x=rx, y=ry, mode="lines", showlegend=False,
+                line={"width": 3, "color": ZONE_LINE[z or 0]},
+                hovertemplate="%{x}분차 %{y:.4f}<extra></extra>",
+            ))
+        # 범례 전용 항목: 현재 등급의 구간색 표시
+        legend_zone = _zone_of(ys_cur[-1] if ys_cur else None)
         fig.add_trace(go.Scatter(
-            x=xs_cur, y=ys_cur, mode="lines", name="이번 산행",
-            line={"width": 3, "color": LINE_CURRENT},
-            hovertemplate="%{x}분차 %{y:.4f}<extra></extra>",
+            x=[None], y=[None], mode="lines", name="이번 산행",
+            line={"width": 3, "color": ZONE_LINE[legend_zone]},
         ))
         # 알림 시점 세모 표시 — [3] 대표 위험도 흐름과 동일 (해당 등급 글씨색, 아래 방향 세모)
         grade_ink = ("#16734f", "#8a5900", "#a8571a", "#7a1f1f")
@@ -404,10 +429,10 @@ def _render_risk_history_compare(
             yanchor="bottom", font={"size": 13, "color": LINE_NORMAL},
         )
         fig.update_layout(
-            title={"text": "산행 전체 위험도 추이 비교" if record is not None else "대표 위험도 흐름",
-                   "font": {"size": 20}},
-            height=340,
-            margin={"l": 8, "r": 8, "t": 104, "b": 8},
+            title={"text": "전체 산행 위험 등급 비교" if record is not None else "대표 위험도 흐름",
+                   "font": {"size": 20}, "y": 0.97, "yanchor": "top"},
+            height=352,
+            margin={"l": 8, "r": 8, "t": 120, "b": 8},
             plot_bgcolor="#ffffff", font={"size": 16},
             legend={"orientation": "h", "x": 0, "xanchor": "left", "y": 1.06, "yanchor": "bottom"},
         )

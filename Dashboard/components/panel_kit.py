@@ -463,7 +463,13 @@ def render_location_map(
             if "minute" not in rec:
                 rec["minute"] = None
             records.append(rec)
-        scatter_df = pd.DataFrame(records)
+        all_df = pd.DataFrame(records)
+        if "marker" not in all_df.columns:
+            all_df["marker"] = None
+        # marker 글자(예: POI 세모 "▲")가 지정된 점은 점 대신 글자 마커로 표시
+        marker_mask = all_df["marker"].astype(str).str.len() > 0
+        marker_df = all_df[marker_mask & all_df["marker"].notna()].copy()
+        scatter_df = all_df[~(marker_mask & all_df["marker"].notna())].copy()
 
         # 라벨이 있는 점만 위에 작은 글씨 표시 (알림 지점의 등급 표기 등)
         text_df = scatter_df[scatter_df["label"].astype(str).str.len() > 0].copy()
@@ -496,6 +502,22 @@ def render_location_map(
                 get_alignment_baseline="bottom",
             ),
         ]
+        if len(marker_df):
+            # POI 글자 마커 층 (세모 등). 색은 점과 동일하게 color 필드 사용
+            layers.append(
+                pdk.Layer(
+                    "TextLayer",
+                    id="map-markers",
+                    data=marker_df,
+                    get_position="[lon, lat]",
+                    get_text="marker",
+                    get_size=20,
+                    get_color="color",
+                    get_text_anchor="middle",
+                    get_alignment_baseline="center",
+                    pickable=True,
+                )
+            )
 
         if circle is not None and to_float_or_none(circle.get("radius")) and float(circle["radius"]) > 0:
             radius_df = pd.DataFrame([circle])
