@@ -37,7 +37,70 @@ _REPO = os.environ.get("SAFE_AGI_REPO", _DEFAULT_REPO)
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
 
-from Model.maml.tasks import synth_session, load_base_session          # 모듈 A
+# ── 모듈 A (효준님) — 구 F1 체인의 단일 차단점 ──────────────────
+# 10차 Phase 0 확인: input 브랜치 단독 재생성이 막히는 지점은 이 import 한 곳뿐이다
+# (persona_sampler 의 동일 import 는 try/except + fallback 으로 이미 방어됨).
+# Model/maml/ 은 main·feat/maml 에만 있으므로, 통합 전 환경에서는 ImportError 의
+# 원인이 드러나지 않아 "재생성 체인 전체가 죽었다" 로 오진되기 쉽다 → 진단을 붙인다.
+#
+# ⚠️ 기준 공식 경고: tasks.Persona.max_hr 은 Fox(220−age) 다. 신 파이프라인
+#    (scenario_pipeline/a1_session_synth.py)은 Tanaka(208−0.7·age)로 전환됐으므로
+#    이 체인 산출물과 신 파이프라인 산출물은 **기준이 다르다**. 구 체인을 되살릴
+#    경우 MAX_HR_BASE(아래) · tasks.Persona.max_hr · persona_sampler.max_hr 세 곳을
+#    함께 Tanaka 로 맞춰야 하며, 그 작업은 10차 Phase 4(F1 정본 이전)와 동일 범위다.
+try:
+    from Model.maml.tasks import synth_session, load_base_session      # 모듈 A
+except ImportError as _e:
+    raise ImportError(
+        "Model.maml.tasks 를 찾을 수 없습니다 — 구 F1 세션 체인의 단일 차단점입니다.\n"
+        f"  원인: {_e}\n"
+        f"  탐색한 저장소 루트: {_REPO}\n"
+        "  Model/maml/ 은 main·feat/maml 브랜치에만 있고 input 에는 없습니다.\n"
+        "  해결 경로 3가지:\n"
+        "    (1) 브랜치 통합 후 실행 (권장 — 사람 축 구현이 효준님 모듈과 갈라지지 않음)\n"
+        "    (2) SAFE_AGI_REPO 로 Model/maml/ 이 있는 작업 트리를 지정\n"
+        "    (3) 구 체인을 쓰지 않고 신 파이프라인으로 대체:\n"
+        "        cd Input/scenario_pipeline\n"
+        "        python scenario_synth.py --sessions 484 --out out/all_sessions.csv\n"
+        "        (신 파이프라인은 Model.maml 의존이 없고 Tanaka 기준입니다)"
+    ) from _e
+
+
+def _guard_base_session():
+    """
+    tasks.BASE_CSV(뼈대 세션) 부재를 build 시점에 진단한다.
+
+    10차 Phase 0 정리: `Input/F1/outputs/` 3파일은 input 브랜치가 7/21 에 삭제했다.
+    산출물은 코드로 재생성한다는 방침(`Input/F1/synth/.gitignore`)에 맞는 조치이며,
+    되살릴 대상이 **아니다**. 소비자 쪽이 새 산출물을 읽도록 바뀌는 것이 정방향이다.
+
+      · 대시보드 — 이관 완료. Dashboard/core/trainset.py 가
+        Input/scenario_pipeline/out/{all_sessions,all_windows*}.csv 를 읽는다.
+      · Model/maml/tasks.py — 아직 구 경로(BASE_CSV)를 가리킨다. Role B 결정 대기.
+      · 이 파일(구 F1 체인) — 폐기 방향. 신 파이프라인으로 대체한다.
+
+    따라서 이 진단은 "재생성하라"가 아니라 "구 체인을 쓰지 말라"를 안내한다.
+    """
+    try:
+        from Model.maml.tasks import BASE_CSV as _BASE
+    except Exception:
+        return
+    if os.path.exists(_BASE):
+        return
+    raise FileNotFoundError(
+        "뼈대 세션 CSV 가 없습니다 — 구 F1 세션 체인은 폐기 방향입니다.\n"
+        f"  기대 경로: {_BASE}\n"
+        "  이 파일은 input 브랜치가 7/21 에 삭제했습니다. 산출물은 코드로 재생성한다는\n"
+        "  방침에 따른 조치이며, 되살릴 대상이 아닙니다.\n"
+        "  대신 신 파이프라인을 쓰십시오 (Model.maml 의존 없음 · Tanaka 기준):\n"
+        "      cd Input/scenario_pipeline\n"
+        "      python scenario_synth.py --sessions 484 --out out/all_sessions.csv\n"
+        "      python test_scenario_specs.py out/all_sessions.csv\n"
+        "  Model/maml/tasks.py 의 BASE_CSV 를 새 산출물로 바꾸는 것은 Role B 결정 사항\n"
+        "  입니다(10차 Phase 4 F1 정본 이전과 함께 처리)."
+    )
+
+
 from risk_synth import PROFILES, apply_situation                       # 모듈 B
 from persona_sampler import sample_personas                            # 사람 축(국건영)
 from hr_variability import apply_hr_variability                        # 심박 변동+PAMAP2
@@ -45,7 +108,8 @@ from spo2_baseline import apply_spo2_baseline                          # SpO2 No
 from acute_anomaly import maybe_inject_spike                           # 급성 이상 5%
 from identity_origin import make_person_id, make_session_id, COLUMN_ORIGIN
 
-MAX_HR_BASE = 220.0
+MAX_HR_BASE = 220.0        # ⚠️ Fox 기준. 신 파이프라인은 Tanaka(208−0.7·age).
+                           #    구 체인 산출물은 Fox 기준물로 표기해 사용할 것.
 
 
 def build_sessions(personas=None, n_personas=20, seed0=2000,
@@ -64,6 +128,7 @@ def build_sessions(personas=None, n_personas=20, seed0=2000,
     반환: 리스트[dict] — {session_id, person_id, persona_name, age, age_band,
                           gender, situation, acute_anomaly_flag, minutes}
     """
+    _guard_base_session()      # 뼈대 CSV 부재를 진단 메시지로 (10차 Phase 0)
     base = load_base_session()
     if personas is None:
         personas = sample_personas(n=n_personas, seed=seed0)
