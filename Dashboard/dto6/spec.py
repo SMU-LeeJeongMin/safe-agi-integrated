@@ -39,8 +39,14 @@ FALLBACK_NOTICE = "3초 초과 또는 서버 오류 시 추천 코스 미표출 
 
 # 누적 상승 100m를 평지 1km로 환산 (등산 부하 환산 관례)
 ASCENT_TO_KM = 100.0
-# Naismith 규칙: 누적 상승 600m당 1시간 가산
-NAISMITH_ASCENT_M_PER_HOUR = 600.0
+
+# est_min 산출 방식
+#   Naismith 규칙(상승 600m당 1시간)을 쓰다가 safe_db 실측으로 교체 (2026-08-17)
+#   등산 세션 2,457건의 "환산 부하 1km당 실제 소요 분" 분위수
+#     하위 25% 9.2분 / 중앙값 11.4분 / 상위 25% 15.5분
+#   이 계수는 휴식과 등반 지연이 이미 포함된 실측값이므로
+#   상승 시간을 따로 더하지 않는다 (더하면 등반 시간을 이중 계상)
+EST_MIN_SOURCE = "safe_db 등산 세션 2,457건 실측 (환산 부하 1km당 소요 분)"
 
 # 적합도 가중치 (합 1.0). DTO-4 이력 학습 전 규칙 기반 초기값
 SCORE_WEIGHTS: dict[str, float] = {
@@ -98,13 +104,13 @@ def course_load_km(course: dict[str, Any]) -> float:
 
 
 def est_min(course: dict[str, Any], user: UserProfile) -> int:
-    """개인 보행 속도를 반영한 예상 소요 시간 (분, Naismith 규칙)"""
-    distance_km = float(course.get("distance_m", 0) or 0) / 1000.0
-    ascent_m = float(course.get("ascent_m", 0) or 0)
-    speed = max(1.0, float(user.speed_kmh))
-    walk_min = distance_km / speed * 60.0
-    climb_min = ascent_m / NAISMITH_ASCENT_M_PER_HOUR * 60.0
-    return int(round(walk_min + climb_min))
+    """예상 소요 시간 (분).
+
+    환산 부하 × 개인 소요 계수. 계수는 safe_db 등산 세션 실측 분위수이며
+    휴식과 등반 지연이 포함된 값이라 상승 시간을 따로 더하지 않는다
+    """
+    per_km = max(1.0, float(user.minutes_per_load_km))
+    return int(round(course_load_km(course) * per_km))
 
 
 def score_items(course: dict[str, Any], user: UserProfile,

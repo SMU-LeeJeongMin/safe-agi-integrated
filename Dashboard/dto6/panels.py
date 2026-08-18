@@ -142,7 +142,7 @@ def render_request_panel(mountain: dict, user: profile.UserProfile, request: dic
         (
             f"개인 프로필 ({user.label})",
             [
-                ("소화 가능 부하", f"환산 {user.load_capacity_km:.0f} km", "거리 km와 누적 상승 m / 100을 합한 환산 부하 기준"),
+                ("소화 가능 부하", f"환산 {user.load_capacity_km:.1f} km", "거리 km와 누적 상승 m / 100을 합한 환산 부하 기준"),
                 ("선호 난이도", f"{user.pref_difficulty:.1f} / 5", "규격 difficulty 척도의 선호 지점"),
                 ("허용 평균 경사", f"{user.slope_tolerance:.0f} 도", "이 값을 넘으면 지형 적합 점수가 감점됨"),
             ],
@@ -151,7 +151,8 @@ def render_request_panel(mountain: dict, user: profile.UserProfile, request: dic
             "시간과 속도",
             [
                 ("확보 산행 시간", f"{user.available_min}분", "예상 소요 시간이 이 값을 넘으면 시간 적합 점수가 급감"),
-                ("보행 속도", f"{user.speed_kmh:.1f} km/h", "est_min 산출에 쓰는 평지 환산 보행 속도"),
+                ("환산 1km당 소요", f"{user.minutes_per_load_km:.1f} 분",
+                 "safe_db 등산 세션 실측 계수. est_min = 환산 부하 × 이 값"),
             ],
         ),
     ]
@@ -262,7 +263,7 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
             f"{best['load_km']:.1f} km",
             "거리와 누적 상승을 하나의 부하 값으로 환산. 개인 소화 가능 부하와 직접 비교하기 위한 feature",
             "거리 km + 누적 상승 m / 100",
-            f"소화 가능 {user.load_capacity_km:.0f}km의 {best['load_km'] / max(1.0, user.load_capacity_km):.0%}",
+            f"소화 가능 {user.load_capacity_km:.1f}km의 {best['load_km'] / max(1.0, user.load_capacity_km):.0%}",
         ),
     ]
     st.markdown(f'<div class="feat2-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
@@ -281,7 +282,7 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
     reasons = [
         (
             f'환산 부하 <b>{best["load_km"]:.1f}km</b>, 소화 가능 부하 '
-            f'{user.load_capacity_km:.0f}km의 <b>{load_ratio:.0%}</b>로 '
+            f'{user.load_capacity_km:.1f}km의 <b>{load_ratio:.0%}</b>로 '
             f'가장 잘 맞는 지점({spec.LOAD_TARGET_RATIO:.0%}) 근처',
             False,
         ),
@@ -370,7 +371,7 @@ def render_model_panel(scored: list[dict], user: profile.UserProfile) -> None:
     )
     steps = [
         _step_feat2_card("Step 1. 부하 환산", [
-            ("환산 부하 / 소화 가능 부하", f"{best['load_km']:.1f} / {user.load_capacity_km:.0f} km"),
+            ("환산 부하 / 소화 가능 부하", f"{best['load_km']:.1f} / {user.load_capacity_km:.1f} km"),
             ("부하 비율", f"{ratio:.2f}"),
             ("목표 비율", f"{spec.LOAD_TARGET_RATIO:.2f}"),
             ("곡선 폭", f"σ {spec.LOAD_SIGMA:.2f}"),
@@ -449,7 +450,7 @@ WHATIF_METRICS = [
     ("선호 난이도", "", (1.0, 5.0), 0.5, "pref_difficulty", "{:.1f}"),
     ("허용 경사", "도", (8.0, 40.0), 1.0, "slope_tolerance", "{:.0f}"),
     ("산행 시간", "분", (90.0, 480.0), 10.0, "available_min", "{:.0f}"),
-    ("보행 속도", "km/h", (2.0, 6.0), 0.1, "speed_kmh", "{:.1f}"),
+    ("1km당 소요", "분", (7.0, 22.0), 0.5, "minutes_per_load_km", "{:.1f}"),
 ]
 
 # 좌우 대비 열 비율. 시나리오 [4]와 같은 구도이며 라벨이 한글 두 단어라 라벨 열만 넓힘
@@ -495,7 +496,7 @@ def render_whatif_panel(courses: list[dict], base_user: profile.UserProfile,
         pref_difficulty=changed["pref_difficulty"],
         slope_tolerance=changed["slope_tolerance"],
         available_min=int(changed["available_min"]),
-        speed_kmh=changed["speed_kmh"],
+        minutes_per_load_km=changed["minutes_per_load_km"],
     )
     base_scored = spec.rank_courses(courses, base_user, popular_low, popular_high)
     adjusted_scored = spec.rank_courses(courses, adjusted_user, popular_low, popular_high)
