@@ -1,21 +1,26 @@
 """
-DTO-5 스키마 v3 (규격서 DTO_v1.2 정합)
-=======================================
-5블록 통합 JSON: course_recommendation / risk / fatigue / descent_warning / alerts[]
-F1 시나리오는 fatigue + alerts[] 사용.
+DTO-5 스키마 v2 (전송 스키마 정본 DTO v1.5 아이나비 합의본 정합)
+================================================================
+최상위: uuid / userId / ts / user_location{lat,lon} /
+        risk{e1_biometric,e2_combined,representative} / fatigue /
+        descent_warning / course_recommendation / alerts[]
 
-규격 확정값 (docs/spec_reconciliation_v3.md):
-- risk.representative = max(e1_biometric, e2_combined)
-- fatigue.state ∈ {정상, 휴식 권고, 즉시 중단}
-- nearest_shelter: poi_id/name/lat/lon/distance_m/est_min (cate_cd 없음)
+v1.5 확정값:
+- risk 블록은 e1_biometric / e2_combined / representative 3개로 한정
+  (level/label은 규격 외 — 대시보드 하위호환용으로만 존치, [EXT] 표기)
+- representative = max(e1_biometric, e2_combined)
+- 전 알림 문구 구어체("~해요") 확정 → ALERT_TEXT 참조
+- 미사용 블록은 null
 - level 기준: 정상<0.5 / 주의0.50~0.64 / 경고0.65~0.84 / 위험0.85~1.0
+
+지원 시나리오 9종: F1 F2 F3 F4 / A1 A2 A5 / E1 E2
 """
 from dataclasses import dataclass, field
 from typing import Optional
 import datetime
 
 
-# 규격 주3: risk.level 색상 기준
+# [EXT] v1.5 규격 외 — 대시보드 하위호환 (Dashboard/utils/explanation.py가 import)
 def risk_level(representative):
     """대표 위험도 → (level_int, label)."""
     if representative >= 0.85:
@@ -124,50 +129,179 @@ F1_ALERTS = {
     2: ALERT_TEXT["fatigue_stop"],
 }
 
+# F1 level → situation 매핑 (f1_alert 호환용)
+_F1_SITUATION = {1: "fatigue_rest", 2: "fatigue_stop"}
+
+
+# ─────────────────────────────────────────────────────────────
+# E계열 무응답 단계 전이 (stage 1~4, stage 4 cap)
+# TODO(협의): 전이 임계(초)는 임시값 — 서버팀 정렬 필요
+# ─────────────────────────────────────────────────────────────
+ECALL_STAGE_THRESHOLDS_SEC = {2: 30, 3: 60, 4: 120}
+
+# TODO(협의): DTO-1 §1.4 escalation.action 참조 — 서버팀 정렬 필요
+#   (v1.5 본문 내 action 정의 모순 있음 → escalation은 optional, 기본 미포함)
+ECALL_ACTIONS = {
+    1: "notify_user",
+    2: "recheck_user",
+    3: "notify_guardian",
+    4: "call_119",
+}
+
+
+def ecall_stage(non_response_sec):
+    """무응답 경과 시간(초) → e-call stage(1~4, 4에서 cap)."""
+    if non_response_sec >= ECALL_STAGE_THRESHOLDS_SEC[4]:
+        return 4
+    if non_response_sec >= ECALL_STAGE_THRESHOLDS_SEC[3]:
+        return 3
+    if non_response_sec >= ECALL_STAGE_THRESHOLDS_SEC[2]:
+        return 2
+    return 1
+
+
+def make_escalation(non_response_sec):
+    """escalation{action, stage} 블록 (optional — 기본 미포함).
+
+    TODO(협의): DTO-1 §1.4 escalation.action 참조 — 서버팀 정렬 필요
+    """
+    stage = ecall_stage(non_response_sec)
+    return {"action": ECALL_ACTIONS[stage], "stage": stage}
+
+
+_A_LOCATION_KEYS = ("lat", "lon", "poi_id", "hazard_type")
+
+
+def make_alert(type, level, situation, **kw):
+    """v1.5 alert 객체 생성 — title/message는 ALERT_TEXT에서 situation 기준 자동 조회.
+
+    - E계열(단계형 situation)은 level을 stage로 해석해 하위 문구 조회.
+    - A계열(type이 'A'로 시작)은 location{lat,lon,poi_id,hazard_type}과
+      detour_available 인자를 요구.
+    - detail(optional dict)은 alerts[].detail에 그대로 수용.
+      공통 봉투 키: scenario_id, grade, decision_ts, evaluated, confidence,
+                    params_version, status, dedup_key
+    - escalation(optional dict {action, stage})은 기본 미포함.
+      # TODO(협의): DTO-1 §1.4 escalation.action 참조 — 서버팀 정렬 필요
+    """
+    text = ALERT_TEXT.get(situation)
+    if text is None:
+        raise KeyError(f"ALERT_TEXT에 없는 situation: {situation}")
+    if isinstance(next(iter(text)), int):  # 단계형(E계열): stage별 하위 조회
+        text = text.get(level)
+        if text is None:
+            raise KeyError(f"situation '{situation}'에 stage {level} 문구 없음")
+
+    alert = {
+        "type": type,
+        "level": level,
+        "situation": situation,
+        "title": text["title"],
+        "message": text["message"],
+    }
+
+    if str(type).upper().startswith("A"):
+        location = kw.get("location")
+        if not isinstance(location, dict) or not all(k in location for k in _A_LOCATION_KEYS):
+            raise ValueError(
+                f"A계열 alert는 location{{{','.join(_A_LOCATION_KEYS)}}} 인자가 필요해요: {situation}")
+        if "detour_available" not in kw:
+            raise ValueError(f"A계열 alert는 detour_available 인자가 필요해요: {situation}")
+        alert["location"] = {k: location[k] for k in _A_LOCATION_KEYS}
+        alert["detour_available"] = bool(kw["detour_available"])
+
+    detail = kw.get("detail")
+    if detail is not None:
+        alert["detail"] = detail
+
+    escalation = kw.get("escalation")
+    if escalation is not None:
+        alert["escalation"] = escalation
+
+    return alert
+
 
 def build_dto5(*, uuid, ts, e1_biometric, e2_combined,
                fatigue_state, fatigue_confidence, nearest_shelter=None,
                descent_required=False, descent_reason=None,
                remaining_daylight_min=None, course_recommendation=None,
-               alerts=None):
+               alerts=None,
+               userId=None, user_location=None, non_response_sec=0,
+               scenario_alerts=None, scenario_type="F1"):
     """
-    규격 정합 DTO-5 JSON 생성.
-    F1에서 채우는 값 위주, 나머지 블록은 규격 기본값.
+    DTO v1.5 정합 JSON 생성 (9종 시나리오 공용).
+    기존(F1) 호출부는 신규 인자 없이 그대로 동작 — 신규 인자는 전부 키워드 기본값.
+
+    - user_location: {lat, lon} 또는 None
+    - scenario_alerts: 시나리오 빌더가 만든 alerts 추가분 (alerts와 병합)
+    - non_response_sec: E계열에서 escalation stage 산출에 사용 (E1/E2 한정)
+    - 미사용 블록은 null (v1.5 기본값):
+      fatigue_state가 None이면 fatigue=null,
+      descent 관련 인자가 모두 비어 있으면 descent_warning=null
     """
     representative = round(max(e1_biometric, e2_combined), 4)
     lvl, label = risk_level(representative)
+
+    merged_alerts = list(alerts or []) + list(scenario_alerts or [])
+
+    # E계열: escalation 미지정 alert에 non_response_sec 기반 stage 부여
+    if scenario_type in ("E1", "E2") and non_response_sec > 0:
+        esc = make_escalation(non_response_sec)
+        for a in merged_alerts:
+            if a and str(a.get("type", "")).upper().startswith("E") and "escalation" not in a:
+                a["escalation"] = esc
+
+    fatigue = None
+    if fatigue_state is not None:
+        fatigue = {
+            "state": fatigue_state,                # 정상|휴식 권고|즉시 중단
+            "confidence": round(fatigue_confidence, 4),
+            "nearest_shelter": nearest_shelter,    # 정상이면 null
+        }
+
+    descent_warning = None
+    if descent_required or descent_reason is not None or remaining_daylight_min is not None:
+        descent_warning = {
+            "required": descent_required,
+            "reason": descent_reason,              # null|일몰임박|기상급변
+            "remaining_daylight_min": remaining_daylight_min,
+        }
+
     return {
         "uuid": uuid,
+        "userId": userId,
         "ts": ts.isoformat() if hasattr(ts, "isoformat") else ts,
-        "course_recommendation": course_recommendation,   # F-4용, F1은 null
+        "user_location": user_location,            # {lat, lon} | null
         "risk": {
             "e1_biometric": round(e1_biometric, 4),
             "e2_combined": round(e2_combined, 4),
             "representative": representative,
-            "level": lvl,
-            "label": label,
+            "level": lvl,      # [EXT] v1.5 규격 외 — 대시보드 하위호환
+            "label": label,    # [EXT] v1.5 규격 외 — 대시보드 하위호환
         },
-        "fatigue": {
-            "state": fatigue_state,                # 정상|휴식 권고|즉시 중단
-            "confidence": round(fatigue_confidence, 4),
-            "nearest_shelter": nearest_shelter,    # 정상이면 null
-        },
-        "descent_warning": {
-            "required": descent_required,
-            "reason": descent_reason,              # null|일몰임박|기상급변
-            "remaining_daylight_min": remaining_daylight_min,
-        },
-        "alerts": alerts or [],
+        "fatigue": fatigue,
+        "descent_warning": descent_warning,
+        "course_recommendation": course_recommendation,  # F4 외 null
+        "alerts": merged_alerts,
     }
 
 
+def build_processing():
+    """서버 처리중 상태 응답 (v1.5 상태 봉투)."""
+    return {"status": "processing"}
+
+
+def build_error(msg):
+    """서버 에러 상태 응답 (v1.5 상태 봉투)."""
+    return {"status": "error", "message": msg}
+
+
 def f1_alert(level):
-    """F1 alert 객체 생성 (규격 표55 문구)."""
-    a = F1_ALERTS.get(level)
-    if not a:
+    """F1 alert 객체 생성 (ALERT_TEXT 참조 — v1.5 구어체 문구)."""
+    situation = _F1_SITUATION.get(level)
+    if not situation:
         return None
-    return {"type": "F1", "level": level,
-            "title": a["title"], "message": a["message"]}
+    return make_alert("F1", level, situation)
 
 
 def make_shelter(poi_id, name, lat, lon, distance_m, est_min):
@@ -183,6 +317,7 @@ if __name__ == "__main__":
         fatigue_state="휴식 권고", fatigue_confidence=0.76,
         nearest_shelter=make_shelter(10001, "깔딱고개쉼터", 37.6617, 126.9879, 197, 3),
         alerts=[f1_alert(1)],
+        userId="user_demo", user_location={"lat": 37.6612, "lon": 126.9882},
     )
     import json
     print(json.dumps(d, ensure_ascii=False, indent=2))
