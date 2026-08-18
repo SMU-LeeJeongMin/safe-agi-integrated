@@ -82,6 +82,14 @@ META = ["session_id", "minute_idx", "persona_name", "age", "gender", "situation"
 # ══════════════════════════════════════════════════════════
 #  ① 실측 tier 로딩 (없으면 대체 정박점)
 # ══════════════════════════════════════════════════════════
+# ── A5 사고 클러스터 ─────────────────────────────────────
+# cluster_core 는 '사고 다발 지역 핵심부' 이므로 밀도 상위 분위에서 조건부 추출한다.
+#   임계를 점수에서 역산하지 않는다 — 실측 분포의 상위 10% 라는 정의만 쓴다.
+CLUSTER_CORE_PCTL = 90.0
+# A5 미발동 세션의 클러스터 거리 — R_CLUSTER_OUTER(300m) 밖으로 보내 A5 가 침묵하게 한다.
+#   ⚠️ 이 처리가 없으면 F1·F2·F3 세션의 38% 분에서 A5 가 발동해 원인 분리가 깨진다.
+CLUSTER_FAR_RANGE_M = (420.0, 900.0)
+
 def load_geo_context(data_dir="data"):
     ctx = {"anchor_origin": {}}
 
@@ -143,6 +151,25 @@ def load_geo_context(data_dir="data"):
         ctx["anchor_origin"]["accident"] = \
             "PLACEHOLDER:hazard_clustered (사고데이터 33,053행 좌표 로딩 대기)"
 
+    # 사고 클러스터 (A5) — 실측 439 클러스터의 (density, severity) 결합 분포만 보관한다.
+    #   좌표는 여기서 고정하지 않고 **세션마다** 궤적 기준으로 배치한다(place_session_cluster).
+    #   ⚠️ 실좌표를 쓰지 않는 이유: 사고데이터는 전국 고산 좌표계이고 세션은 청계산
+    #      좌표계다. 실좌표 매핑은 별건 결정 사항이다.
+    p = os.path.join(data_dir, "accident_cluster_anchor.json")
+    if os.path.exists(p):
+        anc = json.load(open(p, encoding="utf-8"))
+        ctx["cl_joint"] = [(float(j["density"]), float(j["severity"])) for j in anc["joint"]]
+        # '다발 지역' 정의용 임계 — 실측 밀도 상위 10%. 점수·컷오프에서 역산한 값이 아니다.
+        ctx["cl_density_p90"] = float(np.percentile(
+            [d for d, _ in ctx["cl_joint"]], CLUSTER_CORE_PCTL))
+        ctx["anchor_origin"]["accident_cluster"] = anc["anchor_origin"]
+    else:
+        ctx["cl_joint"] = None
+        ctx["cl_density_p90"] = None
+        ctx["anchor_origin"]["accident_cluster"] = (
+            "PLACEHOLDER:missing accident_cluster_anchor.json "
+            "(accident_cluster.py 선행 실행 필요)")
+
     # 연령 위험표
     p = os.path.join(data_dir, "age_risk_table.json")
     if os.path.exists(p):
@@ -153,6 +180,59 @@ def load_geo_context(data_dir="data"):
         ctx["anchor_origin"]["age_risk"] = \
             "PLACEHOLDER:shape_from_meeting_note (사고데이터 연령대 비율 유도 대기)"
     return ctx
+
+
+
+def sample_cluster_attrs(rng, ctx, high_density=False):
+    """세션 1건의 클러스터 속성을 실측 결합 분포에서 뽑는다.
+
+    density 와 severity 를 독립 샘플링하지 않는다 — 실측에는 '큰 클러스터가
+    기타 유형 비중이 높다' 같은 상관이 있고, 독립 추출하면 그 구조가 사라진다.
+    high_density=True 이면 밀도 상위 10%(CLUSTER_CORE_PCTL) 로 조건부 추출한다.
+    반환: (density, severity)  — 세션 1건이 마주치는 클러스터 1개의 속성
+    """
+    if not ctx.get("cl_joint"):
+        return float("nan"), float("nan")
+    j = ctx["cl_joint"]
+    if high_density and ctx.get("cl_density_p90") is not None:
+        pool = [t for t in j if t[0] >= ctx["cl_density_p90"]] or j
+    else:
+        pool = j
+    d, sv = pool[int(rng.integers(0, len(pool)))]
+    return float(d), float(sv)
+
+
+
+def place_session_cluster(rng, lat, lon, target_m):
+    """세션 궤적을 기준으로 사고 클러스터 대표점 1개를 배치한다.
+
+    ⚠️ 설계 변경 (9차) — 처음에는 A1 처럼 '지정로 측면에 클러스터를 고정 배치하고
+       궤적이 이탈해 접근' 하는 구조로 만들었는데, 두 가지가 어긋났다.
+         (1) 지정로가 이미 클러스터 52~64m 옆을 지나가서 목표거리 120~260m 대역이
+             이탈 역산으로 도달 불가였다(cluster_edge 32세션 전부 목표 이탈).
+         (2) 더 근본적으로 **A5 는 이탈 시나리오가 아니다.** A1 은 낭떠러지 접근이므로
+             지정로 이탈이 전제지만, A5 는 '지정로 자체가 사고 다발 구간을 지난다' 다.
+             이탈로 구현하면 off_trail_dist_m 이 불필요하게 커져 A1 축을 오염시킨다.
+       그래서 궤적은 건드리지 않고 **클러스터를 궤적 기준으로 배치**한다.
+       F3 가 목표 margin 에서 입산시각을 역산한 것과 같은 방향의 처리다.
+
+    배치: 세션 중반 구간의 한 시점에서 진행방향 수직으로 target_m 만큼 떨어진 점.
+          해당 시점이 최근접이 되고 전후로 거리가 멀어진다.
+    """
+    n = len(lat)
+    t = int(rng.integers(max(n // 3, 1), max(2 * n // 3, 2)))
+    t0, t1 = max(t - 1, 0), min(t + 1, n - 1)
+    coslat = np.cos(np.radians(float(lat[t])))
+    dx = (lon[t1] - lon[t0]) * 111_320.0 * coslat
+    dy = (lat[t1] - lat[t0]) * 111_320.0
+    norm = float(np.hypot(dx, dy))
+    if norm < 1e-6:
+        ux, uy = 1.0, 0.0
+    else:
+        ux, uy = -dy / norm, dx / norm        # 진행방향 수직 단위벡터
+    side = 1.0 if rng.random() < 0.5 else -1.0
+    return (float(lat[t]) + side * uy * target_m / 111_320.0,
+            float(lon[t]) + side * ux * target_m / (111_320.0 * coslat))
 
 
 def altitude_field(lat, lon, hz_lat, hz_lon, trail_lon0):
@@ -184,6 +264,7 @@ def build_track(rng, ctx, archetype, n_min):
     """
     tl, tn_ = ctx["trail_lat"], ctx["trail_lon"]
     name, _, target_rng = archetype
+    poi_lat, poi_lon = ctx["hz_lat"], ctx["hz_lon"]
     speed = rng.uniform(35.0, 60.0)                  # m/min
     step_idx = speed / TRAIL_STEP_M
     start = rng.uniform(0, max(len(tl) - n_min * step_idx - 2, 1))
@@ -195,11 +276,11 @@ def build_track(rng, ctx, archetype, n_min):
     if name == "on_trail" or target_rng is None:
         return base_lat + jit[:, 0], base_lon + jit[:, 1]
 
-    # 지정로 주행 중 가장 가까워지는 위험 POI
-    d0, j0, _ = nearest_hazard(base_lat, base_lon, ctx["hz_lat"], ctx["hz_lon"])
+    # 지정로 주행 중 가장 가까워지는 목표 POI
+    d0, j0, _ = nearest_hazard(base_lat, base_lon, poi_lat, poi_lon)
     t_close = int(np.argmin(d0))
     hz = int(j0[t_close])
-    hlat, hlon = ctx["hz_lat"][hz], ctx["hz_lon"][hz]
+    hlat, hlon = poi_lat[hz], poi_lon[hz]
     d_trail_min = float(d0[t_close])
 
     target = float(rng.uniform(*target_rng))

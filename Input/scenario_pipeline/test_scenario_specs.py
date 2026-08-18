@@ -312,6 +312,172 @@ def test_e1():
 
 
 # ══════════════════════════════════════════════════════════
+#  [2b-slope] slope_deg 축 발동 가능성 (A1 · F4 · A5 공통)
+# ══════════════════════════════════════════════════════════
+#  [2b-F2]의 축 발동 검사를 slope_deg 를 쓰는 세 시나리오로 복제한 것.
+#  Phase 4 §2-③ 에서 드러난 문제 — 합성 고도장의 slope_deg 는 중위 5.7° 로
+#  거의 상수인데 세 시나리오의 SLOPE_LO 는 10~25° 다. 축이 사실상 죽어 있다.
+#  실측 앵커(사고 31,526행 경사 중위 19.5° · p95 33.0°)와 3.4배 어긋난다.
+#  상수를 바꾸면 A1(승인) · F4(컷오프 확정)에 파급되므로 xfail 로 노출만 한다.
+SLOPE_ANCHOR_MEDIAN_DEG = 19.5    # MEASURED: 사고 31,526행
+SLOPE_ANCHOR_P95_DEG = 33.0
+
+
+def test_slope_axis(session_csv):
+    import csv as _csv
+    import numpy as _np
+    import a1_params as A1P
+    import f4_params as F4P
+    import a5_params as A5P
+    print("\n[2b-slope] slope_deg 축 발동 가능성 (A1·F4·A5)")
+    if not session_csv or not os.path.exists(session_csv):
+        print("     (세션 CSV 없음 — 생략)")
+        return
+    rows = list(_csv.DictReader(open(session_csv, encoding="utf-8")))
+    sl = _np.array([float(r["slope_deg"]) for r in rows])
+    print(f"     세션 slope_deg  중위 {_np.median(sl):.2f}° · p95 "
+          f"{_np.percentile(sl,95):.2f}° · max {sl.max():.2f}°")
+    print(f"     실측 사고지점    중위 {SLOPE_ANCHOR_MEDIAN_DEG}° · p95 "
+          f"{SLOPE_ANCHOR_P95_DEG}°  → 합성 고도장이 "
+          f"{SLOPE_ANCHOR_MEDIAN_DEG/_np.median(sl):.1f}배 완만")
+    cases = [("A1", A1P.SLOPE_LO, A1P.SLOPE_HI, 0.20),
+             ("F4", F4P.SLOPE_LO, F4P.SLOPE_HI, 0.50),
+             ("A5", A5P.SLOPE_LO, A5P.SLOPE_HI, 0.20)]
+    for sid, lo, hi, w in cases:
+        frac = _np.clip((sl - lo) / (hi - lo), 0.0, 1.0)
+        zero = float((frac == 0).mean())
+        _check(f"축 발동 가능 {sid}.slope_deg (가중 {w})", zero < 0.95,
+               f"LO={lo} HI={hi} → 기여 0 인 분 {zero*100:.2f}% · "
+               f"평균 기여 {frac.mean():.4f} · 실현 최대 {frac.max():.3f}",
+               xfail=(zero >= 0.95))
+    print("     ⚠️ 원인은 상수가 아니라 합성 고도장이다. F2-3(고도 축)·착수메모 §3"
+          "(좌표계)과 뿌리가 같으므로 '대상 산 범위' 한 안건으로 결정한다.")
+
+
+# ══════════════════════════════════════════════════════════
+#  E2 순서 수용 (기상 급변 × 사용자 이상 동시 → E-Call)
+# ══════════════════════════════════════════════════════════
+#  E1 과 같은 '단계' 라벨이므로 단조감소(분포) 대신 순서(단조 비감소)를 수용 기준으로 쓴다.
+#  단 기상이 회복되면 등급 하강은 정당한 완화다(F3 (b) 와 같은 처리).
+def test_e2():
+    from scenario_spec import E2, _e2_scores, _e2_level
+    import e1_params as EP
+    import e2_params as E2P
+    print("\n[10] E2 기상 급변 × 사용자 이상 동시 (E-Call)")
+    print(f"     ⚠️ 정박점 상태: {E2P.E2_ANCHOR_STATUS}")
+    print(f"     컷오프 {E2P.CUT_L1}/{E2P.CUT_L2}/{E2P.CUT_L3} [PENDING · 구조검증 전용] "
+          f"· joint = sqrt(user·weather)")
+
+    n, t_user = 14, 6
+    wxr = np.clip(np.linspace(0.0, 0.95, n), 0, 1)          # 기상 단조 악화
+    wxd = np.concatenate([np.zeros(3), np.arange(n - 3, dtype=float) * 5.0])
+    lit = np.zeros(n)
+    hrz = np.full(n, 0.8); hrz[t_user:] = 4.2               # 사용자 이상 발생
+    nomot = np.zeros(n); nomot[t_user:] = np.minimum(np.arange(n - t_user), 12.0)
+    sig = {"weather_risk_score": wxr, "weather_deterioration_dur_min": wxd,
+           "lightning_flag": lit, "hr_z_personal": hrz,
+           "no_motion_dur_min": nomot, "hour_of_day": np.full(n, 15)}
+    sc = _e2_scores(sig)
+    rep = E2.rep_fn(sc); lv0 = _e2_level(rep)
+    feats = {"lightning_flag__max": lit, "weather_deterioration_dur_min__max": wxd}
+    lab = E2.override_fn({"y_ee_level": lv0}, rep, feats, sc)
+    seq = np.asarray(lab["y_ee_level"], int)
+    for t in range(n):
+        mark = " ←사용자 이상 발생" if t == t_user else ""
+        print(f"     t={t:>2} 기상 {wxr[t]:.2f} 지속 {wxd[t]:>4.0f}분 hr_z {hrz[t]:.1f} "
+              f"무동작 {nomot[t]:>2.0f}분 | user {sc['y_ee1'][t]:.3f} wx {sc['y_ee2'][t]:.3f} "
+              f"joint {rep[t]:.3f} gate {int(sc['y_ee_gate'][t])} → level {seq[t]} "
+              f"{lab['y_ee_action'][t]}{mark}")
+
+    gate = np.asarray(sc["y_ee_gate"], int)
+    # 두 축의 임계 통과 시점이 다르다(사용자 t=6, 기상 t=7). E-Call 은 '동시' 요건이므로
+    # t_user 가 아니라 gate 가 2 가 되는 첫 분에서 발동해야 한다.
+    t_both = int(np.argmax(gate >= E2P.MIN_AXES_FOR_ECALL))
+    _check("이상 없는 초기 구간 정상(level 0)", bool((seq[:3] == 0).all()),
+           f"{[int(v) for v in seq[:3]]}")
+    _check(f"단일 축만 이상인 구간(t<{t_both})에서 E-Call 미발동",
+           bool((seq[:t_both] < 3).all()), f"{[int(v) for v in seq[:t_both]]}")
+    _check(f"2축 동시(t={t_both}, 기상 {wxr[t_both]:.2f} ≥ {E2P.WX_RISK_THRESHOLD}) "
+           f"→ E-Call 조건 발동(level 3)",
+           bool(seq[t_both] == 3 and seq[t_both - 1] < 3))
+    _check("에스컬레이션 단조 비감소 (기상 미회복 구간)",
+           bool((np.diff(seq) >= 0).all()), f"{[int(v) for v in seq]}")
+
+    # 단일 축 단독 불변식 — 곱 게이트가 산술로 막는지 확인
+    for name, u, w in (("사용자 이상 단독", 1.0, 0.0), ("기상 급변 단독", 0.0, 1.0)):
+        z = np.zeros(3)
+        s2 = _e2_scores({"weather_risk_score": np.full(3, w),
+                         "weather_deterioration_dur_min": np.full(3, 60.0 * w),
+                         "lightning_flag": z,
+                         "hr_z_personal": np.full(3, EP.Z_MAX * u),
+                         "no_motion_dur_min": np.full(3, EP.NO_MOTION_REF_MIN * u),
+                         "hour_of_day": np.full(3, 15)})
+        r = E2.rep_fn(s2)
+        lv = E2.override_fn({"y_ee_level": _e2_level(r)}, r,
+                            {"lightning_flag__max": z}, s2)["y_ee_level"]
+        _check(f"{name}으로 등급 발동 불가 — joint {r[0]:.3f} < 주의컷 {E2P.CUT_L1}",
+               bool(r[0] < E2P.CUT_L1 and np.asarray(lv, int).max() == 0))
+
+    # 낙뢰 하드룰 — 생체 무관 발동
+    z = np.zeros(4)
+    s3 = _e2_scores({"weather_risk_score": np.full(4, 0.10),
+                     "weather_deterioration_dur_min": z, "lightning_flag": np.ones(4),
+                     "hr_z_personal": np.full(4, 0.5), "no_motion_dur_min": z,
+                     "hour_of_day": np.full(4, 15)})
+    r3 = E2.rep_fn(s3)
+    lv3 = np.asarray(E2.override_fn({"y_ee_level": _e2_level(r3)}, r3,
+                                    {"lightning_flag__max": np.ones(4)}, s3)["y_ee_level"], int)
+    _check(f"낙뢰 하드룰 → level ≥ 2 (점수 {r3[0]:.3f} 는 정상 대역인데도 발동)",
+           bool((lv3 >= 2).all()))
+
+    # 하드룰이 조용히 무동작하지 않는지 — F3 결함 ① 유형 재발 방지
+    try:
+        E2.override_fn({"y_ee_level": _e2_level(r3)}, r3, {}, s3)
+        _check("하드룰 집계 컬럼 누락 시 즉시 실패(_require_feats)", False, "예외 미발생")
+    except KeyError as e:
+        _check("하드룰 집계 컬럼 누락 시 즉시 실패(_require_feats)",
+               "lightning_flag__max" in str(e))
+
+    # descent_warning reason 중재 (F3 와 같은 DTO-5 필드)
+    reason = lab["y_ee_descent_reason"]
+    ok = all((reason[t] == E2P.DESCENT_REASON) == (seq[t] >= E2P.DESCENT_REASON_PRIORITY_LEVEL)
+             for t in range(n))
+    _check(f"descent_warning reason 은 level ≥ {E2P.DESCENT_REASON_PRIORITY_LEVEL} 에서만 "
+           f"'{E2P.DESCENT_REASON}'", ok)
+    _check("descent 라벨이 F3 스케일과 동일 집합",
+           set(E2P.DESCENT_LABEL.values()) == {"정상", "하산 준비", "지금 하산", "즉시 하산"})
+
+    # 기상 회복 시 하강 허용 — E1 역행 버그와 성격이 다르다(정당한 완화)
+    wxr2 = np.array([0.2, 0.5, 0.9, 0.9, 0.4, 0.1]); m = len(wxr2)
+    s4 = _e2_scores({"weather_risk_score": wxr2,
+                     "weather_deterioration_dur_min": np.array([0., 10, 30, 40, 5, 0]),
+                     "lightning_flag": np.zeros(m), "hr_z_personal": np.full(m, 4.2),
+                     "no_motion_dur_min": np.full(m, 6.0), "hour_of_day": np.full(m, 15)})
+    r4 = E2.rep_fn(s4)
+    lv4 = np.asarray(E2.override_fn({"y_ee_level": _e2_level(r4)}, r4,
+                                    {"lightning_flag__max": np.zeros(m)}, s4)["y_ee_level"], int)
+    print(f"     기상 회복 궤적 {[float(v) for v in wxr2]} → level {[int(v) for v in lv4]}")
+    _check("기상 회복 시 등급 하강 허용 (정당한 완화)",
+           bool(lv4[2] >= 3 and lv4[-1] < lv4[2]))
+
+    # 오라클 방향 sanity — 양 축 동시 상승 스윕
+    k = 6
+    u = np.linspace(0, 1, k)
+    s5 = _e2_scores({"weather_risk_score": u,
+                     "weather_deterioration_dur_min": u * E2P.WX_DETERIOR_REF_MIN,
+                     "lightning_flag": np.zeros(k),
+                     "hr_z_personal": u * EP.Z_MAX,
+                     "no_motion_dur_min": u * EP.NO_MOTION_REF_MIN,
+                     "hour_of_day": np.full(k, 15)})
+    r5 = E2.rep_fn(s5)
+    print(f"     동시 상승 스윕 {' → '.join(f'{v:.3f}' for v in r5)}")
+    _check(f"동시 상승 스윕 y 단조 증가 — {r5[0]:.3f} → {r5[-1]:.3f}",
+           bool((np.diff(r5) >= 0).all() and r5[-1] > r5[0]))
+    _check("스윕이 4등급 전부를 관통 — 등급 " + str(sorted(set(_e2_level(r5).tolist()))),
+           sorted(set(_e2_level(r5).tolist())) == [0, 1, 2, 3])
+
+
+# ══════════════════════════════════════════════════════════
 #  F3 수용 시나리오 (일몰 → 하산 권고)  · 컷오프 [제안] 검산
 # ══════════════════════════════════════════════════════════
 #  margin = min_to_sunset − expected_descent_min
@@ -496,37 +662,150 @@ def test_f3_label_semantics(session_csv=None):
         _check("세션 CSV 기반 역행 검사", False, "세션 CSV 없음 — 스킵")
 
 
-def test_joint_distributions(session_csv):
-    """5개 시나리오 동시 부착 + 등급 분포 요건 확인."""
+def _attachable_keys(session_csv):
+    """
+    세션 CSV 가 방출한 신호만으로 부착 가능한 시나리오 키를 헤더에서 판별한다.
+    (정민님 export_dashboard_trainset._attachable_specs 와 같은 방식 — Role A 쪽에
+     별도 구현을 두지 않기 위해 판별 규칙을 일치시킨다.)
+    반환: (부착가능 키 리스트, {키: 부족신호 리스트})
+    """
     from scenario_spec import REGISTRY
-    print("\n[8] 6종 동시 부착 · 등급 분포")
+    with open(session_csv, encoding="utf-8") as fp:
+        header = set(next(csv.reader(fp)))
+    usable, skipped = [], {}
+    for key, spec in REGISTRY.items():
+        dyn, ctx = spec.signals()
+        missing = [s for s in list(dyn) + list(ctx) if s not in header]
+        if missing:
+            skipped[key] = missing
+        else:
+            usable.append(key)
+    return usable, skipped
+
+
+#  정박점 파일 인벤토리 (10차 Phase 0 신설)
+# ──────────────────────────────────────────────────────────
+#  Input/scenario_pipeline/data/*.json 은 .gitignore 대상이다(원본 재배포 방지).
+#  따라서 새 클론·다른 사람 환경에는 없고, 없으면 a1_session_synth.load_geo_context 가
+#  PLACEHOLDER 폴백으로 조용히 넘어간다. 그 자체는 설계된 동작이나, **어느 정박점이
+#  폴백이었는지가 출력에 드러나지 않아** 등급 분포 차이를 규칙 결함으로 오진하게 된다.
+#
+#  실제 사례 — accident_cluster_anchor.json 이 없는 환경에서 A5 분포가
+#  '정상 99.22% · 주의 0.00% · 경고 0.78%' 로 붕괴해 단조감소가 깨졌고, 파일이 있는
+#  환경에서는 '96.72 / 2.05 / 1.13 / 0.11' 로 정상이었다. 같은 시드·같은 484 세션인데
+#  결과가 갈렸고 출력에는 사유가 없었다.
+#  → 인벤토리를 먼저 찍고, 해당 정박점이 없으면 그 시나리오 검사를 xfail 로 낮춘다.
+ANCHOR_FILES = {
+    "accident_cluster_anchor.json": ("A5", "사고 클러스터 (density, severity) 결합 분포"),
+    "trail_network.json":           ("A1·F3", "등산로 폴리라인 실측"),
+    "hazard_poi.json":              ("A1", "위험 POI 좌표"),
+    "accident_points.json":         ("A1·A5", "사고 좌표 (밀도 산출)"),
+    "age_risk_table.json":          ("A1·A5", "연령 위험 가중표"),
+}
+
+
+def _anchor_dir():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+
+
+def _anchor_status():
+    """{파일명: bool} — 존재 여부."""
+    d = _anchor_dir()
+    return {f: os.path.exists(os.path.join(d, f)) for f in ANCHOR_FILES}
+
+
+def report_anchor_inventory():
+    """스위트 시작 시 정박점 실태를 먼저 찍는다(분포 해석의 전제)."""
+    st = _anchor_status()
+    print("\n[0] 정박점 파일 인벤토리  (data/ · .gitignore 대상 — 환경마다 다름)")
+    for f, ok in st.items():
+        who, what = ANCHOR_FILES[f]
+        mark = "있음" if ok else "없음 → PLACEHOLDER 폴백"
+        print(f"     {f:34s} [{who:6s}] {mark}   ({what})")
+    missing = [f for f, ok in st.items() if not ok]
+    if missing:
+        print("     ⚠️ 폴백 정박점이 있는 환경입니다. 등급 분포를 다른 환경과 직접 비교하지 마십시오.")
+        print("        accident_cluster_anchor.json 은 accident_cluster.py 선행 실행으로 생성됩니다.")
+    return st
+
+
+def test_joint_distributions(session_csv):
+    """신호가 방출된 전 시나리오 동시 부착 + 등급 분포 요건 확인."""
+    from scenario_spec import REGISTRY
+    print("\n[8] 동시 부착 · 등급 분포")
     if not (session_csv and os.path.exists(session_csv)):
         _check("통합 세션 CSV", False, "없음 — 스킵")
         return
-    specs = tuple(REGISTRY[k] for k in ("F1", "A1", "F4", "A2", "E1", "F3"))
+
+    # 10차 Phase 0: 종전에는 부착 목록을 여기 하드코딩해 뒀고, F2 가 빠진 채 굳어
+    # 문서의 "7종 동시 부착"과 컬럼 수(X 132 · y 36 · 총 168)가 모두 F2 없는 값으로
+    # 전파됐다. → 목록을 세션 CSV 헤더에서 유도하고, 기대 집합과 대조만 한다.
+    #   유도만 하면 시나리오가 조용히 빠져도 통과하고,
+    #   하드코딩만 하면 이번과 같은 누락이 다시 굳는다. 둘을 함께 쓴다.
+    EXPECTED = {"F1", "A1", "F4", "A2", "E1", "F2", "F3", "A5"}   # E2 = 기상 미방출
+    keys, skipped = _attachable_keys(session_csv)
+    got = set(keys)
+    if skipped:
+        for k, miss in skipped.items():
+            print(f"     제외: {k} — 세션 미방출 신호 {miss}")
+    _check("부착 가능 집합 = 기대 집합", got == EXPECTED,
+           f"실측 {sorted(got)}"
+           + (f" · 기대에 없는 것 {sorted(got - EXPECTED)}" if got - EXPECTED else "")
+           + (f" · 빠진 것 {sorted(EXPECTED - got)}" if EXPECTED - got else ""))
+
+    specs = tuple(REGISTRY[k] for k in keys)
     out = os.path.join(os.path.dirname(session_csv), "_joint_check.csv")
     try:
         n, dists = eng.build_windows_to_csv(session_csv, out, specs=specs)
     except KeyError as e:
-        _check("6종 동시 부착", False,
+        _check(f"{len(keys)}종 동시 부착", False,
                f"세션 CSV 신호 부족(구 사이클 파일?) — 스킵: {str(e)[:80]}")
         return
     print(f"     windows={n}")
-    _grade_dist_check("F1", dists, "y_risk_level", ["정상", "주의", "경고", "위험"])
-    _grade_dist_check("A1", dists, "y_a1_label", ["정상", "주의", "경고", "위험"])
-    _grade_dist_check("F4", dists, "y_f4_action",
-                      ["유지", "완화 코스 추천", "하산 코스 추천"])
-    _grade_dist_check("A2", dists, "y_a2_label", ["정상", "주의", "경고", "위험"])
-    _grade_dist_check(
-        "E1", dists, "y_e1_action",
-        ["정상", "워치 진동", "앱 팝업", "보호자 문자", "구조 요청"],
-        xfail=True,
-        note="에스컬레이션은 위험등급이 아니라 '단계별 체류시간' — 단조감소 요건 비적용 "
-             "(순서는 [7]에서 검증)")
+
+    # ── 컬럼 수 감사 (10차 Phase 0 신설) ──────────────────────
+    # 부착 종수와 컬럼 수를 문서에 옮겨 적을 때 어긋나는 일이 반복됐으므로
+    # 스위트가 실측값을 직접 출력한다. 문서 수치는 이 줄을 근거로 갱신한다.
+    with open(out, encoding="utf-8") as fp:
+        hdr = next(csv.reader(fp))
+    y_cols = [c for c in hdr if c.startswith("y_")]
+    print(f"     컬럼 실측: 총 {len(hdr)} = X {len(hdr) - len(y_cols)} + y {len(y_cols)} "
+          f"(부착 {len(keys)}종: {' '.join(sorted(keys))})")
+    _check("컬럼 중복 없음", len(hdr) == len(set(hdr)),
+           f"총 {len(hdr)} · 고유 {len(set(hdr))}")
+    # y_outcome 은 실측 라벨 자리(Phase 8). 지금은 전량 결측이어야 정상이다.
+    _check("y_outcome 컬럼 존재 (실측 라벨 자리 확보)", "y_outcome" in hdr)
+
+    def _dist(name, col, order, **kw):
+        if col not in dists:
+            _check(f"{name} 등급 단조감소", False, f"{col} 부재 — 부착 목록 확인")
+            return
+        _grade_dist_check(name, dists, col, order, **kw)
+
+    _dist("F1", "y_risk_level", ["정상", "주의", "경고", "위험"])
+    _dist("A1", "y_a1_label", ["정상", "주의", "경고", "위험"])
+    _dist("F4", "y_f4_action", ["유지", "완화 코스 추천", "하산 코스 추천"])
+    _dist("A2", "y_a2_label", ["정상", "주의", "경고", "위험"])
+    _dist("E1", "y_e1_action",
+          ["정상", "워치 진동", "앱 팝업", "보호자 문자", "구조 요청"],
+          xfail=True,
+          note="에스컬레이션은 위험등급이 아니라 '단계별 체류시간' — 단조감소 요건 비적용 "
+               "(순서는 [7]에서 검증)")
+    _dist("F2", "y_f2_label", ["정상", "주의", "경고", "위험"])
     # F3 는 행동 라벨이나 '여유 소진 정도'와 단조 대응하므로 단조감소를 적용한다
     # (F4 의 y_f4_action 과 같은 판단. E1 처럼 체류시간 라벨이 아님)
-    _grade_dist_check("F3", dists, "y_f3_action",
-                      ["정상", "하산 준비", "지금 하산", "즉시 하산"])
+    _dist("F3", "y_f3_action", ["정상", "하산 준비", "지금 하산", "즉시 하산"])
+    # A5 — 정박점(accident_cluster_anchor.json)이 있으면 단조감소를 **요구**한다.
+    #   파일이 없는 환경에서는 cl_joint=None 폴백으로 분포가 붕괴하므로 xfail 로 낮춘다.
+    #   컷오프 자체는 10차 Phase 3 역산 대기(잠정값)이나, 정박점이 있는 환경에서는
+    #   잠정 컷오프로도 단조감소가 성립함이 확인됐다(96.72/2.05/1.13/0.11).
+    _a5_anchored = _anchor_status().get("accident_cluster_anchor.json", False)
+    _dist("A5", "y_a5_label", ["정상", "주의", "경고", "위험"],
+          xfail=not _a5_anchored,
+          note=("컷오프 잠정값(Phase 3 역산 대기) — 정박점 있음, 단조감소 요구"
+                if _a5_anchored else
+                "accident_cluster_anchor.json 부재 → PLACEHOLDER 폴백. "
+                "분포 붕괴는 규칙 결함이 아니라 정박점 부재의 결과"))
     if os.path.exists(out):
         os.remove(out)
 
@@ -739,6 +1018,22 @@ def main():
     print("=" * 66)
     print(f" 시나리오 규칙 검증  ({AP.A1_PARAM_VERSION})")
     print("=" * 66)
+    # ⚠️ 10차 Phase 0: 세션 CSV 없이 실행하면 CSV 의존 검사군이 통째로 빠진다.
+    #    9차까지 그 상태의 '42/44' 가 전항 통과로 오인된 사례가 있으므로,
+    #    빠진다는 사실을 결과 요약이 아니라 실행 시작 시점에 크게 알린다.
+    if not (joint and os.path.exists(joint)):
+        print()
+        print(" " + "!" * 64)
+        print(" !!  세션 CSV 미지정 — CSV 의존 검사군이 실행되지 않습니다")
+        print(" !!    빠지는 검사: [8] 8종 동시 부착·등급 분포 / [9c] 역행 검사")
+        print(" !!                 [2b-F2] F2 컷오프 도달 가능성 / 경사 축 실측 대조")
+        print(" !!  이 상태의 결과는 전항 통과 근거로 쓸 수 없습니다.")
+        print(" !!  전항 실행:")
+        print(" !!    python scenario_synth.py --sessions 484 --out out/all_sessions.csv")
+        print(" !!    python test_scenario_specs.py out/all_sessions.csv")
+        print(" " + "!" * 64)
+        print()
+    report_anchor_inventory()
     if base and sess:
         test_f1_equivalence(base, sess)
     test_timeline()
@@ -748,6 +1043,8 @@ def main():
     test_f4()
     test_a2()
     test_e1()
+    test_e2()
+    test_slope_axis(sess)
     test_f3()
     test_f3_reachability()
     test_f3_label_semantics(joint)
@@ -756,11 +1053,15 @@ def main():
         test_f2_reachability(joint)
     test_joint_distributions(joint)
     ok = sum(1 for _, o in _results if o)
+    partial = not (joint and os.path.exists(joint))
     print("\n" + "=" * 66)
-    print(f" 결과: {ok}/{len(_results)} PASS")
+    print(f" 결과: {ok}/{len(_results)} PASS"
+          + ("   ⚠️ 부분 실행 (세션 CSV 미지정 — CSV 의존 검사군 제외)" if partial else ""))
     for n, o in _results:
         if not o:
             print(f"   FAIL → {n}")
+    if partial:
+        print(" ⚠️ 이 결과를 '전항 통과' 로 보고하지 말 것 — 위 실행 안내 참조")
     print("=" * 66)
     return 0 if ok == len(_results) else 1
 
