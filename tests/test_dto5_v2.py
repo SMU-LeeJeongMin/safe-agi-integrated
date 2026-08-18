@@ -3,7 +3,8 @@
 
 - 9종 시나리오 대표 케이스 build → 필수 필드 존재·타입 검증
 - F1 회귀: f1_model 실제 import 경로로 risk/fatigue 값 동일성 확인
-- 문구 회귀: 전 title/message에 "합니다"·"하세요" 금지 ("주세요"는 허용)
+- 문구 동치: ALERT_TEXT == Dashboard/core/dto5_spec.py ALERT_PHRASES 원문
+  (DTO_v1.5_20260728.docx 5.7 — 정본 갱신 시 자동으로 드리프트 경보)
 - level 경계값(0.50/0.65/0.85) + E1 stage 전이·stage 4 cap
 - A1 낙석=lv2 / 낭떠러지=lv3 상이 검증
 """
@@ -65,7 +66,7 @@ def test_f2_overload():
     _assert_top(d)
     assert d["risk"]["representative"] == 0.78  # e2 중심
     assert d["fatigue"]["nearest_shelter"]["poi_id"] == 10002
-    assert d["alerts"][0]["title"] == "속도를 조절해 주세요"
+    assert d["alerts"][0]["title"] == "속도를 조절하세요"  # v1.5 원문 (F2,1)
 
 
 def test_f3_sunset():
@@ -120,7 +121,8 @@ def test_a2_wildlife():
                    fatigue_state=None, fatigue_confidence=0.0,
                    alerts=[a], userId="u1", user_location=LOC, scenario_type="A2")
     _assert_top(d)
-    assert d["alerts"][0]["message"] == "주변을 살피며 안전하게 이동해 주세요."
+    assert d["alerts"][0]["message"] == (  # v1.5 원문 (A2,3)
+        "현재 구간에서 평소와 다른 움직임이 감지되었어요. 주변을 살피며 안전하게 이동해 주세요.")
 
 
 def test_a5_hotspot():
@@ -143,7 +145,7 @@ def test_e1_ecall():
     assert d["risk"]["representative"] == 0.9  # e1 중심
     esc = d["alerts"][0]["escalation"]
     assert esc["stage"] == 3 and esc["action"] == "notify_guardian"
-    assert d["alerts"][0]["title"] == "보호자에게 알렸어요"
+    assert d["alerts"][0]["title"] == "긴급 연락처로 도움을 요청할까요?"  # v1.5 원문 (E1,3)
 
 
 def test_e2_weather():
@@ -180,23 +182,46 @@ def test_f1_model_regression():
     assert d["userId"] is None and d["user_location"] is None
 
 
-# ── 문구 회귀: 문어체 금지 ───────────────────────────────────
+# ── 문구 동치: v1.5 원문(dto5_spec)과 완전 일치 ─────────────
+# 원문 정본: Dashboard/core/dto5_spec.py ALERT_PHRASES (DTO_v1.5 5.7).
+# Model 코드는 Dashboard를 import하지 않으므로(의존 방향), 동치는 여기서 강제.
 
-def _iter_texts():
-    for situation, entry in ALERT_TEXT.items():
-        if isinstance(next(iter(entry)), int):
-            for stage, t in entry.items():
-                yield f"{situation}[{stage}]", t
-        else:
-            yield situation, entry
+# situation(+stage) → dto5_spec ALERT_PHRASES 키
+SPEC_KEY = {
+    ("fatigue_rest", None): ("F1", 1),
+    ("fatigue_stop", None): ("F1", 2),
+    ("overload_pace", None): ("F2", 1),
+    ("overload_recovery", None): ("F2", 2),
+    ("sunset_prepare", None): ("F3", 2),
+    ("sunset_now", None): ("F3", 3),
+    # (F3,4)는 v1.5 미정의 → lv3 문구 폴백 (dto5_spec.alert_phrase 폴백과 동일)
+    ("sunset_urgent", None): ("F3", 3),
+    ("course_rebalance", None): ("F4", 1),
+    ("rockfall_approach", None): ("A1_낙석", 2),
+    ("cliff_approach", None): ("A1_낭떠러지", 3),
+    ("wildlife_zone", None): ("A2", 2),
+    ("wildlife_anomaly", None): ("A2", 3),
+    ("accident_hotspot", None): ("A5", 1),
+    ("ecall_escalate", 2): ("E1", 2),
+    ("ecall_escalate", 3): ("E1", 3),
+    ("ecall_escalate", 4): ("E1", 4),
+    ("weather_compound", 2): ("E2", 2),
+    ("weather_compound", 3): ("E2", 3),
+    ("weather_compound", 4): ("E2", 4),
+}
 
 
-def test_alert_text_spoken_style():
-    for name, t in _iter_texts():
-        for k in ("title", "message"):
-            s = t[k]
-            assert "합니다" not in s, f"{name}.{k} 문어체: {s}"
-            assert "하세요" not in s, f"{name}.{k} 문어체: {s}"  # "주세요"는 허용
+def test_alert_text_matches_v15_spec():
+    from Dashboard.core.dto5_spec import ALERT_PHRASES
+    for (situation, stage), spec_key in SPEC_KEY.items():
+        entry = ALERT_TEXT[situation] if stage is None else ALERT_TEXT[situation][stage]
+        title, message = ALERT_PHRASES[spec_key]
+        where = situation if stage is None else f"{situation}[{stage}]"
+        assert entry["title"] == title, f"{where}.title ≠ v1.5 원문 {spec_key}"
+        assert entry["message"] == message, f"{where}.message ≠ v1.5 원문 {spec_key}"
+    # v1.5 미정의 [EXT] 항목: ecall_detect stage1만 허용 (그 외 창작 금지)
+    mapped = {s for (s, _), _ in SPEC_KEY.items()}
+    assert set(ALERT_TEXT) - mapped == {"ecall_detect"}
     # F1_ALERTS 래퍼도 ALERT_TEXT 정본을 참조
     assert F1_ALERTS[1] is ALERT_TEXT["fatigue_rest"]
     assert F1_ALERTS[2] is ALERT_TEXT["fatigue_stop"]
