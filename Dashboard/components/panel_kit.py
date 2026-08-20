@@ -470,6 +470,8 @@ def render_location_map(
     height: int | None = None,
     select_key: str | None = None,
     paths: list[dict] | None = None,
+    center: tuple[float, float] | None = None,
+    stable_key: str | None = None,
 ) -> int | None:
     """현재 위치와 대상 지점을 표시하는 공용 지도.
 
@@ -481,6 +483,11 @@ def render_location_map(
     select_key: 지정 시 점 클릭 이벤트를 받아 클릭된 점의 minute 값을 반환
       (미지원 환경에서는 표시만 하고 None 반환)
     paths: [{"path": [[lon, lat], ...]}] 목록. 등산로 등 선형 요소를 점 아래에 깔아 그린다.
+    center: (위도, 경도)를 주면 이 값을 지도 중심으로 고정한다. 자동 갱신 화면에서
+      현재 위치를 중심으로 쓰면 갱신마다 중심이 달라져 화면이 튀므로,
+      세션 내내 변하지 않는 값(궤적 중심 등)을 넘겨 깜빡임을 줄이는 용도.
+    stable_key: 클릭 연동을 쓰지 않는 지도에 붙이는 고정 key. 부분 갱신(fragment)
+      재실행 때 streamlit이 같은 요소로 인식해 다시 만들지 않게 한다.
     """
     map_df = pd.DataFrame(points)
 
@@ -637,14 +644,15 @@ def render_location_map(
                 ),
             )
 
-        # 중심은 현재 위치 우선 (위험 궤적 점이 많아도 시점이 흔들리지 않게)
-        _cur = next((p for p in points if p.get("kind") == "current"), None)
-        view_state = pdk.ViewState(
-            latitude=_cur["lat"] if _cur else sum(p["lat"] for p in points) / len(points),
-            longitude=_cur["lon"] if _cur else sum(p["lon"] for p in points) / len(points),
-            zoom=zoom,
-            pitch=0,
-        )
+        # 중심: center 지정이 최우선, 없으면 현재 위치, 그다음 점 평균
+        # (center를 쓰는 이유는 위 docstring 참고 — 자동 갱신 화면의 깜빡임 억제)
+        if center is not None:
+            _lat, _lon = float(center[0]), float(center[1])
+        else:
+            _cur = next((p for p in points if p.get("kind") == "current"), None)
+            _lat = _cur["lat"] if _cur else sum(p["lat"] for p in points) / len(points)
+            _lon = _cur["lon"] if _cur else sum(p["lon"] for p in points) / len(points)
+        view_state = pdk.ViewState(latitude=_lat, longitude=_lon, zoom=zoom, pitch=0)
         deck = pdk.Deck(
             map_style=None,
             initial_view_state=view_state,
@@ -676,6 +684,18 @@ def render_location_map(
                 # 구버전 Streamlit: 클릭 연동 없이 표시만 수행
                 st.pydeck_chart(deck, use_container_width=True, height=height if height else None)
             return None
+        if stable_key:
+            # key를 주면 부분 갱신 때 요소가 재생성되지 않아 지도가 덜 깜빡임
+            try:
+                st.pydeck_chart(
+                    deck,
+                    use_container_width=True,
+                    height=height if height else None,
+                    key=stable_key,
+                )
+                return None
+            except TypeError:
+                pass  # key 미지원 버전은 아래 기본 호출로 내려감
         st.pydeck_chart(
             deck,
             use_container_width=True,
@@ -1387,6 +1407,12 @@ _P5_LIVE_HTML = r"""<!DOCTYPE html>
   .baseline { position:absolute; left:0; right:0; border-top:2.5px dashed var(--g1); transition:top .5s; }
   .blabel { position:absolute; right:4px; font-size:0.9rem; color:var(--g1); font-weight:700;
             transition:top .5s; background:rgba(255,255,255,.9); padding:0 4px; }
+  /* 개인화 전 기준선 — 위험 등급 게이지의 개인화 전 마커와 같은 역할.
+     회색으로 통일하고 움직이지 않으므로 transition을 두지 않는다.
+     라벨은 조정 기준선 라벨(right:4px, 선 위쪽)과 겹치지 않도록
+     반대쪽(left:4px)에 두고 선 아래쪽에 배치한다 */
+  .baseline.base { border-top:2.5px dashed var(--grey); opacity:0.75; transition:none; }
+  .blabel.base { left:4px; right:auto; color:var(--grey); font-weight:600; transition:none; }
   .tl-x { display:flex; justify-content:space-between; font-size:14px; color:#2a3f5f;
           margin-top:6px; margin-left:52px; }
 
@@ -1475,20 +1501,24 @@ _P5_LIVE_HTML = r"""<!DOCTYPE html>
   </div>
 </div>
 
-<div class="chart-sub">심박 관측과 기준 조정 과정</div>
+<div class="chart-sub">심박 관측과 기준 조정 과정 (회색 점선 개인화 전 기준, 초록 점선 조정된 기준)</div>
 <div class="tlwrap">
   <div class="plotrow">
     <div class="yaxis">
-      <span class="ylab" style="top:131px;">60</span>
-      <span class="ylab" style="top:95px;">80</span>
-      <span class="ylab" style="top:60px;">100</span>
-      <span class="ylab" style="top:24px;">120</span>
+      <span class="ylab" style="top:140px;">40</span>
+      <span class="ylab" style="top:110px;">60</span>
+      <span class="ylab" style="top:80px;">80</span>
+      <span class="ylab" style="top:51px;">100</span>
+      <span class="ylab" style="top:21px;">120</span>
     </div>
     <div class="timeline" id="tl">
-      <div class="gridline" style="top:131px;"></div>
-      <div class="gridline" style="top:95px;"></div>
-      <div class="gridline" style="top:60px;"></div>
-      <div class="gridline" style="top:24px;"></div>
+      <div class="gridline" style="top:140px;"></div>
+      <div class="gridline" style="top:110px;"></div>
+      <div class="gridline" style="top:80px;"></div>
+      <div class="gridline" style="top:51px;"></div>
+      <div class="gridline" style="top:21px;"></div>
+      <div class="baseline base" id="bline0"></div>
+      <div class="blabel base" id="blabel0">개인화 전 __PRIOR__ bpm</div>
       <div class="baseline" id="bline"></div>
       <div class="blabel" id="blabel">조정 58.0 bpm</div>
     </div>
@@ -1535,8 +1565,23 @@ const zof = (v) => (v < 0.5 ? 0 : v < 0.65 ? 1 : v < 0.85 ? 2 : 3);
 const BASE_MS = 900;
 let k = -1, timer = null, paused = false, speed = 1, prevLb = null;
 
-// 관측 y 좌표: 심박 55~130 bpm -> 140~6 px
-const hrY = (hr) => 140 - (hr - 55) / (130 - 55) * 134;
+// 관측 y 좌표: 심박 40~130 bpm -> 140~6 px
+// 하한을 55에서 40으로 내림 — 안정 심박이 낮은 사용자의 개인화 전 기준선이
+// 55 아래로 내려가면 차트 밖으로 밀려 보이지 않는 문제가 있었음
+// 눈금과 격자선 top 값(140, 110, 80, 51, 21)은 이 식의 hrY(40, 60, 80, 100, 120)임
+const hrY = (hr) => 140 - (hr - 40) / (130 - 40) * 134;
+
+// 개인화 전 기준선 (집단 평균 기준). 한 번만 그리고 이후 움직이지 않음
+const PRIOR_HR = Number("__PRIOR__");
+function placePriorBaseline() {
+  if (!isFinite(PRIOR_HR)) return;
+  const y = hrY(PRIOR_HR);
+  $("bline0").style.top = y + "px";
+  // 라벨 배치: 기본은 선 아래쪽(+4px)에 둬서 조정 기준선 라벨(선 위쪽 -22px)과
+  // 세로로 갈라놓고, 선이 차트 아래쪽에 있으면 x축 눈금과 겹치므로 위쪽으로 올린다.
+  // 가로로는 이미 반대쪽(left:4px 대 right:4px)이라 글씨끼리 겹치지 않음
+  $("blabel0").style.top = (y > 108 ? y - 22 : y + 4) + "px";
+}
 
 function setSpeed(s) {
   speed = s;
@@ -1639,6 +1684,7 @@ function tick() {
   prevLb = d.lb;
 }
 
+placePriorBaseline();
 resetAll();
 const io = new IntersectionObserver((entries) => {
   entries.forEach(e => { if (e.isIntersecting && !timer) { restartTimer(); io.disconnect(); } });

@@ -37,10 +37,17 @@ def _bubble_block(label: str, value: object, tooltip: str | None = None, wide: b
     return f'<div class="dto1-block">{label_html}<div class="dto1-value">{escape(str(value))}</div></div>'
 
 
-def _quad_bubble(title: str, blocks_html: str, horizontal: bool = True) -> str:
-    """시나리오 [6] dto5-quad 말풍선과 동일 구조"""
-    if horizontal:
-        blocks_html = f'<div class="dto5-quad-row">{blocks_html}</div>'
+def _quad_bubble(title: str, blocks_html: str, columns: int = 0) -> str:
+    """시나리오 [6] dto5-quad 말풍선과 동일 구조
+
+    columns가 0보다 크면 그 열 수의 격자로 배치해 위아래 줄의 필드명이
+    같은 x 위치에 오게 한다. flex 배치는 값 길이에 따라 다음 줄 시작점이
+    밀려 code와 type, msg와 timestamp가 어긋나 보이는 문제가 있었음
+    """
+    if columns > 0:
+        blocks_html = (
+            f'<div class="dto5-quad-grid cols-{int(columns)}">{blocks_html}</div>'
+        )
     return (
         f'<div class="dto1-bubble dto5-quad-bubble" style="--bubble:{BUBBLE_COLOR};">'
         f'<div class="dto1-bubble-title">{escape(title)}</div>'
@@ -59,7 +66,8 @@ def render_output_panel(scored: list[dict], response: dict, user: profile.UserPr
     del user  # 표기 문구 삭제로 더 이상 사용하지 않음 (호출부 시그니처는 유지)
     render_subsection("DTO-6 핵심 필드", first=True)
 
-    quads: list[tuple[str, list[tuple], bool]] = [
+    # (제목, 블록 목록, 격자 열 수). 열 수는 카드 안 필드 수를 2줄로 나눈 값
+    quads: list[tuple[str, list[tuple], int]] = [
         (
             "Response",
             [
@@ -68,7 +76,7 @@ def render_output_panel(scored: list[dict], response: dict, user: profile.UserPr
                 ("type", response["type"], "코스 추천 응답 식별 값"),
                 ("timestamp", response["timestamp"], "AI 처리 완료 시각 (ISO 8601 UTC)"),
             ],
-            True,
+            2,
         ),
     ]
     for rank, course in enumerate(spec.top_courses(scored), start=1):
@@ -82,7 +90,7 @@ def render_output_panel(scored: list[dict], response: dict, user: profile.UserPr
                 ("est_min", int(course["est_min"])),
                 ("difficulty", f"{int(course['difficulty'])} ({_difficulty_text(course)})"),
             ],
-            True,
+            3,
         ))
 
     quads_html = "".join(
@@ -97,9 +105,9 @@ def render_output_panel(scored: list[dict], response: dict, user: profile.UserPr
                 )
                 for block in blocks
             ),
-            horizontal,
+            columns,
         )
-        for title, blocks, horizontal in quads
+        for title, blocks, columns in quads
     )
     st.markdown('<div class="dto5-quad">' + quads_html + '</div>', unsafe_allow_html=True)
 

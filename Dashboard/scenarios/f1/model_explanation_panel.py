@@ -281,6 +281,11 @@ def render_model_explanation_panel(
 
     _render_f1_judgement_narrative(row, dto5)
 
+    # 기준 분포 대조 (또래 대조). view를 쓰지 않는 함수라 그대로 호출 가능
+    from scenarios.scenario_kit import render_peer_comparison
+
+    render_peer_comparison(None, row, dto5)
+
     # 계산 단계 카드는 라이브 중계(모델 계산 과정)로 대체되어 미표시
     # (모델 코드 수령 후 이 아래에 모델 기준 기여도 섹션 추가 예정)
     del explanation

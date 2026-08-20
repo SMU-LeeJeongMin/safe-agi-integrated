@@ -88,18 +88,17 @@ _MAP_GRADE = {
 }
 
 
-# 이동 동선 표기 (분 단위 GPS 궤적)
+# 이동 경로 표기 (분 단위 GPS 궤적)
 #   학습셋 세션에 user_lat, user_lon이 분 단위로 들어 있어 궤적을 그릴 수 있다
-#   시간 표시는 일정 간격으로 분 라벨 지점을 함께 찍는다
-_TRACK_HEX = "2e6b35"        # 지나온 구간 (진초록)
-_TRACK_AHEAD_HEX = "c3cfa8"  # 남은 구간 (연초록)
-_TRACK_MARK_EVERY = 10       # 분 라벨 간격
+#   현재 시점을 끝점으로 하는 한 줄만 그린다 (이후 구간은 미표시)
+_TRACK_HEX = "2e6b35"        # 이동 경로 (진초록)
 
 
 def _track_layers(features: pd.DataFrame, pos: int) -> tuple[list[dict], list[dict]]:
-    """세션 GPS 궤적을 지나온 구간과 남은 구간으로 나눈 path 목록과 분 표시 점 목록
+    """세션 시작부터 현재 시점까지의 이동 경로 path 목록
 
-    반환: (paths, points). 좌표가 없거나 한 점뿐이면 빈 목록
+    반환: (paths, points). paths는 선 1개이고 points는 항상 빈 목록
+    (호출부 형태 유지용). 좌표가 없거나 한 점뿐이면 둘 다 빈 목록
 
     선에는 tooltip을 넣지 않는다 — panel_kit이 tooltip 유무로 pickable을 정하므로
     선이 pickable이 되면 알림 지점 클릭 선택을 가로챌 수 있다
@@ -117,35 +116,38 @@ def _track_layers(features: pd.DataFrame, pos: int) -> tuple[list[dict], list[di
             for lat, lon in zip(frame["user_lat"], frame["user_lon"])]
     cursor = max(1, min(int(pos) + 1, len(line)))
 
-    paths: list[dict] = []
-    if cursor >= 2:
-        paths.append({
-            "path": line[:cursor],
-            "color": [46, 107, 53, 225],
-            "width": 5,
-        })
-    if cursor < len(line):
-        paths.append({
-            "path": line[cursor - 1:],
-            "color": [195, 207, 168, 190],
-            "width": 4,
-        })
+    # 현재 시점까지의 이동 경로 한 줄만 그린다
+    #
+    #   이후 구간(연초록)은 그리지 않는다. 그 좌표는 예측이 아니라 CSV에 이미
+    #   기록된 이후 분들이라 실시간 수신에서는 존재하지 않는 값이고,
+    #   같은 화면의 알림 지점 표시도 min(pos + 1, ...)로 현재 시점까지만 찍는다.
+    #   분 표시 점도 두지 않는다 — 경과 시간은 상단 시각 표기와 시점 슬라이더에
+    #   이미 있고, 지도 위에서는 알림 지점 마커와 섞여 판독을 방해했음
+    if cursor < 2:
+        return [], []
+    paths = [{
+        "path": line[:cursor],
+        "color": [46, 107, 53, 225],
+        "width": 5,
+    }]
+    return paths, []
 
-    # 분 표시 점 (0분, 10분 간격, 마지막 분)
-    marks: list[dict] = []
-    indexes = set(range(0, len(line), _TRACK_MARK_EVERY)) | {len(line) - 1}
-    for index in sorted(indexes):
-        passed = index < cursor
-        marks.append({
-            "lat": line[index][1],
-            "lon": line[index][0],
-            "label": "",
-            "kind": "track",
-            "color": [46, 107, 53, 200] if passed else [195, 207, 168, 170],
-            "size": 34,
-            "tooltip": f"{index}분{' (지나옴)' if passed else ''}",
-        })
-    return paths, marks
+
+def _track_center(features: pd.DataFrame) -> tuple[float, float] | None:
+    """세션 GPS 궤적의 경계 상자 중심 (세션 안에서 변하지 않는 값)
+
+    자동 갱신 화면의 지도 중심으로 씀. 현재 위치를 중심으로 두면 갱신마다
+    중심이 이동해 deck.gl 시점이 다시 잡히고 화면이 튀어 보임
+    """
+    if features.empty or "user_lat" not in features.columns or "user_lon" not in features.columns:
+        return None
+    lat = features["user_lat"].dropna()
+    lon = features["user_lon"].dropna()
+    lat = lat[lat != 0]
+    lon = lon[lon != 0]
+    if lat.empty or lon.empty:
+        return None
+    return (float((lat.min() + lat.max()) / 2.0), float((lon.min() + lon.max()) / 2.0))
 
 
 def _alert_map_points(payload, pos: int) -> list[dict]:
@@ -373,14 +375,11 @@ def _render_live_area(
         if user_lat and user_lon:
             points = [{"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"}]
             legend = [("dot-blue", "현재 위치")]
-            # 이동 동선: 세션 전체 GPS 궤적을 현재 시점 기준으로 나눠 그림
-            #   지나온 구간은 진하게, 남은 구간은 흐리게 (deck.gl PathLayer)
-            track_paths, track_points = _track_layers(features, pos)
+            # 이동 경로: 세션 시작부터 현재 시점까지 (deck.gl PathLayer)
+            track_paths, _track_marks = _track_layers(features, pos)
             if track_paths:
-                points = track_points + points
                 legend.append(("br", ""))
-                legend.append((f"icon:#{_TRACK_HEX}:━", "지나온 동선"))
-                legend.append((f"icon:#{_TRACK_AHEAD_HEX}:━", "남은 동선"))
+                legend.append((f"icon:#{_TRACK_HEX}:━", "이동 경로 (현재 시점까지)"))
                 legend_rows = max(legend_rows, 2)
             # 알림 발송 지점 표시: 어느 위치에서 위험했었는지 확인 (관제 피드백 반영)
             alert_points = _alert_map_points(payload, pos)
@@ -417,11 +416,21 @@ def _render_live_area(
                     }
                 )
                 legend.append(("dot-red", "추천 쉼터"))
+            # 지도 중심을 세션 궤적 중심으로 고정함
+            #   현재 위치를 중심으로 쓰면 자동 갱신마다 중심 좌표가 달라져
+            #   deck.gl 시점이 매번 다시 잡히고 화면이 튀어 보임 (깜빡임 원인)
+            #   궤적 중심은 세션 안에서 변하지 않으므로 마커만 움직임
+            map_center = _track_center(features) or (user_lat, user_lon)
             # 높이는 우측 컬럼(지표 카드 + 이벤트 주입)과 맞춘 값
             selected_minute = render_location_map(
                 points=points, zoom=13.5, legend=legend, height=500, paths=track_paths,
+                center=map_center,
                 select_key=(
                     f"monitor_map_sel::{scenario_id}::{target}" if alert_points else None
+                ),
+                stable_key=(
+                    None if alert_points
+                    else f"monitor_map::{scenario_id}::{target}"
                 ),
             )
             if alert_points:

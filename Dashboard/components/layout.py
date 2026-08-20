@@ -222,6 +222,23 @@ def inject_global_css() -> None:
             flex-wrap: wrap;
             gap: 6px 52px;
         }
+        /* 필드명 줄맞춤용 격자 배치 (DTO-6 [6] Output 카드)
+           flex 배치는 값 길이에 따라 다음 줄 필드명의 시작 위치가 밀리므로,
+           열 수를 고정한 격자를 써서 위아래 줄의 필드명이 같은 x에 오게 함 */
+        /* 열 수는 클래스로 지정함. streamlit markdown이 인라인 style 속성을
+           걸러내서 CSS 사용자 정의 속성(--cols)이 전달되지 않았음 */
+        .dto5-quad-grid {
+            display: grid;
+            /* 열 사이 가로 간격. 카드 폭이 고정이라 너무 넓히면 값이 줄바꿈되므로
+               카드 좌우 여백을 34px에서 26px로 줄여 확보한 폭만큼만 늘림 */
+            gap: 12px 32px;
+            align-items: start;
+        }
+        /* 열 폭은 내용에 맞추되(auto) 격자이므로 모든 줄이 같은 폭을 공유함.
+           1fr로 균등 분할하면 값이 불필요하게 줄바꿈되어 카드가 세로로 길어짐 */
+        .dto5-quad-grid { justify-content: start; }
+        .dto5-quad-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, auto)); }
+        .dto5-quad-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, auto)); }
         /* 긴 알림 문구는 칸 폭 안에서 두 줄로 줄바꿈 */
         .dto5-quad .dto1-block { min-width: 0; }
         .dto5-quad .dto1-value {
@@ -236,10 +253,66 @@ def inject_global_css() -> None:
         .dto5-quad .dto5-quad-bubble {
             border-radius: 20px;
             text-align: left;
-            padding-left: 34px;
-            padding-right: 34px;
+            padding-left: 26px;
+            padding-right: 26px;
             background: #ecefe2;   /* [1] 입력 카드와 동일한 연한 배경으로 통일 */
         }
+
+        /* ── [3] 또래 대조 위치 막대 (meter) ──────────────────
+           하는 일: 기준 분포 안에서 이 사용자의 값이 어디인지 한 눈에 보이게 함
+           형태 근거: 값 하나를 알려진 범위와 견주는 것이라 막대 그래프가 아니라
+                      게이지(meter)가 맞음. [3] 위험 등급 게이지와 같은 문법을 씀
+           색 근거: 계열이 하나뿐이라 범례가 필요 없고 단일 색조를 씀.
+                    상위 25% 상태는 색만으로 알리지 않고 글씨(순위 문구와 꼬리표)와
+                    마커 굵기로 함께 알림 (적록 색약에서 초록과 주황이 구분되지 않음) */
+        .peer-row {
+            display: grid;
+            grid-template-columns: 150px minmax(0, 1fr) 132px;
+            align-items: center;
+            gap: 0 14px;
+            margin: 14px 0 2px;
+        }
+        .peer-name { color: #374151; font-weight: 700; font-size: 0.95rem; }
+        .peer-name .peer-unit {
+            display: block; color: #667085; font-weight: 500; font-size: 0.82rem;
+        }
+        .peer-track {
+            position: relative; height: 10px; border-radius: 999px;
+            background: #e7ebe4;      /* 분포 전체 범위 (연한 중립) */
+        }
+        /* 가운데 50% 구간 (p25~p75). 같은 색조의 진한 단계 */
+        .peer-band {
+            position: absolute; top: 0; bottom: 0; border-radius: 999px;
+            background: #c9d4bb;
+        }
+        /* 중앙값 눈금 — 색조 경쟁을 피해 중립 회색 얇은 선 */
+        .peer-median {
+            position: absolute; top: -4px; bottom: -4px; width: 2px;
+            background: #667085; opacity: 0.7; transform: translateX(-1px);
+        }
+        /* 내 값 마커. 겹침 판독을 위해 배경색 링을 두름 */
+        .peer-mark {
+            position: absolute; top: -7px; height: 24px; width: 4px;
+            border-radius: 999px; background: #2e6b35;
+            box-shadow: 0 0 0 2px #ecefe2; transform: translateX(-2px);
+        }
+        .peer-mark.alert { background: #a8571a; width: 6px; transform: translateX(-3px); }
+        .peer-rank { color: #374151; font-weight: 700; font-size: 0.92rem; text-align: right; }
+        .peer-rank.alert { color: #a8571a; }
+        .peer-rank .peer-tag {
+            display: block; color: #a8571a; font-weight: 600; font-size: 0.8rem;
+        }
+        .peer-axis {
+            display: grid; grid-template-columns: 150px minmax(0, 1fr) 132px;
+            gap: 0 14px; margin: 0 0 8px;
+        }
+        .peer-axis-inner { position: relative; height: 15px; }
+        .peer-tick {
+            position: absolute; top: 0; transform: translateX(-50%);
+            color: #667085; font-size: 0.78rem; white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+        .peer-source { color: #667085; font-size: 0.84rem; margin: 2px 0 0 164px; }
 
         /* [4] What-If: VS 게이지 레이아웃 */
         .whatif-vs {

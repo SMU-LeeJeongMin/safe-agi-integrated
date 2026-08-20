@@ -118,7 +118,7 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
     ]
     st.markdown(f'<div class="feat2-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
 
-    # 설명 블록 — 시나리오 [2] story 카드와 동일 규격 (기여도 막대 + 판단의 근거)
+    # 설명 블록 — 시나리오 [2] story 카드와 동일 규격 (기여도 막대 + Feature 기반 판단 근거)
     shares = _score_shares(best)
     load_ratio = best["load_km"] / max(1.0, user.load_capacity_km)
     slope_slack = user.slope_tolerance - best["slope_deg_mean"]
@@ -167,7 +167,7 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
             '<div class="panel-description">현재 dto6/spec.py에 확정된 적합도 공식을 분해해 '
             '각 feature가 적합도 점수에 얼마나 기여했는지 비율을 보여줍니다.</div>'
             + _share_bar_html(shares)
-            + '<div class="panel-subsection story-subsection"><span>판단의 근거</span></div>'
+            + '<div class="panel-subsection story-subsection"><span>Feature 기반 판단 근거</span></div>'
             '<div class="panel-description">선택한 코스의 지형 값이 추천 판정에서 어떤 의미를 갖는지 '
             '개인 프로필과 비교해 설명합니다.</div>'
             f'<div class="story-head">{headline}</div>'
