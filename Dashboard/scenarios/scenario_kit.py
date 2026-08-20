@@ -420,6 +420,288 @@ def render_feature_engineering(view: ScenarioView, row: pd.Series, features: pd.
 # ── [3] Model Explanation Panel ───────────────────────────
 
 
+# ── [3] 규칙 기반 판정 설명 (LLM 미사용) ──────────────────
+#
+# 값에서 문장을 유도하므로 데이터가 바뀌면 문장도 따라 바뀐다.
+# LLM API를 쓰지 않는 이유
+#   폐쇄망에서 외부 호출이 막히고, 같은 입력에 다른 문장이 나오면 회귀 검증이 불가능함
+#   판정 근거를 설명하는 문장은 규칙으로 충분히 유도되며 그 편이 재현 가능함
+#
+# 문장 구성
+#   1) 지금 등급이 무엇이고 대표 점수가 컷오프 대비 어디인지
+#   2) 무엇이 점수를 밀어올렸는지 (기여도 1위와 2위)
+#   3) 무엇이 얼마나 달라지면 등급이 바뀌는지 (What-If 지표를 역산)
+
+_NARRATIVE_STEPS = 24        # 역산 이분 탐색 횟수
+
+
+def _has_final(word: str) -> bool | None:
+    """마지막 글자에 받침이 있는지 (한글이 아니면 None)"""
+    if not word:
+        return None
+    char = word[-1]
+    if not ("가" <= char <= "힣"):
+        return None
+    return (ord(char) - 0xAC00) % 28 != 0
+
+
+def _subject_particle(word: str) -> str:
+    """주격 조사 (받침 있으면 이, 없으면 가). 한글이 아니면 가"""
+    final = _has_final(word)
+    return "이" if final else "가"
+
+
+def _to_particle(word: str) -> str:
+    """방향 조사 (받침 있으면 으로, 없거나 ㄹ 받침이면 로)"""
+    if not word:
+        return "로"
+    char = word[-1]
+    if not ("가" <= char <= "힣"):
+        return "로"
+    jong = (ord(char) - 0xAC00) % 28
+    return "로" if jong in (0, 8) else "으로"
+_NARRATIVE_ENV_COLUMNS = (
+    ("heat_index", "체감 온도", "도", 28.0, "더위 부담이 있는"),
+    ("hour_of_day", "현재 시각", "시", None, None),
+)
+
+
+def _level_of(scenario_id: str, row: pd.Series, overrides: dict[str, float] | None = None) -> int:
+    try:
+        return int(rulebook.judge(scenario_id, row, overrides or {})["level"])
+    except Exception:
+        return -1
+
+
+# 판정 규칙 접근 훅
+#
+# 통합 시나리오 8종은 rulebook(= Input params 모듈 단일 출처)이 판정을 재현한다.
+# F1은 전용 params 모듈이 없고 Dashboard/Model 쪽 재현 구현을 쓰므로
+# 뷰가 자기 판정 함수를 들고 오면 그것을 쓰도록 한 곳에서 갈라놓는다
+def _hook_zones(view) -> list[tuple[float, str]]:
+    """(컷오프, 등급명) 목록"""
+    fn = getattr(view, "zones_fn", None)
+    if fn is not None:
+        return list(fn())
+    try:
+        return rulebook.zones(view.scenario_id)
+    except Exception:
+        return []
+
+
+def _hook_level(view, row: pd.Series, overrides: dict[str, float] | None = None) -> int:
+    """해당 값 조합에서의 등급 정수 (판정 불가면 -1)"""
+    fn = getattr(view, "level_fn", None)
+    if fn is not None:
+        try:
+            return int(fn(row, overrides or {}))
+        except Exception:
+            return -1
+    return _level_of(view.scenario_id, row, overrides)
+
+
+def _hook_level_label(view, level: int) -> str:
+    """등급 정수의 표시 이름"""
+    fn = getattr(view, "level_label_fn", None)
+    if fn is not None:
+        try:
+            return str(fn(int(level)))
+        except Exception:
+            return "-"
+    try:
+        return rulebook.level_label(view.scenario_id, level)
+    except Exception:
+        return "-"
+
+
+def _lever_threshold(view: ScenarioView, row: pd.Series, metric: WhatIfMetric,
+                     base_level: int) -> tuple[float, int] | None:
+    """이 지표를 어디까지 움직이면 등급이 달라지는지 역산
+
+    반환: (임계값, 바뀐 등급). 범위 안에서 등급이 바뀌지 않으면 None
+    """
+    current = to_float(row.get(metric.column), default=None)
+    if current is None:
+        return None
+    low, high = float(metric.bounds[0]), float(metric.bounds[1])
+    for endpoint in (low, high):
+        end_level = _hook_level(view, row, {metric.column: endpoint})
+        if end_level < 0 or end_level == base_level:
+            continue
+        # 현재값과 끝점 사이에서 등급이 바뀌는 지점을 찾는다
+        near, far = current, endpoint
+        for _ in range(_NARRATIVE_STEPS):
+            mid = (near + far) / 2.0
+            if _hook_level(view, row, {metric.column: mid}) == base_level:
+                near = mid
+            else:
+                far = mid
+        # 끝점 등급이 아니라 임계 직후 값의 등급을 쓴다 (중간 등급을 건너뛰지 않게)
+        return round(far, 2), _hook_level(view, row, {metric.column: far})
+    return None
+
+
+def _judgement_narrative(view: ScenarioView, row: pd.Series, dto5: dict) -> list[str]:
+    """규칙 기반 판정 설명 문장 목록 (HTML 허용, 값 유도)"""
+    risk = _risk_block(dto5)
+    rep = to_float(risk.get("representative"))
+    label = str(risk.get("label", "-"))
+    base_level = int(risk.get("level") or 0)
+    zones = _hook_zones(view)
+    lines: list[str] = []
+
+    # 1) 등급과 컷오프 위치 (컷오프 목록이 없으면 만들지 않음)
+    next_cut = next((cut for cut, _name in zones if rep < cut), None)
+    if not zones:
+        pass
+    elif next_cut is not None:
+        gap = next_cut - rep
+        upper = next((name for cut, name in zones if cut == next_cut), "다음 등급")
+        # 숫자 뒤 조사는 읽는 방식에 따라 로/으로가 갈려 쉼표로 끊음
+        lines.append(
+            f'지금은 <b>{escape(label)}</b> 등급입니다. 위험 점수 <b>{rep:.2f}</b>, '
+            f'{escape(upper)} 기준({next_cut:.2f})까지 <b>{gap:.2f}</b> 남았습니다.'
+        )
+    else:
+        top_cut = zones[-1][0] if zones else 0.0
+        lines.append(
+            f'지금은 <b>{escape(label)}</b> 등급입니다. 위험 점수 <b>{rep:.2f}</b>, '
+            f'가장 높은 기준({top_cut:.2f})을 넘었습니다.'
+        )
+
+    # 2) 무엇이 점수를 밀어올렸는지 (기여도 1, 2위)
+    try:
+        blocks = view.contributions(row, dto5)
+    except Exception:
+        blocks = []
+    weighted: list[tuple[float, str]] = []
+    for block in blocks:
+        for item in block.get("items", []):
+            if len(item) < 3:
+                continue
+            name, weight, value = item[0], to_float(item[1]), to_float(item[2])
+            weighted.append((weight * max(value, 0.0), str(name)))
+    weighted.sort(reverse=True)
+    if weighted and weighted[0][0] > 0:
+        total = sum(amount for amount, _ in weighted) or 1.0
+        first = weighted[0]
+        share = first[0] / total * 100
+        if len(weighted) > 1 and weighted[1][0] > 0:
+            second = weighted[1]
+            lines.append(
+                f'점수를 가장 많이 끌어올린 것은 <b>{escape(first[1])}</b>({share:.0f}%)이고, '
+                f'그다음이 <b>{escape(second[1])}</b>({second[0] / total * 100:.0f}%)입니다.'
+            )
+        else:
+            lines.append(
+                f'점수를 끌어올린 것은 <b>{escape(first[1])}</b>({share:.0f}%) 하나입니다.'
+            )
+    elif blocks:
+        # 기여도 섹션이 있는데 값이 전부 0인 경우 — 실제로 평온한 시점임
+        lines.append('현재 시점은 점수를 끌어올린 항목이 없어 판정 근거가 비어 있는 상태입니다.')
+    # blocks 자체가 비어 있으면 (F1처럼 기여도 섹션 미정의) 이 문장을 생략함.
+    # 값이 0인 것과 정의가 없는 것을 같은 문장으로 쓰면 사실과 어긋남
+
+    # 3) 무엇이 얼마나 달라지면 등급이 바뀌는지 (범위 대비 변화폭이 가장 작은 지표)
+    candidates: list[tuple[float, str]] = []
+    for metric in view.whatif_metrics:
+        found = _lever_threshold(view, row, metric, base_level)
+        if found is None:
+            continue
+        threshold, new_level = found
+        current = to_float(row.get(metric.column), default=None)
+        new_label = _hook_level_label(view, new_level)
+        if current is None:
+            continue
+        span = abs(float(metric.bounds[1]) - float(metric.bounds[0])) or 1.0
+        effort = abs(threshold - current) / span
+        direction = "올라가면" if threshold > current else "내려가면"
+        unit = f" {metric.unit}" if metric.unit else ""
+        candidates.append((
+            effort,
+            f'<b>{escape(metric.label)}</b>{_subject_particle(metric.label)} '
+            f'{metric.fmt.format(current)}{unit}에서 '
+            f'{metric.fmt.format(threshold)}{unit}까지 {direction} '
+            f'등급이 <b>{escape(new_label)}</b>{_to_particle(new_label)} 바뀝니다.',
+        ))
+    if candidates:
+        candidates.sort()
+        lines.append(candidates[0][1])
+
+    # 4) 환경 조건 (있을 때만)
+    heat = to_float(row.get("heat_index"), default=None)
+    hour = to_float(row.get("hour_of_day"), default=None)
+    env_bits: list[str] = []
+    if heat is not None and heat >= 28.0:
+        env_bits.append(f'체감 온도 <b>{heat:.1f}도</b>로 더위 부담이 있는 조건')
+    if hour is not None and (hour >= 18 or hour <= 5):
+        env_bits.append(f'<b>{hour:.0f}시</b>로 시야와 기온이 불리한 시간대')
+    if env_bits:
+        lines.append(' 그리고 '.join(env_bits) + '입니다. 같은 신호라도 평소보다 위험도가 올라갑니다.')
+
+    return lines
+
+
+class _StandaloneView:
+    """ScenarioView가 없는 전용 페이지(F1)에서 판정 설명만 쓰기 위한 최소 대체본
+
+    F1은 통합 시나리오 뷰 구조가 생기기 전에 손으로 만든 페이지라 VIEWS에 없다.
+    판정 설명이 실제로 쓰는 것은 scenario_id, whatif_metrics, contributions
+    세 가지뿐이므로 그만 채워 넘긴다. 기여도 섹션은 F1에 아직 정의가 없어
+    빈 목록을 돌려주고, 그러면 기여도 문장이 생략된다
+    """
+
+    def __init__(self, scenario_id: str, metrics, zones_fn=None,
+                 level_fn=None, level_label_fn=None) -> None:
+        self.scenario_id = scenario_id
+        self.whatif_metrics = tuple(
+            m if isinstance(m, WhatIfMetric) else WhatIfMetric(*m) for m in metrics
+        )
+        # 훅을 준 경우에만 속성을 달아 rulebook 기본 경로와 갈라짐
+        if zones_fn is not None:
+            self.zones_fn = zones_fn
+        if level_fn is not None:
+            self.level_fn = level_fn
+        if level_label_fn is not None:
+            self.level_label_fn = level_label_fn
+
+    def contributions(self, row: pd.Series, dto5: dict) -> list:
+        return []
+
+
+def render_judgement_narrative_standalone(scenario_id: str, row: pd.Series, dto5: dict,
+                                          metrics, zones_fn=None, level_fn=None,
+                                          level_label_fn=None) -> None:
+    """전용 페이지용 판정 설명 카드
+
+    metrics    F1 METRICS 튜플 목록 그대로 허용
+    zones_fn   () -> [(컷오프, 등급명)]. 미지정 시 rulebook.zones 사용
+    level_fn   (row, overrides) -> 등급 정수. 미지정 시 rulebook.judge 사용
+    level_label_fn (등급 정수) -> 표시 이름
+    """
+    view = _StandaloneView(scenario_id, metrics, zones_fn, level_fn, level_label_fn)
+    render_judgement_narrative(view, row, dto5)
+
+
+def render_judgement_narrative(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
+    """규칙 기반 판정 설명 카드"""
+    lines = _judgement_narrative(view, row, dto5)
+    if not lines:
+        return
+    items = "".join(f'<div class="story-item"><span>{line}</span></div>' for line in lines)
+    st.markdown(
+        (
+            '<div class="safe-card" style="margin-top:14px;">'
+            '<b style="color:#374151; font-size:1.06rem; font-weight:800;">판정 설명</b>'
+            '<div class="safe-muted" style="margin-top:2px; font-size:0.92rem;">'
+            '현재 값에서 규칙으로 유도한 문장입니다 (생성 모델 미사용)</div>'
+            f'<div class="safe-muted" style="margin-top:8px;">{items}</div>'
+            '</div>'
+        ),
+        unsafe_allow_html=True,
+    )
+
+
 def render_model_explanation(view: ScenarioView, row: pd.Series, dto5: dict, explanation: dict[str, Any] | None = None) -> None:
     title, description = view.banner_texts.get(
         3, ("Model Explanation Panel", "변환된 feature를 기반으로 위험도와 등급이 어떻게 계산되는지 보여주는 panel")
@@ -523,6 +805,9 @@ def render_model_explanation(view: ScenarioView, row: pd.Series, dto5: dict, exp
         ),
         unsafe_allow_html=True,
     )
+
+    # 규칙 기반 판정 설명 (LLM 미사용) — 판단 근거 카드 아래
+    render_judgement_narrative(view, row, dto5)
 
     # 계산 단계 카드는 라이브 중계(모델 계산 과정)로 대체되어 미표시
     # (모델 코드 수령 후 이 아래에 모델 기준 기여도 섹션 추가 예정)

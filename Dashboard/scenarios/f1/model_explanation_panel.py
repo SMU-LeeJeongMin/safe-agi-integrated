@@ -171,6 +171,52 @@ def _render_model_cards(values: dict[str, float], rep: float) -> None:
     )
 
 
+# ── 규칙 기반 판정 설명 (LLM 미사용) ──────────────────────
+#
+# 통합 시나리오 8종은 scenarios/scenario_kit이 공용으로 붙이지만, F1은 통합 뷰
+# 구조가 생기기 전에 만든 전용 페이지라 rulebook에 f1_params 모듈이 없음.
+# 그래서 F1 판정 규칙(Model/dto5.risk_level)과 재계산 경로(build_whatif_features
+# + infer_f1)를 훅으로 넘겨 같은 문장 생성기를 그대로 재사용함
+
+# Model/dto5.risk_level의 컷오프와 동일. 값이 바뀌면 여기도 함께 고쳐야 함
+_F1_ZONES = [(0.50, "주의"), (0.65, "경고"), (0.85, "위험")]
+_F1_LEVEL_LABEL = {0: "정상", 1: "주의", 2: "경고", 3: "위험"}
+
+
+def _f1_level(row: pd.Series, overrides: dict[str, float]) -> int:
+    """F1 등급 재판정 (What-If 패널과 같은 재계산 경로 사용)"""
+    from Model.f1_model import infer_f1
+    from utils.explanation import build_whatif_features
+
+    def _pick(column: str, default: float) -> float:
+        if column in overrides:
+            return float(overrides[column])
+        return to_float(row.get(column), default)
+
+    features = build_whatif_features(
+        row=row,
+        changed_hr=_pick("hr_mean_bpm", 120.0),
+        changed_spo2=_pick("spo2_min_pct", 95.0),
+        changed_steps=_pick("steps_1min", 30.0),
+        changed_heat_index=_pick("heat_index", 28.0),
+    )
+    result = infer_f1(features)
+    return int(result.get("risk", {}).get("level", 0))
+
+
+def _render_f1_judgement_narrative(row: pd.Series, dto5: dict) -> None:
+    """F1 판정 설명 카드"""
+    from scenarios.f1.whatif_panel import METRICS as F1_WHATIF_METRICS
+    from scenarios.scenario_kit import render_judgement_narrative_standalone
+
+    render_judgement_narrative_standalone(
+        "F1", row, dto5, F1_WHATIF_METRICS,
+        zones_fn=lambda: _F1_ZONES,
+        level_fn=_f1_level,
+        level_label_fn=lambda level: _F1_LEVEL_LABEL.get(int(level), "-"),
+    )
+
+
 def render_model_explanation_panel(
     row: pd.Series,
     dto5: dict,
@@ -232,6 +278,8 @@ def render_model_explanation_panel(
         ),
         unsafe_allow_html=True,
     )
+
+    _render_f1_judgement_narrative(row, dto5)
 
     # 계산 단계 카드는 라이브 중계(모델 계산 과정)로 대체되어 미표시
     # (모델 코드 수령 후 이 아래에 모델 기준 기여도 섹션 추가 예정)
