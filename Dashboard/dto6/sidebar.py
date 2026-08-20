@@ -83,8 +83,8 @@ def _render_profile_picker() -> str:
     with st.sidebar.container(key="sb_dto6_profile"):
         st.markdown(
             """
-            <div class="sidebar-section-heading">사용자 프로필</div>
-            <div class="sidebar-section-caption">DTO-4 이력 연동 전 프리셋</div>
+            <div class="sidebar-section-heading">설문 3문항</div>
+            <div class="sidebar-section-caption">요청에 함께 오는 등산 경력, 체력, 선호 난이도</div>
             """,
             unsafe_allow_html=True,
         )

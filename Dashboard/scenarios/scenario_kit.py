@@ -269,7 +269,7 @@ def render_timeseries_section(view: ScenarioView, row: pd.Series, features: pd.D
         st.plotly_chart(add_selected_line(fig_risk), use_container_width=True)
 
 
-# ── [2] 하단 설명 카드 (feature가 중요한 이유 + 판정에서의 역할) ──
+# ── [2] 하단 설명 카드 (판단의 근거 + 판정에서의 역할) ──
 
 # 기여 막대 구간 색 (진한 순서)
 # 기여도 막대 색: 실시간 모니터링 알림 로그 막대와 동일 계열
@@ -308,7 +308,7 @@ def render_story_card(story: dict[str, Any], label: str, tone_index: int) -> Non
     카드 상자 없이 패널 소제목(panel-subsection)과 설명 문구(panel-description)
     디자인을 그대로 사용해 두 섹션을 구성한다.
       1) 각 feature의 OO 점수 기여도 — 공식 분해 안내, 기여 막대, 범례
-      2) 이 feature들이 중요한 이유 — 헤드라인과 항목 설명
+      2) 판단의 근거 — 헤드라인과 항목 설명
 
     story 구성:
       headline      이유 섹션 헤드라인 HTML (story-hl 강조 포함 가능)
@@ -358,7 +358,7 @@ def render_story_card(story: dict[str, Any], label: str, tone_index: int) -> Non
             '<div class="panel-description">현재 scenario_pipeline에 확정된 판정 공식을 분해해 각 feature가 model 점수에 얼마나 기여했는지 비율을 보여줍니다.</div>'
             f'<div class="story-wbar">{segments}</div>'
             f'<div class="story-legend">{legend}</div>'
-            '<div class="panel-subsection story-subsection"><span>이 Feature들이 중요한 이유</span></div>'
+            '<div class="panel-subsection story-subsection"><span>판단의 근거</span></div>'
             '<div class="panel-description">선택한 시점의 측정값이 위험 판정에서 어떤 의미를 갖는지 개인 기준과 비교해 설명합니다.</div>'
             f'<div class="story-head">{story.get("headline", "")}</div>'
             f'{item_lines}'
@@ -407,7 +407,7 @@ def render_feature_engineering(view: ScenarioView, row: pd.Series, features: pd.
         )
     st.markdown(f'<div class="feat2-grid">{"".join(cols_html)}</div>', unsafe_allow_html=True)
 
-    # 설명 카드 — feature가 중요한 이유와 판정에서의 역할 (전체 테이블보다 위)
+    # 설명 카드 — 판단의 근거와 판정에서의 역할 (전체 테이블보다 위)
     if view.story is not None:
         story = view.story(row)
         render_story_card(story, story.get("label", "-"), _tone_index(view, story.get("label", "-")))

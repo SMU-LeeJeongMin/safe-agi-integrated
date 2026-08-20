@@ -1,12 +1,33 @@
-# A5 시나리오 (골격: panel 구현 전 placeholder 화면)
+# A5 시나리오 (페이지 흐름과 panel 구성은 F1 page와 동일)
 
 from __future__ import annotations
 
 from core.contracts import ScenarioDefinition, ScenarioPayload
+from scenarios.scenario_kit import render_page
+from scenarios.scenario_views import VIEWS
 from scenarios.a5.title_panel import render_title_panel
-from scenarios.common import render_skeleton_page
+from scenarios.a5.dto1_input_panel import render_dto1_input_panel
+from scenarios.a5.feature_engineering_panel import render_feature_engineering_panel
+from scenarios.a5.model_explanation_panel import render_model_explanation_panel
+from scenarios.a5.whatif_panel import render_whatif_panel
+from scenarios.a5.personalization_panel import render_personalization_panel
+from scenarios.a5.dto5_panel import render_dto5_panel
+from scenarios.a5.inferenceresult_panel import render_inferenceresult_panel
 
 
 def render(payload: ScenarioPayload, definition: ScenarioDefinition) -> None:
     del definition
-    render_skeleton_page(payload, "A5", render_title_panel)
+    render_page(
+        VIEWS["A5"],
+        payload,
+        render_title_panel,
+        {
+            "dto1": render_dto1_input_panel,
+            "feature": render_feature_engineering_panel,
+            "model": render_model_explanation_panel,
+            "whatif": render_whatif_panel,
+            "personalization": render_personalization_panel,
+            "dto5": render_dto5_panel,
+            "inference": render_inferenceresult_panel,
+        },
+    )

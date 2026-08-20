@@ -157,6 +157,65 @@ def render_sidebar_links() -> None:
         st.markdown(github_link_html(), unsafe_allow_html=True)
 
 
+def _scenario_active(features: pd.DataFrame, dto5_sequence: list[dict]) -> bool:
+    """이 세션이 시나리오를 실제로 발동시키는 세션인가
+
+    통합 학습셋 세션은 active_scenario 컬럼으로 판정한다 (none은 정상 대조 세션).
+    전용 synth 시나리오(F1 등)는 컬럼이 없으므로 등급이 한 번이라도
+    주의 이상 올라갔는지로 대신 판정한다
+    """
+    if not features.empty and "active_scenario" in features.columns:
+        value = str(features["active_scenario"].iloc[0]).strip().lower()
+        return value not in ("", "none", "nan")
+    for item in dto5_sequence:
+        risk = item.get("risk") if isinstance(item, dict) else None
+        if isinstance(risk, dict):
+            try:
+                if int(risk.get("level") or 0) >= 1:
+                    return True
+            except (TypeError, ValueError):
+                continue
+    return False
+
+
+def _peak_minute_index(features: pd.DataFrame, dto5_sequence: list[dict],
+                       item_count: int) -> int | None:
+    """시나리오가 발동한 세션의 최고 위험 시점 index
+
+    접근형 시나리오(A1 낭떠러지, A2 야생동물 구역, A5 사고 다발 구역)는
+    대상에 접근했다가 지나가는 궤적이라, 마지막 분을 기본값으로 두면
+    가장 평온한 순간을 먼저 보여주게 된다. 그래서 최고 위험 시점을 기본값으로 잡는다
+
+    정상 대조 세션은 None을 돌려 기존 동작(마지막 분)을 유지한다
+    """
+    if not _scenario_active(features, dto5_sequence):
+        return None
+    best_index: int | None = None
+    best_rep = -1.0
+    for index, item in enumerate(dto5_sequence[:item_count]):
+        risk = item.get("risk") if isinstance(item, dict) else None
+        if not isinstance(risk, dict):
+            continue
+        try:
+            representative = float(risk.get("representative") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if representative > best_rep:
+            best_rep = representative
+            best_index = index
+    return best_index
+
+
+def _session_token(features: pd.DataFrame, dto5_sequence: list[dict]) -> str:
+    """세션 식별 문자열 (슬라이더 기본값을 세션 단위로 다시 적용하기 위한 키 조각)"""
+    if not features.empty and "session_id" in features.columns:
+        return str(features["session_id"].iloc[0])
+    for item in dto5_sequence:
+        if isinstance(item, dict) and item.get("uuid"):
+            return str(item["uuid"]).split("-")[0]
+    return "na"
+
+
 def render_sidebar(
     features: pd.DataFrame,
     dto5_sequence: list[dict],
@@ -181,14 +240,26 @@ def render_sidebar(
             unsafe_allow_html=True,
         )
         if item_count > 1:
+            # 기본값은 최고 위험 시점, 전 구간 정상이면 마지막 분
+            peak_index = _peak_minute_index(features, dto5_sequence, item_count)
+            default_index = peak_index if peak_index is not None else item_count - 1
+            # 세션이 바뀌면 기본값이 다시 적용되도록 키에 세션 식별자를 포함
+            slider_key = f"{current_scenario}_{_session_token(features, dto5_sequence)}_time_index"
             selected_idx = st.slider(
                 "분 단위 시점 index",
                 min_value=0,
                 max_value=item_count - 1,
-                value=item_count - 1,
+                value=default_index,
                 label_visibility="collapsed",
-                key=f"{current_scenario}_time_index",
+                key=slider_key,
             )
+            if peak_index is not None:
+                st.markdown(
+                    '<div class="sidebar-section-caption">'
+                    f'기본값은 위험도가 가장 높았던 {peak_index}분'
+                    '</div>',
+                    unsafe_allow_html=True,
+                )
         else:
             selected_idx = st.slider(
                 "분 단위 시점 index",

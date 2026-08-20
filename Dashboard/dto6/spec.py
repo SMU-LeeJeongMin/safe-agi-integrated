@@ -1,8 +1,10 @@
 # DTO-6 (산행 시작 시 코스 추천) 규격 상수와 적합도 산출 공식
 # 출처: DTO v1.5 6장 및 이메일 확정 사항
-#   요청: mountain_id, mountain_name (헤더 env, userId)
-#   응답: code, msg, type="inference_course", timestamp, top3_courses[]
-#   top3_courses 항목: course_id, name, score, distance_m, est_min, difficulty
+#   요청: user_id + 설문 3문항(등산 경력, 체력, 선호 난이도) + mountain_id, mountain_name
+#         설문 3문항은 아이나비 회신(2026-08-19)으로 확정. 현재 위치는 요청에 없음
+#   응답: code, msg, type="inference_course", timestamp, 추천 코스 배열
+#   배열 항목: course_id, name, score, distance_m, est_min, difficulty
+#   반환 건수는 Top-2 (RETURN_TOP_N). 아이나비 확인 회신 2026-08-19 기준
 # 용도: DTO-6 화면과 F4 [6] course_recommendation 표시 공용
 #
 # 적합도(score) 공식은 규칙 기반 초기값. DTO-4 등반 이력이 축적되면
@@ -30,6 +32,27 @@ RESPONSE_TYPE = "inference_course"
 #   기존 코드 주석의 이메일 확정 사항은 top3_courses 최상위 구조로 서로 다름
 #   화면은 문서 구조를 기본으로 표시하고, 확정되면 이 상수만 바꿔 전환
 NEST_UNDER_COURSE_RECOMMENDATION = True
+
+# 사용자 유형 두 갈래 (아이나비 회신 2026-08-19)
+#   기존 유저  산행 기록과 패턴이 쌓여 있어 여러 값을 종합해 추천
+#   신규 유저  최소값(user_id + 설문 3문항)으로 추천
+# 현재 화면은 DTO-4 이력 미연동이라 신규 유저 경로를 재현하고 있다
+USER_TRACKS = {
+    "new": ("신규 유저", "user_id와 설문 3문항만으로 추천. 현재 화면이 재현하는 경로"),
+    "existing": ("기존 유저", "산행 기록과 패턴을 종합해 추천. DTO-4 이력 연동 후 활성"),
+}
+CURRENT_USER_TRACK = "new"
+
+# 반환 건수 (아이나비 확인 회신 2026-08-19)
+#   "1순위와 2순위, 즉 Top-2까지 반환. 산 입구에 따라 선택 가능한 코스 수가
+#    많지 않은 경우도 있어 추천 가능한 코스가 1개면 1개만 반환"
+#   → 상한만 2로 두고 코스 수가 부족하면 있는 만큼 반환하는 구조
+RETURN_TOP_N = 2
+
+# 응답 배열 필드명
+#   규격 6.5 표기는 top3_courses[]이나 반환 건수는 2건으로 확정됨
+#   필드명 유지 여부가 미확정이라 상수로 분리 (변경 시 이 값만 교체)
+RESPONSE_COURSES_KEY = "top3_courses"
 
 # 대안 흐름 (규격 6.3). 정책 미확정 항목이라 화면에서 상태만 시연
 TIMEOUT_SEC = 3.0
@@ -174,8 +197,13 @@ def rank_courses(courses: list[dict[str, Any]], user: UserProfile,
     return scored
 
 
-def top3_payload(scored: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """규격 top3_courses[] 형태로 상위 3건 축약 (규격 필드만 남김)"""
+def top_courses(scored: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """반환 대상 상위 N건 (코스 수가 부족하면 있는 만큼)"""
+    return scored[:RETURN_TOP_N]
+
+
+def top_payload(scored: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """규격 응답 배열 형태로 상위 N건 축약 (규격 필드만 남김)"""
     return [
         {
             "course_id": course["course_id"],
@@ -185,18 +213,36 @@ def top3_payload(scored: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "est_min": int(course["est_min"]),
             "difficulty": int(course["difficulty"]),
         }
-        for course in scored[:3]
+        for course in top_courses(scored)
     ]
 
 
-def build_request(mountain_id: str, mountain_name: str) -> dict[str, Any]:
-    """DTO-6 요청 JSON 생성 (규격 6.4.3)"""
-    return {"mountain_id": str(mountain_id), "mountain_name": mountain_name}
+def build_request(mountain_id: str, mountain_name: str,
+                  user: UserProfile | None = None) -> dict[str, Any]:
+    """DTO-6 요청 JSON 생성 (규격 6.4.3 + 설문 3문항)
+
+    아이나비 회신 2026-08-19으로 요청 스키마가 확정됨
+      user_id와 함께 설문 3문항(등산 경력, 체력, 선호 난이도)이 전달된다
+    현재 위치는 요청에 없으며, 규격 6.3의 입구 마커 클릭이 출발 지점 역할을 한다
+
+    user를 주면 설문 3문항을 함께 실어 확정 스키마 형태로 표기한다
+    """
+    request: dict[str, Any] = {
+        "mountain_id": str(mountain_id),
+        "mountain_name": mountain_name,
+    }
+    if user is not None:
+        request["survey"] = {
+            "experience": user.experience,
+            "fitness_load_km": round(float(user.load_capacity_km), 1),
+            "preferred_difficulty": round(float(user.pref_difficulty), 1),
+        }
+    return request
 
 
 def build_response(scored: list[dict[str, Any]], timestamp: str) -> dict[str, Any]:
     """DTO-6 정상 응답 JSON 생성 (규격 6.5)"""
-    top3 = top3_payload(scored)
+    courses = top_payload(scored)
     response: dict[str, Any] = {
         "code": RESPONSE_CODE_OK,
         "msg": RESPONSE_MSG_OK,
@@ -204,9 +250,9 @@ def build_response(scored: list[dict[str, Any]], timestamp: str) -> dict[str, An
         "timestamp": timestamp,
     }
     if NEST_UNDER_COURSE_RECOMMENDATION:
-        response["course_recommendation"] = {"top3_courses": top3}
+        response["course_recommendation"] = {RESPONSE_COURSES_KEY: courses}
     else:
-        response["top3_courses"] = top3
+        response[RESPONSE_COURSES_KEY] = courses
     return response
 
 
@@ -232,6 +278,11 @@ def build_error_response(kind: str, timestamp: str) -> dict[str, Any]:
 # ── F4 (산행 중 재추천) 표시용 ────────────────────────────
 # DTO-5 course_recommendation은 시작 시 추천과 별개 규격이나 항목 구조는 동일.
 # 산행 중 잔여 구간 기준 대안 코스라 코스 참조표로 대체할 수 없어 예시 유지
+#
+# 반환 건수 주의
+#   RETURN_TOP_N = 2는 DTO-6(산행 시작 시 추천)에 대한 확정 사항이며
+#   DTO-5 5.4(산행 중 재추천)에는 적용하지 않는다.
+#   F4는 규격 표기대로 3건 유지. 5.4 건수도 확정되면 별도 상수로 분리할 자리
 
 
 def sample_top3_courses(remaining_dist_m: float | None = None,

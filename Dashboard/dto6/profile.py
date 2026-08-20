@@ -19,9 +19,22 @@
 #   exercise_type 필터가 없으면 자전거 세션 16,152건이 섞여 값이 크게 왜곡됨
 #   (필터 전 보행 속도 중앙값 4.57 km/h → 등산만 거르면 2.82 km/h)
 #
+# 요청값으로 확정된 항목 (아이나비 회신 2026-08-19)
+#   요청에 user_id와 함께 설문 3문항이 함께 전달됨 — 등산 경력, 체력, 선호 난이도
+#   따라서 pref_difficulty는 임의값이 아니라 앱에서 받은 입력값이 됨
+#   화면의 프리셋은 그 설문 응답을 대신하는 시연용 조합으로 성격이 바뀜
+#
+#   설문 3문항과 프로필 필드 대응
+#     등산 경력   → experience         (신설. 프리셋 라벨과 함께 표기)
+#     체력        → load_capacity_km   (safe_db 실측 분위수와 대응)
+#     선호 난이도 → pref_difficulty    (규격 difficulty 1~5 척도)
+#
+#   산 난이도와의 대조
+#     DTO-2 산 데이터 자체에 difficulty가 있어 선호 난이도와 대조하는 구조가 맞음을 확인함
+#     현재 화면은 링크 difficulty를 코스 단위로 가중 평균해 대조하고 있음
+#
 # 아직 실데이터가 없는 값
-#   pref_difficulty  users.preferred_difficulty가 69,631명 중 15명만 채워져 있어 임의
-#   slope_tolerance  구간 경사 이력이 없어 임의
+#   slope_tolerance  구간 경사 이력이 없어 임의. 설문 3문항에 포함되지 않음
 
 from __future__ import annotations
 
@@ -37,6 +50,7 @@ class UserProfile:
     slope_tolerance       허용 평균 경사 (도)
     available_min         확보 가능 산행 시간 (분)
     minutes_per_load_km   환산 부하 1km당 소요 시간 (분). 값이 작을수록 빠름
+    experience            설문 1문항 등산 경력 표기 (요청값)
     """
 
     key: str
@@ -47,6 +61,7 @@ class UserProfile:
     slope_tolerance: float
     available_min: int
     minutes_per_load_km: float
+    experience: str = "-"
 
 
 # safe_db 실측 분위수 기반 프리셋 (무릎 부담만 조합 설정)
@@ -60,6 +75,7 @@ PRESETS: dict[str, UserProfile] = {
         slope_tolerance=15.0,
         available_min=96,
         minutes_per_load_km=15.5,
+        experience="1년 미만",
     ),
     "weekend": UserProfile(
         key="weekend",
@@ -70,6 +86,7 @@ PRESETS: dict[str, UserProfile] = {
         slope_tolerance=22.0,
         available_min=137,
         minutes_per_load_km=11.4,
+        experience="1년 이상 3년 미만",
     ),
     "advanced": UserProfile(
         key="advanced",
@@ -80,6 +97,7 @@ PRESETS: dict[str, UserProfile] = {
         slope_tolerance=32.0,
         available_min=222,
         minutes_per_load_km=9.2,
+        experience="3년 이상",
     ),
     "knee_care": UserProfile(
         key="knee_care",
@@ -90,6 +108,7 @@ PRESETS: dict[str, UserProfile] = {
         slope_tolerance=12.0,
         available_min=120,
         minutes_per_load_km=15.5,
+        experience="1년 이상 3년 미만",
     ),
 }
 
@@ -99,7 +118,16 @@ DEFAULT_PRESET = "weekend"
 SOURCE_NOTE = (
     "safe_db 등산 세션(exercise_type=22) 4,472건, 2회 이상 산행한 432명의 "
     "사용자 단위 분위수에서 산출한 값입니다. "
-    "선호 난이도와 허용 경사는 대응 이력이 없어 아직 설정값입니다."
+    "등산 경력, 체력, 선호 난이도는 요청에 함께 오는 설문 3문항이며 "
+    "여기서는 시연용 조합으로 대신합니다. "
+    "허용 평균 경사는 설문에 없고 대응 이력도 없어 아직 설정값입니다."
+)
+
+# 설문 3문항 표기 (요청 스키마 확인 회신 2026-08-19)
+SURVEY_FIELDS: tuple[tuple[str, str, str], ...] = (
+    ("experience", "등산 경력", "설문 1문항. 신규 유저는 이 값으로 추천 근거를 만듦"),
+    ("fitness", "체력", "설문 2문항. 소화 가능 환산 부하로 해석"),
+    ("preferred_difficulty", "선호 난이도", "설문 3문항. DTO-2 산 difficulty와 대조"),
 )
 
 
@@ -117,6 +145,7 @@ def adjusted(base: UserProfile, **overrides) -> UserProfile:
 def profile_rows(item: UserProfile) -> list[tuple[str, str]]:
     """[1] 패널 표시용 (라벨, 값) 목록"""
     return [
+        ("등산 경력", item.experience),
         ("소화 가능 부하", f"환산 {item.load_capacity_km:.1f} km"),
         ("선호 난이도", f"{item.pref_difficulty:.1f} / 5"),
         ("허용 평균 경사", f"{item.slope_tolerance:.0f} 도"),

@@ -1082,6 +1082,7 @@ _P3_ANIM_HTML = r"""<!DOCTYPE html>
     <button class="cbtn" id="sp05" onclick="setSpeed(0.5)">0.5배속</button>
     <button class="cbtn on" id="sp1" onclick="setSpeed(1)">1배속</button>
     <button class="cbtn" id="sp2" onclick="setSpeed(2)">2배속</button>
+    <button class="cbtn" id="sp3" onclick="setSpeed(3)">3배속</button>
     <button class="cbtn" id="pauseBtn" onclick="togglePause()">일시정지</button>
   </span>
 </div>
@@ -1141,7 +1142,7 @@ const clip = (x) => Math.max(0, Math.min(1, x));
 
 function setSpeed(s) {
   speed = s;
-  ["sp05","sp1","sp2"].forEach(id => $(id).classList.remove("on"));
+  ["sp05","sp1","sp2","sp3"].forEach(id => $(id).classList.remove("on"));
   $("sp" + String(s).replace(".", "")).classList.add("on");
   restartTimer();
 }
@@ -1442,6 +1443,7 @@ _P5_LIVE_HTML = r"""<!DOCTYPE html>
     <button class="cbtn" id="sp05" onclick="setSpeed(0.5)">0.5배속</button>
     <button class="cbtn on" id="sp1" onclick="setSpeed(1)">1배속</button>
     <button class="cbtn" id="sp2" onclick="setSpeed(2)">2배속</button>
+    <button class="cbtn" id="sp3" onclick="setSpeed(3)">3배속</button>
     <button class="cbtn" id="pauseBtn" onclick="togglePause()">일시정지</button>
   </span>
 </div>
@@ -1538,7 +1540,7 @@ const hrY = (hr) => 140 - (hr - 55) / (130 - 55) * 134;
 
 function setSpeed(s) {
   speed = s;
-  ["sp05","sp1","sp2"].forEach(id => $(id).classList.remove("on"));
+  ["sp05","sp1","sp2","sp3"].forEach(id => $(id).classList.remove("on"));
   $("sp" + String(s).replace(".", "")).classList.add("on");
   restartTimer();
 }

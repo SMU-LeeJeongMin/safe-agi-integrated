@@ -1,7 +1,10 @@
 # DTO-6 (산행 시작 시 코스 추천) 화면
-# 시나리오 페이지와 같은 흐름: 사이드바 상단 바 → hero 배너 → [1]부터 [7] panel
+# 시나리오 페이지와 같은 흐름: 사이드바 상단 바 → hero 배너 → [1]부터 [6] panel
 # 데이터 원천은 DTO-2 실데이터 기반 코스 참조표(Dashboard/assets/courses)이며,
 # 8/26 시연 시 safe-api 응답을 [6] 패널 자리에 연결하는 것으로 소스만 교체 예정
+#
+# 패널 구현은 scenarios/f1과 같은 방식으로 파일을 나눠 두었고
+# 이 파일이 패널 진입점 역할을 함 (panels 통합 모듈은 두지 않음)
 
 from __future__ import annotations
 
@@ -12,8 +15,16 @@ import streamlit as st
 from components.panel_kit import render_scenario_header, render_soft_notice
 from components.sidebar import render_sidebar_topbar
 from scenarios.common import render_anchor
-from dto6 import course_ref, panels, profile, spec
+from dto6 import course_ref, profile, spec
 from utils.time_utils import format_kst
+
+# 패널 6종 (파일 1개 = 패널 1개)
+from dto6.request_panel import render_request_panel
+from dto6.feature_engineering_panel import render_feature_panel
+from dto6.model_explanation_panel import render_model_panel
+from dto6.whatif_panel import render_whatif_panel
+from dto6.course_map_panel import render_map_panel
+from dto6.output_panel import render_output_panel
 
 PANEL_GAP_HTML = '<div style="height:96px;"></div>'
 
@@ -32,12 +43,12 @@ def _render_hero(mountain: dict | None, user: profile.UserProfile | None) -> Non
     if mountain and user:
         summary = (
             f'{mountain["mountain_name"]} 코스 {mountain["course_count"]}건을 '
-            f'{user.label} 프로필로 평가해 상위 3건을 반환'
+            f'{user.label} 프로필로 평가해 상위 {spec.RETURN_TOP_N}건을 반환'
             '<br />DTO-5(산행 중 재추천)와 별개인 산행 시작 시 추천 규격'
         )
     else:
         summary = (
-            '산 선택 시 요청(mountain_id)과 응답(top3_courses) 구조를 보여주는 화면'
+            f'산 선택 시 요청(mountain_id)과 응답({spec.RESPONSE_COURSES_KEY}) 구조를 보여주는 화면'
             '<br />코스 참조표 연결 대기'
         )
     render_scenario_header(
@@ -90,31 +101,31 @@ def render_dto6_page() -> None:
         return
 
     scored = spec.rank_courses(courses, user, popular_low, popular_high)
-    request = spec.build_request(mountain["mountain_id"], mountain["mountain_name"])
+    request = spec.build_request(mountain["mountain_id"], mountain["mountain_name"], user)
     timestamp = _utc_timestamp()
     response = spec.build_response(scored, timestamp)
 
     st.markdown('<div style="height:44px;"></div>', unsafe_allow_html=True)
 
     render_anchor("dto6-request-panel")
-    panels.render_request_panel(mountain, user, request, _request_time_text())
+    render_request_panel(mountain, user, request, _request_time_text())
 
     render_anchor("dto6-feature-panel")
     st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
-    panels.render_feature_panel(scored, user, meta)
+    render_feature_panel(scored, user, meta)
 
     render_anchor("dto6-model-panel")
     st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
-    panels.render_model_panel(scored, user)
+    render_model_panel(scored, user)
 
     render_anchor("dto6-whatif-panel")
     st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
-    panels.render_whatif_panel(courses, user, popular_low, popular_high)
+    render_whatif_panel(courses, user, popular_low, popular_high)
 
     render_anchor("dto6-map-panel")
     st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
-    panels.render_map_panel(scored)
+    render_map_panel(scored)
 
     render_anchor("dto6-output-panel")
     st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
-    panels.render_output_panel(scored, response, user)
+    render_output_panel(scored, response, user)

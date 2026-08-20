@@ -2173,6 +2173,436 @@ F2_VIEW = ScenarioView(
 )
 
 
+# ══════════════════════════════════════════════════════════
+#  A5 · 과거 사고 다수 발생 지역 진입
+# ══════════════════════════════════════════════════════════
+#
+# 값 출처와 상태 (2026-08-19)
+#   신호 3종(dist_to_accident_cluster_m, accident_cluster_density, accident_severity)은
+#   9차 Phase 4~6(커밋 1f2b0fb)에서 방출이 완료되어 학습셋에 부착됨
+#   밀도와 심각도는 소방청 사고 31,526행을 DBSCAN(eps 100m, min_samples 10)으로
+#   군집화한 439개 클러스터의 결합 분포에서 표본을 뽑은 MEASURED 값
+#   클러스터 좌표는 PLACEHOLDER — 사고 데이터는 전국 좌표계, 합성 세션은 단일 산
+#   좌표계라 실좌표 매핑이 별건임 (10차 Phase 3-6)
+#
+# 화면 문구 원칙
+#   컷오프와 반경은 a5_params에서 런타임에 읽으므로 값이 확정되면 자동 추종함
+#   축 발동 여부도 현재 행의 값으로 판정하므로 지형 데이터가 바뀌면 문구가 스스로 맞아짐
+#   숫자를 문구에 박아 넣지 않는다
+
+
+def _a5_components(row: pd.Series) -> dict[str, float]:
+    p = rulebook.params("A5")
+    dist = to_float(row.get("dist_to_accident_cluster_m"), default=float(p.R_CLUSTER_OUTER))
+    prox = _clip(1.0 - dist / p.R_CLUSTER_OUTER)
+    density = _clip(to_float(row.get("accident_cluster_density")))
+    severity = _clip(to_float(row.get("accident_severity")))
+    slope_deg = to_float(row.get("slope_deg"))
+    slope = _clip((slope_deg - p.SLOPE_LO) / (p.SLOPE_HI - p.SLOPE_LO))
+    heat = _clip((to_float(row.get("heat_index")) - p.HEAT_BASE) / p.HEAT_RANGE)
+    alt = _clip((to_float(row.get("altitude_m")) - p.ALT_BASE) / p.ALT_SPAN)
+    return {"dist": dist, "prox": prox, "density": density, "severity": severity,
+            "slope_deg": slope_deg, "slope": slope, "heat": heat, "alt": alt}
+
+
+def _a5_slope_note(row: pd.Series) -> str:
+    """경사 축 발동 상태를 현재 값으로 판정 (지형 데이터 갱신 시 자동 정정)"""
+    p = rulebook.params("A5")
+    c = _a5_components(row)
+    if c["slope"] > 0:
+        return f"현재 {c['slope_deg']:.1f}도로 발동 기준 {p.SLOPE_LO:.0f}도를 넘어 기여 중"
+    return f"현재 {c['slope_deg']:.1f}도로 발동 기준 {p.SLOPE_LO:.0f}도 미만이라 기여 0"
+
+
+def _a5_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
+    p = rulebook.params("A5")
+    return [
+        ("사용자 정보", user_info_items(row)),
+        (
+            "사고 클러스터",
+            [
+                ("클러스터 거리", fmt(row.get("dist_to_accident_cluster_m"), 1, " m"),
+                 f"군집 소속 사고 지점까지 최근접 거리. {p.R_CLUSTER_OUTER:.0f}m 밖은 0으로 게이팅"),
+                ("사고 밀도", fmt(row.get("accident_cluster_density"), 2),
+                 "군집 사고 건수를 log 정규화한 0~1 값 (하한 10건, 상한 크기 p99)"),
+                ("사고 심각도", fmt(row.get("accident_severity"), 2),
+                 "군집 내 사고 유형 가중 평균 0~1 (실족추락 1.00 / 조난 0.70 / 환경성 0.55 / 기타 0.40)"),
+            ],
+        ),
+        (
+            "지형",
+            [
+                ("구간 경사", fmt(row.get("slope_deg"), 1, "도"), _a5_slope_note(row)),
+                ("현재 고도", fmt(row.get("altitude_m"), 0, " m")),
+            ],
+        ),
+        (
+            "환경",
+            [
+                ("체감 온도", fmt(row.get("heat_index"), 1, "도"),
+                 f"{p.HEAT_BASE:.0f}도부터 {p.HEAT_RANGE:.0f}도 범위로 정규화"),
+            ],
+        ),
+    ]
+
+
+def _a5_feature_cards(row: pd.Series) -> list[dict[str, str]]:
+    p = rulebook.params("A5")
+    c = _a5_components(row)
+    return [
+        {
+            "feature": "proximity",
+            "title": "사고 클러스터 근접도",
+            "desc": f"군집 소속 사고 지점 {p.R_CLUSTER_OUTER:.0f}m 반경 기준 정규화 근접도",
+            "formula": f"1 − 거리 ÷ {p.R_CLUSTER_OUTER:.0f}m",
+            "calc": f"1 − {c['dist']:.0f} ÷ {p.R_CLUSTER_OUTER:.0f}",
+            "value": f"{c['prox']:.3f}",
+        },
+        {
+            "feature": "accident_cluster_density",
+            "title": "사고 밀도",
+            "desc": "군집 사고 건수 log 정규화. 사고 31,526행에서 유도한 439개 클러스터 실측 분포",
+            "formula": "log 정규화 값을 그대로 사용 (0~1 범위 제한)",
+            "calc": f"{to_float(row.get('accident_cluster_density')):.2f} 그대로 사용",
+            "value": f"{c['density']:.3f}",
+        },
+        {
+            "feature": "slope",
+            "title": "구간 경사",
+            "desc": f"{p.SLOPE_LO:.0f}도부터 {p.SLOPE_HI:.0f}도 구간으로 정규화. {_a5_slope_note(row)}",
+            "formula": f"(경사 − {p.SLOPE_LO:.0f}) ÷ ({p.SLOPE_HI:.0f} − {p.SLOPE_LO:.0f})",
+            "calc": f"({c['slope_deg']:.1f} − {p.SLOPE_LO:.0f}) ÷ {p.SLOPE_HI - p.SLOPE_LO:.0f}",
+            "value": f"{c['slope']:.3f}",
+        },
+        {
+            "feature": "accident_severity",
+            "title": "사고 심각도",
+            "desc": "군집 내 사고 유형 가중 평균. 실족추락 1.00 / 조난 0.70 / 환경성 0.55 / 기타 0.40",
+            "formula": "유형 가중 평균 값을 그대로 사용 (0~1 범위 제한)",
+            "calc": f"{to_float(row.get('accident_severity')):.2f} 그대로 사용",
+            "value": f"{c['severity']:.3f}",
+        },
+    ]
+
+
+def _a5_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
+    p = rulebook.params("A5")
+    c = _a5_components(row)
+    candidates: list[tuple[float, dict[str, str]]] = []
+    if c["dist"] <= p.R_CLUSTER_INNER:
+        candidates.append((1.0, {
+            "reason": f"사고 다발 지점 {c['dist']:.0f}m — 핵심 반경 {p.R_CLUSTER_INNER:.0f}m 진입으로 경고 이상이 하드 룰로 유지됩니다.",
+            "hint": "핵심 반경 진입 시 무조건 경고 이상 (사전 경고 통과 기준)",
+        }))
+    if c["prox"] > 0:
+        candidates.append((c["prox"], {
+            "reason": f"과거 사고가 몰린 지점까지 {c['dist']:.0f}m로 반경({p.R_CLUSTER_OUTER:.0f}m) 안에 있습니다.",
+            "hint": "가까울수록 proximity 항이 커져 점수가 상승",
+        }))
+    if c["density"] > 0.3:
+        candidates.append((c["density"], {
+            "reason": f"이 구역의 사고 밀도가 {c['density']:.2f}로 높은 편입니다.",
+            "hint": "사고 31,526행 군집화로 유도한 실측 밀도",
+        }))
+    if c["severity"] > 0.4:
+        candidates.append((c["severity"], {
+            "reason": f"이 구역 사고 유형의 심각도가 {c['severity']:.2f}입니다.",
+            "hint": "실족추락 계열 비중이 높으면 심각도가 올라감",
+        }))
+    if c["slope"] > 0:
+        candidates.append((c["slope"], {
+            "reason": f"구간 경사가 {c['slope_deg']:.1f}도로 발동 기준({p.SLOPE_LO:.0f}도)을 넘었습니다.",
+            "hint": "경사가 급하면 같은 지점에서도 사고 위험이 커짐",
+        }))
+    if c["heat"] > 0.3:
+        candidates.append((c["heat"], {
+            "reason": f"체감 온도가 {to_float(row.get('heat_index')):.1f}도로 환경 부담이 있습니다.",
+            "hint": f"{p.HEAT_BASE:.0f}도 기준 환경 항으로 종합 점수에 반영",
+        }))
+    if not candidates:
+        candidates.append((0.1, {
+            "reason": "현재 시점은 사고 다발 구역 관련 위험 신호가 감지되지 않은 상태입니다.",
+            "hint": f"사고 클러스터 반경 {p.R_CLUSTER_OUTER:.0f}m 밖에 있는 상태",
+        }))
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return [item for _score, item in candidates[:5]]
+
+
+def _a5_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
+    p = rulebook.params("A5")
+    c = _a5_components(row)
+    scores = _scores_of(dto5)
+    a5_1 = to_float(scores.get("y_a5_1"))
+    a5_2 = to_float(scores.get("y_a5_2"))
+    rep = _rep_of(dto5)
+    risk = dto5.get("risk") if isinstance(dto5.get("risk"), dict) else {}
+    w1, w2 = p.W_A5_1, p.W_A5_2
+    return [
+        {
+            "title": "Step 1. y_a5_1",
+            "summary": "근접도, 사고 밀도, 경사, 심각도를 합성한 사고 구역 위험 점수",
+            "value": f"{a5_1:.4f}",
+            "rows": [
+                ("공식", f"{w1['proximity']:.2f}×근접 + {w1['density']:.2f}×밀도 + {w1['slope']:.2f}×경사 + {w1['severity']:.2f}×심각도"),
+                ("대입", f"{w1['proximity']:.2f}×{c['prox']:.3f} + {w1['density']:.2f}×{c['density']:.3f} + {w1['slope']:.2f}×{c['slope']:.3f} + {w1['severity']:.2f}×{c['severity']:.3f}"),
+            ],
+        },
+        {
+            "title": "Step 2. y_a5_2",
+            "summary": "구역 점수에 환경과 고도 부담을 더한 종합 점수",
+            "value": f"{a5_2:.4f}",
+            "rows": [
+                ("공식", f"{w2['a5_1']:.2f}×a5_1 + {w2['env']:.2f}×환경 + {w2['alt']:.2f}×고도"),
+                ("대입", f"{w2['a5_1']:.2f}×{a5_1:.4f} + {w2['env']:.2f}×{c['heat']:.3f} + {w2['alt']:.2f}×{c['alt']:.3f}"),
+            ],
+        },
+        {
+            "title": "Step 3. representative",
+            "summary": "두 점수 중 더 큰 값을 최종 대표 위험도로 선택",
+            "value": f"{rep:.4f}",
+            "rows": [
+                ("공식", "max(y_a5_1, y_a5_2)"),
+                ("대입", f"max({a5_1:.4f}, {a5_2:.4f}) = {rep:.4f}"),
+            ],
+        },
+        {
+            "title": "Step 4. 등급 및 하드 룰",
+            "summary": "컷오프 판정 후 핵심 반경 고정 규칙을 우선 적용",
+            "value": str(risk.get("label", "-")),
+            "rows": [
+                ("컷오프", f"주의 {p.CUT_CAUTION:.2f} / 경고 {p.CUT_WARNING:.2f} / 위험 {p.CUT_DANGER:.2f} (역산 전 잠정값)"),
+                ("하드 룰", f"사고 지점 {p.R_CLUSTER_INNER:.0f}m 진입 → 경고 이상\n현재 거리 {c['dist']:.0f}m"),
+            ],
+        },
+    ]
+
+
+def _a5_contributions(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
+    p = rulebook.params("A5")
+    c = _a5_components(row)
+    scores = _scores_of(dto5)
+    return [
+        {
+            "title": f"y_a5_1 기여도 분해 ({to_float(scores.get('y_a5_1')):.4f})",
+            "subtitle": "사고 다발 구역 자체의 위험입니다. 근접도, 사고 밀도, 경사, 심각도로 구성됩니다.",
+            "items": [
+                ("사고 지점 근접도", p.W_A5_1["proximity"], c["prox"], "green"),
+                ("사고 밀도", p.W_A5_1["density"], c["density"], ""),
+                ("구간 경사", p.W_A5_1["slope"], c["slope"], "amber"),
+                ("사고 심각도", p.W_A5_1["severity"], c["severity"], "gray"),
+            ],
+            "bottom_label": "가중치 출처",
+            "bottom_text": f"a5_params W_A5_1 ({p.A5_PARAM_VERSION})",
+        },
+        {
+            "title": f"y_a5_2 기여도 분해 ({to_float(scores.get('y_a5_2')):.4f})",
+            "subtitle": "구역 점수에 환경 부담과 고도를 더한 종합 점수입니다.",
+            "items": [
+                ("구역 (y_a5_1)", p.W_A5_2["a5_1"], to_float(scores.get("y_a5_1")), "green"),
+                ("환경 (체감 온도)", p.W_A5_2["env"], c["heat"], ""),
+                ("고도", p.W_A5_2["alt"], c["alt"], "gray"),
+            ],
+            "bottom_label": "가중치 출처",
+            "bottom_text": f"a5_params W_A5_2 ({p.W_A5_2['a5_1']:.2f}, {p.W_A5_2['env']:.2f}, {p.W_A5_2['alt']:.2f})",
+        },
+    ]
+
+
+def _a5_personas(row: pd.Series) -> list[dict[str, Any]]:
+    p = rulebook.params("A5")
+    current = to_float(row.get("accident_severity"))
+    return [
+        {
+            "title": "현재 구역",
+            "subtitle": "세션 구역의 사고 심각도 그대로 판정",
+            "overrides": {},
+            "metric_value": f"{current:.2f}",
+            "interpretation": "현재 구역의 사고 유형 가중 평균이 심각도 항에 그대로 반영된 결과",
+            "tone": "neutral",
+        },
+        {
+            "title": "경상 위주 구역",
+            "subtitle": "accident_severity 0.40 가정",
+            "overrides": {"accident_severity": 0.40},
+            "metric_value": "0.40",
+            "interpretation": "기타 유형 위주 구역이면 심각도 기여가 낮아 근접도와 밀도로만 판정",
+            "tone": "low",
+        },
+        {
+            "title": "실족추락 다발 구역",
+            "subtitle": "accident_severity 1.00 가정",
+            "overrides": {"accident_severity": 1.00},
+            "metric_value": "1.00",
+            "interpretation": f"같은 거리라도 심각도가 최대면 가중 {p.W_A5_1['severity']:.2f}만큼 점수가 올라 등급 전환이 빨라지는 효과",
+            "tone": "high",
+        },
+    ]
+
+
+def _a5_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], bool]]:
+    risk = dto5.get("risk") if isinstance(dto5.get("risk"), dict) else {}
+    scores = _scores_of(dto5)
+    level = risk.get("level", 0)
+    label = str(risk.get("label", "-"))
+    # DTO v1.5 5.7 확정 문구: A5 accident_hotspot
+    #   발동 기준을 숫자로 박지 않고 문구 테이블에 해당 레벨 문구가 있는지로 판정한다
+    #   A5는 "사고 위험 지역 접근 시 사전 경고"가 통과 기준이라 주의(1)부터 알림이 나간다
+    level_int = int(level) if isinstance(level, int) else 0
+    phrase = dto5_spec.alert_phrase("A5", min(level_int, 3)) if level_int >= 1 else None
+    alert_on = phrase is not None
+    if alert_on:
+        a5_title, a5_message = phrase
+    else:
+        a5_title = dto5_spec.NO_ALERT_TITLE
+        a5_message = dto5_spec.no_alert_message("A5")
+    return [
+        (
+            "Alert",
+            [
+                ("type", "A5"),
+                (
+                    "level",
+                    str(min(level_int, 3)) if alert_on else "-",
+                    "alerts[].level 기준 등급. 문구 테이블에 해당 레벨이 있으면 발동",
+                ),
+                ("label", label),
+            ],
+            True,
+        ),
+        (
+            "Accident Cluster",
+            [
+                ("거리", fmt(row.get("dist_to_accident_cluster_m"), 0, " m")),
+                ("사고 밀도", fmt(row.get("accident_cluster_density"), 2)),
+                ("사고 심각도", fmt(row.get("accident_severity"), 2)),
+                (
+                    "poi_id",
+                    "- (클러스터 실좌표 매핑 대기)",
+                    "규격 필드: 사고 다발 지점 식별자. 좌표계 통일 후 클러스터 중심으로 연결 예정",
+                ),
+            ],
+            True,
+        ),
+        (
+            "Scores",
+            [
+                ("y_a5_1", fmt(scores.get("y_a5_1"), 4), "사고 구역 위험 점수"),
+                ("y_a5_2", fmt(scores.get("y_a5_2"), 4), "환경 및 고도 보정 종합 점수"),
+                ("representative", fmt(risk.get("representative"), 4)),
+            ],
+            True,
+        ),
+        (
+            "Message",
+            [
+                ("제목", a5_title),
+                ("메시지", a5_message),
+            ],
+            False,
+        ),
+    ]
+
+
+def _a5_story(row: pd.Series) -> dict[str, Any]:
+    p = rulebook.params("A5")
+    c = _a5_components(row)
+    result = rulebook.judge("A5", row)
+    inside = c["dist"] <= p.R_CLUSTER_OUTER
+    headline = (
+        f'과거 사고 다발 지점 <span class="story-hl">{c["dist"]:.0f}m</span> 앞'
+        if inside else
+        f'사고 다발 지점에서 <span class="story-hl">{c["dist"]:.0f}m</span> 밖'
+    )
+    density_text = "높은" if c["density"] >= 0.5 else ("보통인" if c["density"] >= 0.25 else "낮은")
+    items = [
+        (f'군집 소속 사고 지점까지 거리 <b>{c["dist"]:.0f}m</b>, 이 구역 사고 밀도 <b>{c["density"]:.2f}</b> ({density_text} 편)', False),
+        (f'사고 유형 가중 평균(심각도)은 <b>{c["severity"]:.2f}</b>, 구간 경사는 <b>{c["slope_deg"]:.1f}도</b>', False),
+        (f'거리만 보지 않고 <b>얼마나 몰려 있고 얼마나 큰 사고였는지</b>를 함께 판단 ({_a5_slope_note(row)})', True),
+    ]
+    shares = story_shares([
+        ("proximity", p.W_A5_1["proximity"], c["prox"]),
+        ("accident_cluster_density", p.W_A5_1["density"], c["density"]),
+        ("slope", p.W_A5_1["slope"], c["slope"]),
+        ("accident_severity", p.W_A5_1["severity"], c["severity"]),
+    ])
+    top_name, top_share = max(shares, key=lambda item: item[1])
+    conclusion = (
+        f'가장 큰 몫은 {top_name}({top_share * 100:.0f}%) → 위험 점수 <b>{result["representative"]:.4f}</b>'
+        if inside else
+        f'사고 클러스터 반경 밖이라 활성 위험 신호 없음, 위험 점수 <b>{result["representative"]:.4f}</b>'
+    )
+    return {
+        "headline": headline, "items": items, "shares": shares,
+        "score_name": "위험 점수",
+        "conclusion": conclusion,
+        "extra": f'사고 지점 <b>{p.R_CLUSTER_INNER:.0f}m</b> 안으로 들어서면 점수와 무관하게 경고 이상으로 판정 (안전 우선 고정 규칙)',
+        "badge": _badge(row), "label": result["label"],
+    }
+
+
+A5_VIEW = ScenarioView(
+    scenario_id="A5",
+    eyebrow="A5 SCENARIO DASHBOARD",
+    title="A5 시나리오: 과거 사고 다수 발생 지역 진입",
+    summary_html=(
+        "소방청 사고 기록을 군집화한 사고 다발 지점 근접도, 사고 밀도, 심각도, 구간 경사를 분 단위로 분석합니다.<br/>"
+        "체감 온도와 고도 부담은 종합 점수 보정으로 반영합니다.<br/>"
+        "사고 밀도와 심각도는 사고 31,526행에서 유도한 실측 분포이며, "
+        "등급 컷오프와 클러스터 좌표는 확정 전이라 잠정값입니다."
+    ),
+    grade_name="위험 등급",
+    stages=[
+        ("y_a5_1", "사고 다발 구역 자체의 위험 점수"),
+        ("y_a5_2", "환경과 고도 부담을 더한 종합 점수"),
+    ],
+    rep_description="두 점수 중 더 큰 값을 대표 위험도로 사용",
+    label_tone_index={"정상": 0, "주의": 1, "경고": 2, "위험": 3},
+    input_groups=_a5_input_groups,
+    timeseries_tabs=[
+        ("사고 지점 거리", [("dist_to_accident_cluster_m", "사고 지점 거리(m)")]),
+        ("사고 밀도와 심각도", [("accident_cluster_density", "사고 밀도"),
+                        ("accident_severity", "사고 심각도")]),
+        ("구간 경사", [("slope_deg", "구간 경사(도)")]),
+    ],
+    feature_description=(
+        'A5는 "과거에 사고가 몰린 곳을 실제로 지나고 있는가"를 판단합니다. '
+        "그래서 좌표 원본값이 아니라 반경 대비 근접도, 군집 밀도, 유형 가중 심각도로 변환합니다."
+    ),
+    feature_cards=_a5_feature_cards,
+    build_reasons=_a5_reasons,
+    steps=_a5_steps,
+    contributions=_a5_contributions,
+    whatif_metrics=[
+        WhatIfMetric("사고지점거리", "m", (0.0, 600.0), 5.0, "dist_to_accident_cluster_m", "{:.0f}"),
+        WhatIfMetric("사고밀도", "", (0.0, 1.0), 0.05, "accident_cluster_density", "{:.2f}"),
+        WhatIfMetric("사고심각도", "", (0.0, 1.0), 0.05, "accident_severity", "{:.2f}"),
+        WhatIfMetric("구간경사", "도", (0.0, 60.0), 1.0, "slope_deg", "{:.0f}"),
+    ],
+    personas=_a5_personas,
+    persona_flow=(
+        ("기본 모델", "사고 구역 정보만으로 판단", "근접도, 사고 밀도, 경사, 심각도 기반 구역 점수를 기본 결과로 사용"),
+        ("개인화 모델", "구역 심각도 반영", "같은 거리라도 그 구역에서 어떤 유형의 사고가 있었는지에 따라 점수가 달라지는 구성"),
+    ),
+    persona_metric_label="사고 심각도",
+    dto5_quads=_a5_dto5_quads,
+    save_signal_columns=[
+        "dist_to_accident_cluster_m", "accident_cluster_density", "accident_severity",
+        "slope_deg", "heat_index", "altitude_m",
+    ],
+    summary_columns=[
+        "source", "minute_idx", "dist_to_accident_cluster_m", "accident_cluster_density",
+        "risk_representative", "risk_label",
+    ],
+    banner_texts={
+        1: ("DTO-1 Input Panel", "사고 클러스터, 지형, 환경 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
+        3: ("Model Explanation Panel", "구역 점수와 종합 점수, 경고 판정 근거를 보여주는 panel"),
+    },
+    # [6] 지도: 클러스터 좌표가 PLACEHOLDER라 거리 반경 원으로 표기
+    #     10차 Phase 3-6에서 좌표계가 통일되면 클러스터 중심 마커로 교체
+    map_target=MapTarget(label="과거 사고 다발 지점", radius_column="dist_to_accident_cluster_m"),
+)
+
+
 VIEWS: dict[str, ScenarioView] = {
     "A1": A1_VIEW,
     "F4": F4_VIEW,
@@ -2180,10 +2610,11 @@ VIEWS: dict[str, ScenarioView] = {
     "E1": E1_VIEW,
     "F2": F2_VIEW,
     "F3": F3_VIEW,
+    "A5": A5_VIEW,
 }
 
 # ══════════════════════════════════════════════════════════
-#  [2] 하단 설명 카드 — feature가 중요한 이유와 판정에서의 역할
+#  [2] 하단 설명 카드 — 판단의 근거와 판정에서의 역할
 #  (값은 rulebook.judge 재현 판정과 params 상수에서 생성)
 # ══════════════════════════════════════════════════════════
 
@@ -2402,3 +2833,4 @@ A2_VIEW.story = _a2_story
 E1_VIEW.story = _e1_story
 F2_VIEW.story = _f2_story
 F3_VIEW.story = _f3_story
+A5_VIEW.story = _a5_story

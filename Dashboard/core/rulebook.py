@@ -19,27 +19,31 @@ PIPELINE_DIR = REPO_ROOT / "Input" / "scenario_pipeline"
 
 @lru_cache(maxsize=1)
 def _modules() -> dict[str, Any]:
-    """scenario_pipeline 모듈 lazy import 및 캐시"""
+    """scenario_pipeline 모듈 lazy import 및 캐시
+
+    params 모듈은 하드코딩하지 않고 scenario_spec.REGISTRY에서 유도한다.
+    시나리오 <SID>에 대해 <sid>_params.py가 있으면 자동으로 등록되므로,
+    Input이 신규 시나리오를 추가할 때 이 파일을 고치지 않아도 된다.
+    (F1은 전용 params 모듈이 없고 scenario_spec 상수를 직접 쓴다)
+    """
+    import importlib
+
     path_text = str(PIPELINE_DIR)
     if path_text not in sys.path:
         sys.path.insert(0, path_text)
     import scenario_spec
-    import a1_params
-    import f4_params
-    import a2_params
-    import e1_params
-    import f2_params
-    import f3_params
 
-    return {
-        "spec": scenario_spec,
-        "A1": a1_params,
-        "F4": f4_params,
-        "A2": a2_params,
-        "E1": e1_params,
-        "F2": f2_params,
-        "F3": f3_params,
-    }
+    modules: dict[str, Any] = {"spec": scenario_spec}
+    for scenario_id in scenario_spec.REGISTRY:
+        module_name = f"{scenario_id.lower()}_params"
+        if not (PIPELINE_DIR / f"{module_name}.py").exists():
+            continue
+        try:
+            modules[scenario_id.upper()] = importlib.import_module(module_name)
+        except Exception:
+            # params 모듈이 깨져 있어도 나머지 시나리오는 살린다
+            continue
+    return modules
 
 
 def spec_module() -> Any:
@@ -56,7 +60,15 @@ def params(scenario_id: str) -> Any:
 
 
 # ── 시나리오별 정답 라벨 컬럼 규약 (window_features_generic 산출물 기준) ──
-LABEL_COLUMNS: dict[str, dict[str, Any]] = {
+# ── 정답 라벨 컬럼 (유도 + 대조) ────────────────────────────
+#
+# scenario_spec.ScenarioSpec이 score_output_cols, rep_col, grades를 이미 들고 있으므로
+# 라벨 컬럼 규약은 그 정의에서 유도한다. 하드코딩만 쓰면 Input이 시나리오를 추가해도
+# 낡은 목록이 굳어 조용히 빠진다 (Role A 쪽 F2 누락 사례와 동일한 실패)
+#
+# 아래 EXPECTED_LABEL_COLUMNS는 대조용 기대값이며 동작에는 쓰지 않는다.
+# 유도값과 다르면 wiring_report()가 차이를 보고한다.
+EXPECTED_LABEL_COLUMNS: dict[str, dict[str, Any]] = {
     "A1": {"scores": ("y_a1", "y_a2"), "rep": "y_a1_rep",
            "level": "y_a1_level", "label": "y_a1_label"},
     "F4": {"scores": ("y_f4_course", "y_f4_combined"), "rep": "y_f4_rep",
@@ -65,12 +77,78 @@ LABEL_COLUMNS: dict[str, dict[str, Any]] = {
            "level": "y_a2_level", "label": "y_a2_label"},
     "E1": {"scores": ("y_er1", "y_er2"), "rep": "y_er_rep",
            "level": "y_e1_level", "label": "y_e1_action",
-           "extra": {"trigger": "y_e1_trigger", "nsig": "y_er_nsig"}},
+           "trigger": "y_e1_trigger", "nsig": "y_er_nsig"},
     "F2": {"scores": ("y_f2_risk", "y_f2_combined"), "rep": "y_f2_rep",
            "level": "y_f2_level", "label": "y_f2_label", "advice": "y_f2_advice"},
     "F3": {"scores": ("y_f3",), "rep": "y_f3_rep",
            "level": "y_f3_level", "label": "y_f3_action"},
+    "A5": {"scores": ("y_a5_1", "y_a5_2"), "rep": "y_a5_rep",
+           "level": "y_a5_level", "label": "y_a5_label"},
 }
+
+# 부가 라벨 컬럼명에서 화면이 쓰는 키를 뽑는 규칙
+#   y_e1_trigger -> trigger,  y_f2_advice -> advice
+#   score 컬럼 중 *_nsig는 점수가 아니라 부가 값이므로 분리한다
+def _extra_key(column: str) -> str:
+    return column.rsplit("_", 1)[-1]
+
+
+@lru_cache(maxsize=1)
+def label_columns() -> dict[str, dict[str, Any]]:
+    """scenario_spec.REGISTRY에서 유도한 시나리오별 라벨 컬럼 규약
+
+    F1은 rep_col이 없고 등급 체계가 다르므로 제외한다 (전용 경로로 처리)
+    """
+    derived: dict[str, dict[str, Any]] = {}
+    for scenario_id, spec in spec_registry().items():
+        grade_columns = [column for column, _fn in spec.grades]
+        if not spec.rep_col or len(grade_columns) < 2:
+            continue
+        score_columns = [c for c in spec.score_output_cols if not c.endswith("_nsig")]
+        side_columns = [c for c in spec.score_output_cols if c.endswith("_nsig")]
+        entry: dict[str, Any] = {
+            "scores": tuple(score_columns),
+            "rep": spec.rep_col,
+            "level": grade_columns[0],
+            "label": grade_columns[1],
+        }
+        for column in grade_columns[2:] + side_columns:
+            entry[_extra_key(column)] = column
+        derived[scenario_id.upper()] = entry
+    return derived
+
+
+def wiring_report() -> dict[str, Any]:
+    """유도값과 기대값 대조 결과
+
+    added    기대 목록에 없는데 유도된 시나리오 (Input이 새로 부착한 것)
+    removed  기대 목록에 있는데 유도되지 않은 시나리오 (Input에서 빠진 것)
+    changed  같은 시나리오인데 컬럼 규약이 달라진 것
+    둘 중 하나라도 비어 있지 않으면 화면에 안내하고 기대 목록을 갱신할 것
+    """
+    derived = label_columns()
+    expected = EXPECTED_LABEL_COLUMNS
+    changed: dict[str, dict[str, Any]] = {}
+    for scenario_id in sorted(set(derived) & set(expected)):
+        left, right = derived[scenario_id], expected[scenario_id]
+        diff = {
+            key: (right.get(key), left.get(key))
+            for key in set(left) | set(right)
+            if tuple(left.get(key) or ()) != tuple(right.get(key) or ())
+            or type(left.get(key)) is not type(right.get(key))
+        }
+        if diff:
+            changed[scenario_id] = diff
+    return {
+        "added": sorted(set(derived) - set(expected)),
+        "removed": sorted(set(expected) - set(derived)),
+        "changed": changed,
+        "derived": sorted(derived),
+    }
+
+
+# 기존 이름 호환 (이 상수를 직접 참조하는 코드는 없으나 외부 인용 대비)
+LABEL_COLUMNS = EXPECTED_LABEL_COLUMNS
 
 
 def _to_float(value: Any, default: float = 0.0) -> float:
@@ -144,6 +222,12 @@ def _hard_rules_single(scenario_id: str, level: int, sig: dict[str, float], nsig
         # 일몰 전 하산 불가(margin ≤ 0) → 지금 하산 이상 (검증표 하드 룰)
         if getattr(p, "HARD_RULE_PAST_SUNSET", False) and sig.get("sunset_margin_min", 999.0) <= 0.0:
             lv = max(lv, 2)
+    elif sid == "A5":
+        # 사고 다발 핵심 반경(R_CLUSTER_INNER 50m) 진입 → 경고 이상
+        if getattr(p, "HARD_RULE_CLUSTER_RADIUS", False):
+            distance = sig.get("dist_to_accident_cluster_m", float("inf"))
+            if distance <= p.R_CLUSTER_INNER:
+                lv = max(lv, 2)
     return lv
 
 

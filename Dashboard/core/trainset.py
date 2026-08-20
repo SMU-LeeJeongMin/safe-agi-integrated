@@ -6,19 +6,32 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import streamlit as st
 
+from core import rulebook
 from core.registry import REPO_ROOT
 from core.source_loader import _fingerprint
 
 # ── scenario_pipeline 통합 산출물 규약 ──
 PIPELINE_OUT_DIR = REPO_ROOT / "Input" / "scenario_pipeline" / "out"
-# 통합 CSV의 active_scenario 값 기준으로 잘라 읽는 시나리오 목록
-PIPELINE_SCENARIOS = ("A1", "F4", "A2", "E1", "F2", "F3")
+# ── 부착 시나리오 목록 (유도 + 대조) ──────────────────────
+#
+# 후보는 scenario_spec.REGISTRY에서 유도하고(rulebook.label_columns), 실제 부착 여부는
+# 산출된 라벨 CSV에 대표값 컬럼이 있는지로 판정한다. 목록을 손으로 관리하지 않으므로
+# Input이 시나리오를 추가하면 자동으로 인지된다
+#
+# 아래는 "지금 부착되어 있다고 알고 있는 집합"이며 대조용 기대값이다
+#   A5  9차 Phase 4~6(커밋 1f2b0fb)에서 신호 방출 완료. 다만 컷오프가 잠정값이고
+#       클러스터 좌표가 PLACEHOLDER이므로 READY는 아님 (10차 Phase 3에서 확정)
+#   E2  스펙에는 등록되어 있으나 필요 신호 3종(weather_risk_score,
+#       weather_deterioration_dur_min, lightning_flag)이 미방출이라 라벨이 생성되지 않음
+#       → 유도 후보에는 들어오지만 부착 판정에서 자동으로 빠진다
+EXPECTED_ATTACHED_SCENARIOS = ("A1", "F4", "A2", "E1", "F2", "F3", "A5")
 # 통합 세션의 archetype(situation) 화면 표기
 SITUATION_LABELS = {
     "on_trail": "정상 산행",
@@ -31,29 +44,135 @@ SITUATION_LABELS = {
     "sunset_critical": "일몰 임박 심각",
     "f2_moderate": "복합 부하 경미",
     "f2_combined": "복합 부하 누적",
+    "cluster_edge": "사고 다발 구간 인접",
+    "cluster_core": "사고 다발 핵심부 진입",
 }
-# 시나리오별 정답 라벨 컬럼 규약 (core.rulebook.LABEL_COLUMNS와 동일 정의를
-# import 순환 없이 유지 — window_features_generic 산출물 컬럼 기준)
-PIPELINE_LABEL_COLUMNS: dict[str, dict[str, Any]] = {
-    "A1": {"scores": ("y_a1", "y_a2"), "rep": "y_a1_rep",
-           "level": "y_a1_level", "label": "y_a1_label"},
-    "F4": {"scores": ("y_f4_course", "y_f4_combined"), "rep": "y_f4_rep",
-           "level": "y_f4_action_code", "label": "y_f4_action"},
-    "A2": {"scores": ("y_a2_zone", "y_a2_combined"), "rep": "y_a2_rep",
-           "level": "y_a2_level", "label": "y_a2_label"},
-    "E1": {"scores": ("y_er1", "y_er2"), "rep": "y_er_rep",
-           "level": "y_e1_level", "label": "y_e1_action", "trigger": "y_e1_trigger"},
-    "F2": {"scores": ("y_f2_risk", "y_f2_combined"), "rep": "y_f2_rep",
-           "level": "y_f2_level", "label": "y_f2_label", "advice": "y_f2_advice"},
-    "F3": {"scores": ("y_f3",), "rep": "y_f3_rep",
-           "level": "y_f3_level", "label": "y_f3_action"},
-}
-# 산출물 구버전(신규 시나리오 미포함) 감지용 필수 컬럼
-# 세션 CSV와 라벨 CSV에 아래 컬럼이 없으면 파이프라인 갱신 이전 산출물로 보고 재생성
-PIPELINE_REQUIRED_SESSION_COLUMNS = ("stress_index", "sunset_margin_min")
-PIPELINE_REQUIRED_LABEL_COLUMNS = tuple(
-    spec["rep"] for spec in PIPELINE_LABEL_COLUMNS.values()
-)
+def pipeline_label_columns() -> dict[str, dict[str, Any]]:
+    """시나리오별 정답 라벨 컬럼 규약 (scenario_spec에서 유도)
+
+    이전에는 core.rulebook과 같은 정의를 이 파일에 복사해 두었는데,
+    복사본이 낡아 신규 시나리오가 조용히 빠지는 문제가 있었다.
+    rulebook.label_columns()가 단일 출처이며 순환 import는 없다
+    """
+    return rulebook.label_columns()
+
+
+def pipeline_scenarios() -> tuple[str, ...]:
+    """통합 CSV로 잘라 읽는 시나리오 목록
+
+    후보(스펙 유도) 중 라벨 CSV에 대표값 컬럼이 실제로 있는 것만 남긴다.
+    산출물이 아직 없으면 후보 전체를 반환해 재생성 경로를 막지 않는다
+    """
+    candidates = pipeline_label_columns()
+    header = _csv_header(_pipeline_labels_csv())
+    if not header:
+        return tuple(candidates)
+    return tuple(
+        scenario_id for scenario_id, spec in candidates.items()
+        if spec["rep"] in header
+    )
+
+
+def _required_session_columns() -> tuple[str, ...]:
+    """산출물 신선도 검사용 필수 세션 신호 (부착 기대 집합에서 유도)
+
+    검사값을 손으로 적어두면 파이프라인이 신호를 늘렸을 때 구버전 CSV가
+    그대로 fresh로 판정되어 재생성이 발동하지 않는다.
+    각 시나리오가 스펙에 선언한 required_dynamic, required_context를 합집합으로 쓴다
+    (비어 있으면 F1 기본 신호를 뜻하므로 건너뜀)
+    """
+    registry = rulebook.spec_registry()
+    columns: set[str] = set()
+    for scenario_id in EXPECTED_ATTACHED_SCENARIOS:
+        spec = registry.get(scenario_id)
+        if spec is None:
+            continue
+        columns |= set(spec.required_dynamic) | set(spec.required_context)
+    return tuple(sorted(columns))
+
+
+def _required_label_columns() -> tuple[str, ...]:
+    """신선도 검사용 필수 라벨 컬럼 (부착 기대 집합의 대표값 컬럼)"""
+    derived = pipeline_label_columns()
+    return tuple(
+        derived[scenario_id]["rep"]
+        for scenario_id in EXPECTED_ATTACHED_SCENARIOS
+        if scenario_id in derived
+    )
+
+
+# 자동 재생성 시 만들 세션 수
+#   60이면 9종에 나뉘어 시나리오당 6~10개뿐이라 시연 중 고를 폭이 없었음
+#   484는 Input 검증 절차서가 쓰는 기준값이며 생성에 약 7초 소요 (60은 1초)
+#   out/ 는 .gitignore 대상이라 레포 용량과 무관함
+#   SAFE_TRAINSET_SESSIONS 환경변수로 조절 가능
+PIPELINE_SESSION_COUNT = 484
+PIPELINE_SESSION_MINUTES = 45
+
+
+def _session_count_arg() -> str:
+    raw = os.environ.get("SAFE_TRAINSET_SESSIONS", "")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return str(PIPELINE_SESSION_COUNT)
+    return str(value) if value > 0 else str(PIPELINE_SESSION_COUNT)
+
+
+@st.cache_data(show_spinner=False)
+def pipeline_session_counts() -> dict[str, int]:
+    """산출물의 전체 세션 수와 시나리오별 세션 수
+
+    시나리오 선택 화면 문구를 실제 산출물에서 유도하기 위한 값.
+    "통합 학습셋 60세션"처럼 숫자를 박아두면 재생성 규모를 바꿀 때 어긋난다
+    """
+    path = _pipeline_sessions_csv()
+    if path is None:
+        return {}
+    try:
+        frame = pd.read_csv(path, usecols=["session_id", "active_scenario"])
+    except Exception:
+        return {}
+    counts: dict[str, int] = {"total": int(frame["session_id"].nunique())}
+    grouped = frame.groupby("active_scenario")["session_id"].nunique()
+    for scenario_id, value in grouped.items():
+        counts[str(scenario_id).upper()] = int(value)
+    return counts
+
+
+def scenario_session_note(scenario_id: str) -> str:
+    """시나리오 카드에 넣을 세션 규모 문구 (산출물에서 유도)"""
+    counts = pipeline_session_counts()
+    total = counts.get("total")
+    if not total:
+        return "통합 학습셋 연동 대기"
+    own = counts.get(scenario_id.upper(), 0)
+    control = counts.get("NONE", 0)
+    if own:
+        return f"통합 학습셋 {total:,}세션 중 {scenario_id.upper()} {own}개 + 정상 대조 {control}개 연동"
+    return f"통합 학습셋 {total:,}세션 연동"
+
+
+def wiring_report() -> dict[str, Any]:
+    """배선 상태 보고 (화면 안내용)
+
+    spec_added     스펙에 있으나 부착 기대 집합에 없는 시나리오
+    spec_removed   기대 집합에 있으나 스펙에서 사라진 시나리오
+    not_attached   기대 집합인데 라벨 CSV에 대표값 컬럼이 없는 시나리오
+    column_changed 라벨 컬럼 규약이 기대값과 달라진 시나리오
+    전부 비어 있으면 정상. 비어 있지 않으면 기대 집합을 갱신할 시점임
+    """
+    derived = pipeline_label_columns()
+    expected = set(EXPECTED_ATTACHED_SCENARIOS)
+    attached = set(pipeline_scenarios())
+    return {
+        "spec_added": sorted(set(derived) - expected),
+        "spec_removed": sorted(expected - set(derived)),
+        "not_attached": sorted(expected - attached),
+        "column_changed": rulebook.wiring_report()["changed"],
+        "attached": sorted(attached),
+    }
+
 
 # 세션 CSV의 메타 컬럼 (신호 컬럼 추론 시 제외 대상)
 SESSION_META_COLUMNS = ("session_id", "persona_name", "age", "situation", "minute_idx")
@@ -159,9 +278,9 @@ def _pipeline_outputs_fresh() -> bool:
     label_header = _csv_header(_pipeline_labels_csv())
     if not session_header or not label_header:
         return False
-    if not all(column in session_header for column in PIPELINE_REQUIRED_SESSION_COLUMNS):
+    if not all(column in session_header for column in _required_session_columns()):
         return False
-    return all(column in label_header for column in PIPELINE_REQUIRED_LABEL_COLUMNS)
+    return all(column in label_header for column in _required_label_columns())
 
 
 @st.cache_resource(show_spinner="통합 학습셋 생성 중 (최초 1회, seed 고정 재현)...")
@@ -177,7 +296,9 @@ def _ensure_pipeline_outputs() -> bool:
 
     try:
         result = subprocess.run(
-            [sys.executable, str(_PIPELINE_EXPORT_SCRIPT), "--sessions", "60", "--minutes", "45"],
+            [sys.executable, str(_PIPELINE_EXPORT_SCRIPT),
+             "--sessions", _session_count_arg(),
+             "--minutes", str(PIPELINE_SESSION_MINUTES)],
             cwd=str(_PIPELINE_EXPORT_SCRIPT.parent),
             capture_output=True,
             timeout=600,
@@ -192,7 +313,7 @@ def _ensure_pipeline_outputs() -> bool:
 def uses_pipeline(scenario_id: str) -> bool:
     """전용 synth가 없고 통합 산출물로 잘라 읽는 시나리오 여부"""
     sid = scenario_id.upper()
-    if sid not in PIPELINE_SCENARIOS:
+    if sid not in pipeline_scenarios():
         return False
     if sessions_csv(sid) is not None:
         return False
@@ -452,7 +573,7 @@ def _generic_session_dto5(scenario_id: str, rows: pd.DataFrame) -> list[dict[str
     risk 블록에 시나리오 점수 dict(scores), 대표값, level, label을 싣고
     E1은 trigger(T-1/T-2/T-3)를 함께 실어 패널에서 그대로 표시한다.
     """
-    spec = PIPELINE_LABEL_COLUMNS[scenario_id]
+    spec = pipeline_label_columns()[scenario_id]
     sequence: list[dict[str, Any]] = []
     for _, row in rows.iterrows():
         scores = {
@@ -509,7 +630,8 @@ def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
         return []
 
     sid = scenario_id.upper()
-    if sid in PIPELINE_LABEL_COLUMNS and PIPELINE_LABEL_COLUMNS[sid]["rep"] in rows.columns:
+    derived = pipeline_label_columns()
+    if sid in derived and derived[sid]["rep"] in rows.columns:
         return _generic_session_dto5(sid, rows)
 
     sequence: list[dict[str, Any]] = []

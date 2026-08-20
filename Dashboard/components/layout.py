@@ -26,7 +26,7 @@ SCENARIOS = [
     # Input 통합 학습셋이 연동된 시나리오(A1, A2, F1, F2, F3, F4, E1)는 시연 가능 표기
     ("A1", "낭떠러지 및 낙석 위험 구역 접근", "위험 구역 접근 시 생체 반응 + 지형 분석 → 경고 및 우회 경로", True),
     ("A2", "야생동물 출몰 지역 진입", "야생동물 출몰 지역 진입 시 이상 행동 패턴 감지 → 즉각 경고", True),
-    ("A5", "과거 사고 다수 발생 지역 진입", "과거 사고 다수 발생 지역 진입 감지 → 경고 및 주의 안내", False),
+    ("A5", "과거 사고 다수 발생 지역 진입", "과거 사고 다수 발생 지역 진입 감지 → 경고 및 주의 안내", True),
     ("F1", "피로 및 심박 이상 감지", "이상 징후 감지 → 휴식 권고, 속도 및 경로 조절", True),
     ("F2", "위험 점수 임계치 초과", "위험 점수 임계치 초과 → 휴식 권고 및 회복 중심 산행 유도", True),
     ("F3", "일몰 시간 임박", "일몰 시간 임박 → 하산 권고, 야간 산행 예방", True),
@@ -1272,6 +1272,7 @@ def inject_global_css() -> None:
         .icon-row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin: 8px 0; }
         .legend-dot { width: 14px; height: 14px; border-radius: 999px; display: inline-block; margin-right: 6px; vertical-align: middle; }
         .dot-blue { background:#2e6b35; } .dot-red { background:#c83e3e; }
+        .dot-gray { background:#667085; } .dot-amber { background:#8a5900; }
 
         .dto5-core-card {
             min-height: 292px;
@@ -2103,7 +2104,7 @@ def render_scenario_select_page() -> None:
         href="?page=dto6",
         paper_eyebrow="DTO-6 COURSE RECOMMENDATION",
         # 시나리오 카드 설명과 같은 길이감으로 한 줄 요약 (F1 카드 규격)
-        paper_desc="개인 프로필 기반 적합도 산출 → 추천 코스 3건 반환",
+        paper_desc="개인 프로필 기반 적합도 산출 → 추천 코스 2건 반환",
         paper_meta="DTO-2 등산로망 파생 코스 398건 연동, 8/26 시연 시 safe-api 연결 자리",
         open_label="화면 열기 →",
         pill_label="시연 가능",
@@ -2113,7 +2114,7 @@ def render_scenario_select_page() -> None:
         (
             '<div class="panel-subsection first"><span>산행 전 코스 추천 (DTO-6)</span></div>'
             '<div class="panel-description">'
-            '앱에서 산을 선택한 시점에 개인에게 맞는 코스 3건을 반환하는 규격'
+            '앱에서 산을 선택한 시점에 개인에게 맞는 코스를 1순위, 2순위로 반환하는 규격'
             '</div>'
             f'<div class="scenario-grid">{dto6_card}</div>'
             '<div style="height:34px;"></div>'
@@ -2132,7 +2133,10 @@ def render_scenario_select_page() -> None:
         if code == "F1":
             paper_meta = "학습셋 500명, 4,000세션 연동, [1]부터 [7] 패널 시연 가능"
         elif demo_ready:
-            paper_meta = "통합 학습셋 60세션 연동, [1]부터 [7] 패널 시연 가능"
+            # 세션 규모는 산출물에서 유도 (숫자를 박아두면 재생성 규모와 어긋남)
+            from core.trainset import scenario_session_note
+
+            paper_meta = f"{scenario_session_note(code)}, [1]부터 [7] 패널 시연 가능"
         else:
             paper_meta = "골격 화면 진입 가능, 데이터 연동 준비 중"
         cards.append(
