@@ -306,20 +306,52 @@ def _a1_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
             True,
         ),
         (
+            # 규격 5.7.2의 alerts[].location은 위험 지점 POI의 좌표임
+            #   예시가 {"poi_id": 70091, "lat": 37.4421, "lon": 127.0573}이고
+            #   사용자 현재 위치는 별도로 최상위 user_location 필드에 있음
+            #
+            # 여기에 user_lat, user_lon(현재 위치)을 넣고 있었던 것을 고침 —
+            # 현재 위치 좌표에 "위험 지점"이라는 이름표가 붙어 있었음
+            #
+            # 파이프라인은 dist_to_hazard_m(거리)만 제공하고 위험 지점 좌표는
+            # 주지 않으므로 lat, lon은 연계 대기로 둔다. 실 POI로 대신 채우지
+            # 않는 이유는 아래 검증 결과 때문임
+            #   세션 좌표(청계산 37.4445, 127.0710)에서 파이프라인 위험 거리는
+            #   78.6 m인데 실 위험 POI 최근접은 2,743 m임. 합성 앵커가 실 POI와
+            #   무관하므로 가까운 POI를 골라 채우면 없는 대응 관계를 만드는 셈이 됨
             "Location",
             [
-                ("lat", fmt(row.get("user_lat"), 6)),
-                ("lon", fmt(row.get("user_lon"), 6)),
+                (
+                    "lat",
+                    "POI 연계 대기",
+                    "규격 필드: 위험 지점 위도\n"
+                    "파이프라인이 거리만 제공하고 위험 지점 좌표는 주지 않음\n"
+                    "사용자 현재 위치는 최상위 user_location 필드에 있음",
+                ),
+                (
+                    "lon",
+                    "POI 연계 대기",
+                    "규격 필드: 위험 지점 경도\n"
+                    "파이프라인이 거리만 제공하고 위험 지점 좌표는 주지 않음",
+                ),
+                (
+                    "distance_m",
+                    fmt(row.get("dist_to_hazard_m"), 0, " m"),
+                    "규격 외 참고값: 현재 위치에서 위험 지점까지의 실거리\n"
+                    "좌표가 없어 지도에는 이 거리를 반지름으로 하는 원으로 표기",
+                ),
                 ("hazard_type", str(row.get("hazard_type") or "-")),
                 (
                     "poi_id",
-                    str(row.get("hazard_poi_id") or "- (POI 연계 대기)"),
-                    "규격 필드: 위험 지점 POI 식별자",
+                    str(row.get("hazard_poi_id") or "POI 연계 대기"),
+                    "규격 필드: 위험 지점 POI 식별자\n"
+                    "앵커 스키마에 poi_id 자리가 없어 스키마 추가가 선행 필요",
                 ),
                 (
                     "detour_available",
-                    str(row.get("detour_available") or "- (경로 연계 대기)"),
-                    "규격 필드: 우회 경로 존재 여부",
+                    str(row.get("detour_available") or "경로 연계 대기"),
+                    "규격 필드: 우회 경로 존재 여부\n"
+                    "POI 좌표와 DTO-2 링크 정합 방침 확정 후 산출 가능",
                 ),
             ],
             True,
@@ -1047,7 +1079,7 @@ def _a2_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
                 ("위험 등급", fmt(row.get("animal_risk_grade"), 2)),
                 (
                     "poi_id",
-                    str(row.get("sighting_poi_id") or "- (POI 연계 대기)"),
+                    str(row.get("sighting_poi_id") or "POI 연계 대기"),
                     "규격 필드: 출몰 지점 POI 식별자",
                 ),
             ],
@@ -2086,7 +2118,7 @@ def _f2_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
                 ("advice", advice, "주의 등급 이상이면 회복 산행(강도를 낮춰 지속) 안내"),
                 (
                     "nearest_shelter",
-                    "null (POI 연계 대기)",
+                    "POI 연계 대기",
                     "규격 5.6 확정: F2 = risk + nearest_shelter\n"
                     "poi_id, name, lat, lon, distance_m, est_min 구조로 제공 예정",
                 ),
@@ -2477,7 +2509,7 @@ def _a5_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], b
                 ("사고 심각도", fmt(row.get("accident_severity"), 2)),
                 (
                     "poi_id",
-                    "- (클러스터 실좌표 매핑 대기)",
+                    "클러스터 실좌표 매핑 대기",
                     "규격 필드: 사고 다발 지점 식별자. 좌표계 통일 후 클러스터 중심으로 연결 예정",
                 ),
             ],

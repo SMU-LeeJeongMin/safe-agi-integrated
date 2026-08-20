@@ -1197,9 +1197,45 @@ def _bubble_block(label: str, value: object, tooltip: str | None = None, wide: b
     return f'<div class="dto1-block">{label_html}<div class="dto1-value">{value}</div></div>'
 
 
-def _quad_bubble(index: int, title: str, blocks_html: str, horizontal: bool = True) -> str:
+# 격자 열 수 판정에 쓰는 값 길이 기준
+#   카드 폭이 고정이라 긴 값이 있으면 열을 줄여야 줄바꿈이 안 생김.
+#   "POI 연계 대기"가 8자이고 3열에서는 열 폭이 약 120px이라 두 줄로 접힘
+_QUAD_LONG_VALUE_CHARS = 8
+
+
+def _quad_columns(field_count: int, longest_value: int = 0) -> int:
+    """카드 안 필드 수와 값 길이로 격자 열 수를 정함
+
+    flex 배치는 값 길이에 따라 다음 줄 필드명의 시작 위치가 밀려 위아래가 어긋남.
+    열 수를 고정한 격자를 쓰면 모든 줄이 같은 열 폭을 공유해 필드명이 정렬됨
+    (DTO-6 [6] Output 카드에 먼저 적용한 것과 같은 규칙)
+
+    긴 값이 섞여 있으면 열을 하나 줄임 — 정렬은 지키면서 줄바꿈을 막기 위함
+    """
+    if field_count >= 5:
+        return 2 if longest_value > _QUAD_LONG_VALUE_CHARS else 3
+    if field_count == 4:
+        return 2
+    return max(1, field_count)
+
+
+# 열을 균등 분할해도 줄바꿈이 생기지 않는 값 길이 상한 (열 수별)
+#   카드 안쪽 폭이 약 441px이므로 2열은 열당 약 204px, 3열은 약 125px임
+#   한글은 글자당 약 17px이라 2열 12자, 3열 7자까지 한 줄에 들어감
+_QUAD_FILL_MAX_CHARS = {2: 12, 3: 7}
+
+
+def _quad_bubble(index: int, title: str, blocks_html: str, horizontal: bool = True,
+                 field_count: int = 0, longest_value: int = 0) -> str:
     if horizontal:
-        blocks_html = f'<div class="dto5-quad-row">{blocks_html}</div>'
+        if field_count > 0:
+            columns = _quad_columns(field_count, longest_value)
+            # 값이 짧으면 균등 분할로 카드 폭을 채움 (DTO-6 카드와 같은 폭감)
+            fill = longest_value <= _QUAD_FILL_MAX_CHARS.get(columns, 0)
+            classes = f'dto5-quad-grid{" fill" if fill else ""} cols-{columns}'
+            blocks_html = f'<div class="{classes}">{blocks_html}</div>'
+        else:
+            blocks_html = f'<div class="dto5-quad-row">{blocks_html}</div>'
     return (
         f'<div class="dto1-bubble dto5-quad-bubble" style="--bubble:{BUBBLE_COLOR};">'
         f'<div class="dto1-bubble-title">{title}</div>'
@@ -1226,7 +1262,10 @@ def render_dto5(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
             )
             for block in blocks
         )
-        quads_html.append(_quad_bubble(index, quad_title, blocks_html, horizontal))
+        longest = max((len(str(block[1])) for block in blocks), default=0)
+        quads_html.append(
+            _quad_bubble(index, quad_title, blocks_html, horizontal, len(blocks), longest)
+        )
     st.markdown('<div class="dto5-quad">' + "".join(quads_html) + '</div>', unsafe_allow_html=True)
 
     st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)

@@ -237,8 +237,15 @@ def inject_global_css() -> None:
         /* 열 폭은 내용에 맞추되(auto) 격자이므로 모든 줄이 같은 폭을 공유함.
            1fr로 균등 분할하면 값이 불필요하게 줄바꿈되어 카드가 세로로 길어짐 */
         .dto5-quad-grid { justify-content: start; }
+        .dto5-quad-grid.cols-1 { grid-template-columns: minmax(0, auto); }
         .dto5-quad-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, auto)); }
         .dto5-quad-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, auto)); }
+        /* 값이 짧은 카드는 열을 균등 분할해 카드 폭을 채움
+           auto(내용 기준)만 쓰면 값이 짧을 때 열이 왼쪽에 몰리고 오른쪽이 비어
+           같은 규격의 카드인데도 DTO-6 카드보다 좁아 보임.
+           값이 길면 균등 분할 시 줄바꿈이 생기므로 짧을 때만 적용함 */
+        .dto5-quad-grid.fill.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .dto5-quad-grid.fill.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         /* 긴 알림 문구는 칸 폭 안에서 두 줄로 줄바꿈 */
         .dto5-quad .dto1-block { min-width: 0; }
         .dto5-quad .dto1-value {

@@ -90,46 +90,134 @@ _MAP_GRADE = {
 
 # 이동 경로 표기 (분 단위 GPS 궤적)
 #   학습셋 세션에 user_lat, user_lon이 분 단위로 들어 있어 궤적을 그릴 수 있다
-#   현재 시점을 끝점으로 하는 한 줄만 그린다 (이후 구간은 미표시)
+#   현재 시점을 끝점으로 하는 선만 그린다 (이후 구간은 미표시)
 _TRACK_HEX = "2e6b35"        # 이동 경로 (진초록)
+
+# 좌표 정제 기준
+#
+#   실 GPS 궤적에는 측정 초반에 직전 위치가 그대로 찍히는 사례가 있다.
+#   서울에서 앱을 켜 두고 산에 도착해 산행을 시작하면 첫 좌표가 서울로 남아,
+#   그 점과 실제 산행 구간을 이어 그리면 수십 km 직선이 지도를 가로지른다.
+#   (관제 화면에서 실제로 관측된 현상)
+#
+#   그래서 세 단계로 걸러낸다
+#     1) 국내 좌표 범위 밖 제거 — POI 검증에서 쓴 것과 같은 경계
+#     2) 세션 마지막 좌표에서 지나치게 먼 점 제거 — 한 세션이 30 km를 넘지 않음
+#     3) 도보로 불가능한 도약에서 선을 끊음 — 이어 붙이지 않고 나눠 그림
+#
+#   3)이 중요하다. 튀는 점을 지우는 것만으로는 중간에 섞인 이상값을 못 막고,
+#   억지로 이어 붙이면 없던 이동을 그린 셈이 되므로 선을 끊는 편이 정확하다
+_TRACK_LAT_RANGE = (33.0, 39.5)
+_TRACK_LON_RANGE = (124.0, 132.0)
+_TRACK_MAX_FROM_CENTER_M = 30_000.0   # 궤적 중앙에서 이 거리를 넘으면 이상값
+_TRACK_MAX_STEP_M = 2_000.0           # 1분에 2 km 초과는 도보 불가
+_TRACK_ANCHOR_SCAN = 40               # 기준점 후보 최대 개수 (긴 궤적은 균등 추출)
+#   40개면 전체의 2.5% 이상을 차지하는 무리마다 후보가 하나씩 들어감.
+#   이상값은 정의상 소수이므로 이 정도로 충분하고, 3,000점 궤적에서 30 ms 수준임
+
+
+def _step_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """국소 평면 근사 거리 (m). 수 km 이내 비교 전용"""
+    import math
+
+    dlat = (lat2 - lat1) * 111_320.0
+    dlon = (lon2 - lon1) * 111_320.0 * math.cos(math.radians((lat1 + lat2) / 2.0))
+    return math.hypot(dlat, dlon)
+
+
+def _clean_track(features: pd.DataFrame) -> list[tuple[int, float, float]]:
+    """(행 위치, 위도, 경도) 목록. 이상 좌표를 걸러낸 결과
+
+    행 위치를 함께 돌려주는 이유는 재생 위치(pos)와 대조해야 하기 때문임.
+    행을 지우고 다시 번호를 매기면 현재 시점 판정이 어긋난다
+
+    기준점을 "가장 많은 점을 끌어모으는 좌표"로 잡은 이유
+      후보를 셋 검토했음
+        재생 위치  프레임마다 달라져 지도 중심이 움직이고 화면이 깜빡임
+        중앙값     궤적이 두 무리로 갈리면(서울 절반, 산 절반) 두 무리 사이에
+                   놓여 양쪽이 다 남거나 다 사라짐
+        끝점       이상값이 뒤에 오는 경우를 못 막음 (앞뒤 둘 다 관측 가능)
+      가장 많은 점을 모으는 좌표는 재생과 무관해 세션 안에서 고정이고,
+      이상값은 정의상 소수이므로 기준점이 될 수 없음
+    """
+    if features.empty or "user_lat" not in features.columns or "user_lon" not in features.columns:
+        return []
+    lats = features["user_lat"].to_numpy()
+    lons = features["user_lon"].to_numpy()
+
+    # 1) 국내 좌표 범위 안이고 0이 아닌 점만
+    kept: list[tuple[int, float, float]] = []
+    for index, (lat, lon) in enumerate(zip(lats, lons)):
+        try:
+            lat_f, lon_f = float(lat), float(lon)
+        except (TypeError, ValueError):
+            continue
+        if pd.isna(lat_f) or pd.isna(lon_f) or lat_f == 0 or lon_f == 0:
+            continue
+        if not (_TRACK_LAT_RANGE[0] <= lat_f <= _TRACK_LAT_RANGE[1]):
+            continue
+        if not (_TRACK_LON_RANGE[0] <= lon_f <= _TRACK_LON_RANGE[1]):
+            continue
+        kept.append((index, lat_f, lon_f))
+    if len(kept) < 2:
+        return kept
+
+    # 2) 가장 많은 점을 끌어모으는 좌표를 기준점으로 삼고, 그 반경 밖을 제거
+    #    끝점이나 중앙값을 기준으로 쓰면 이상값이 그 자리에 앉는 경우를 못 막음
+    #    (앞에 서울 좌표가 오는 경우와 뒤에 오는 경우가 둘 다 관측 가능함)
+    candidates = kept if len(kept) <= _TRACK_ANCHOR_SCAN else kept[:: len(kept) // _TRACK_ANCHOR_SCAN]
+    best_anchor, best_count = kept[0], -1
+    for cand in candidates:
+        count = sum(
+            1 for q in kept
+            if _step_m(cand[1], cand[2], q[1], q[2]) <= _TRACK_MAX_FROM_CENTER_M
+        )
+        if count > best_count:
+            best_anchor, best_count = cand, count
+    return [
+        q for q in kept
+        if _step_m(best_anchor[1], best_anchor[2], q[1], q[2]) <= _TRACK_MAX_FROM_CENTER_M
+    ]
+
+
+def _track_segments(points: list[tuple[int, float, float]]) -> list[list[tuple[int, float, float]]]:
+    """도보로 불가능한 도약에서 끊은 구간 목록 (2점 이상인 구간만)"""
+    segments: list[list[tuple[int, float, float]]] = []
+    current: list[tuple[int, float, float]] = []
+    for point in points:
+        if current:
+            prev = current[-1]
+            gap_min = max(1, point[0] - prev[0])
+            # 사이 행이 걸러졌으면 그만큼 시간이 흐른 것으로 보고 허용치를 늘림
+            if _step_m(prev[1], prev[2], point[1], point[2]) > _TRACK_MAX_STEP_M * gap_min:
+                if len(current) >= 2:
+                    segments.append(current)
+                current = []
+        current.append(point)
+    if len(current) >= 2:
+        segments.append(current)
+    return segments
 
 
 def _track_layers(features: pd.DataFrame, pos: int) -> tuple[list[dict], list[dict]]:
     """세션 시작부터 현재 시점까지의 이동 경로 path 목록
 
-    반환: (paths, points). paths는 선 1개이고 points는 항상 빈 목록
-    (호출부 형태 유지용). 좌표가 없거나 한 점뿐이면 둘 다 빈 목록
+    반환: (paths, points). points는 항상 빈 목록이며 호출부 형태 유지용임.
+    이상 좌표에서 끊긴 구간은 각각 별개 선으로 그리며, 억지로 이어 붙이지 않는다
 
     선에는 tooltip을 넣지 않는다 — panel_kit이 tooltip 유무로 pickable을 정하므로
     선이 pickable이 되면 알림 지점 클릭 선택을 가로챌 수 있다
     """
-    if features.empty or "user_lat" not in features.columns or "user_lon" not in features.columns:
-        return [], []
-    frame = features[["user_lat", "user_lon"]].copy()
-    frame = frame[frame["user_lat"].notna() & frame["user_lon"].notna()]
-    frame = frame[(frame["user_lat"] != 0) & (frame["user_lon"] != 0)]
-    if len(frame) < 2:
-        return [], []
-
-    # deck.gl PathLayer는 [경도, 위도] 순서
-    line = [[float(lon), float(lat)]
-            for lat, lon in zip(frame["user_lat"], frame["user_lon"])]
-    cursor = max(1, min(int(pos) + 1, len(line)))
-
-    # 현재 시점까지의 이동 경로 한 줄만 그린다
-    #
-    #   이후 구간(연초록)은 그리지 않는다. 그 좌표는 예측이 아니라 CSV에 이미
-    #   기록된 이후 분들이라 실시간 수신에서는 존재하지 않는 값이고,
-    #   같은 화면의 알림 지점 표시도 min(pos + 1, ...)로 현재 시점까지만 찍는다.
-    #   분 표시 점도 두지 않는다 — 경과 시간은 상단 시각 표기와 시점 슬라이더에
-    #   이미 있고, 지도 위에서는 알림 지점 마커와 섞여 판독을 방해했음
-    if cursor < 2:
-        return [], []
-    paths = [{
-        "path": line[:cursor],
-        "color": [46, 107, 53, 225],
-        "width": 5,
-    }]
+    cleaned = [p for p in _clean_track(features) if p[0] <= int(pos)]
+    paths = [
+        {
+            # deck.gl PathLayer는 [경도, 위도] 순서
+            "path": [[p[2], p[1]] for p in segment],
+            "color": [46, 107, 53, 225],
+            "width": 5,
+        }
+        for segment in _track_segments(cleaned)
+    ]
     return paths, []
 
 
@@ -138,16 +226,16 @@ def _track_center(features: pd.DataFrame) -> tuple[float, float] | None:
 
     자동 갱신 화면의 지도 중심으로 씀. 현재 위치를 중심으로 두면 갱신마다
     중심이 이동해 deck.gl 시점이 다시 잡히고 화면이 튀어 보임
+
+    정제된 좌표만 쓴다 — 이상값 하나가 남으면 경계 상자가 수십 km로 벌어져
+    지도가 과도하게 축소된다 (관제 화면에서 관측된 현상)
     """
-    if features.empty or "user_lat" not in features.columns or "user_lon" not in features.columns:
+    cleaned = _clean_track(features)
+    if not cleaned:
         return None
-    lat = features["user_lat"].dropna()
-    lon = features["user_lon"].dropna()
-    lat = lat[lat != 0]
-    lon = lon[lon != 0]
-    if lat.empty or lon.empty:
-        return None
-    return (float((lat.min() + lat.max()) / 2.0), float((lon.min() + lon.max()) / 2.0))
+    lats = [p[1] for p in cleaned]
+    lons = [p[2] for p in cleaned]
+    return ((min(lats) + max(lats)) / 2.0, (min(lons) + max(lons)) / 2.0)
 
 
 def _alert_map_points(payload, pos: int) -> list[dict]:

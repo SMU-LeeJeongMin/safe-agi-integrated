@@ -37,7 +37,12 @@ def _bubble_block(label: str, value: object, tooltip: str | None = None, wide: b
     return f'<div class="dto1-block">{label_html}<div class="dto1-value">{escape(str(value))}</div></div>'
 
 
-def _quad_bubble(title: str, blocks_html: str, columns: int = 0) -> str:
+# 열을 균등 분할해도 줄바꿈이 없는 값 길이 상한 (scenario_kit과 같은 기준)
+_FILL_MAX_CHARS = {2: 12, 3: 7}
+
+
+def _quad_bubble(title: str, blocks_html: str, columns: int = 0,
+                 longest_value: int = 0) -> str:
     """시나리오 [6] dto5-quad 말풍선과 동일 구조
 
     columns가 0보다 크면 그 열 수의 격자로 배치해 위아래 줄의 필드명이
@@ -45,9 +50,9 @@ def _quad_bubble(title: str, blocks_html: str, columns: int = 0) -> str:
     밀려 code와 type, msg와 timestamp가 어긋나 보이는 문제가 있었음
     """
     if columns > 0:
-        blocks_html = (
-            f'<div class="dto5-quad-grid cols-{int(columns)}">{blocks_html}</div>'
-        )
+        fill = longest_value <= _FILL_MAX_CHARS.get(int(columns), 0)
+        classes = f'dto5-quad-grid{" fill" if fill else ""} cols-{int(columns)}'
+        blocks_html = f'<div class="{classes}">{blocks_html}</div>'
     return (
         f'<div class="dto1-bubble dto5-quad-bubble" style="--bubble:{BUBBLE_COLOR};">'
         f'<div class="dto1-bubble-title">{escape(title)}</div>'
@@ -106,6 +111,7 @@ def render_output_panel(scored: list[dict], response: dict, user: profile.UserPr
                 for block in blocks
             ),
             columns,
+            max((len(str(block[1])) for block in blocks), default=0),
         )
         for title, blocks, columns in quads
     )
