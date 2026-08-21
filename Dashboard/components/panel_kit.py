@@ -1153,7 +1153,8 @@ const DATA = [{"m": 0, "hr": 71.1, "spo2": 99.0, "steps": 113, "spd": 25.7, "hrr
 const N = DATA.length;
 const $ = (id) => document.getElementById(id);
 let idx = -1, timer = null, paused = false, speed = 1, alcount = 0, prevLb = null, lastAlertIdx = -99;
-const BASE_MS = 900;  // 1배속 = 1분당 0.9초
+const BASE_MS = 1000;  // 1배속 = 1분당 1초
+// 배속별 1분 간격: 0.5배속 2초, 1배속 1초, 2배속 0.5초, 3배속 0.333초
 const alertsAt = [];
 
 const fmtv = (v, d) => (v == null ? "-" : Number(v).toFixed(d));
@@ -1562,7 +1563,7 @@ const fmtv = (v, d) => (v == null ? "-" : Number(v).toFixed(d));
 const GRADE_CLS = { "정상":"normal", "주의":"cau", "경고":"warn", "위험":"dang" };
 const ZONE_INK = ["#16734f", "#8a5900", "#a8571a", "#7a1f1f"];
 const zof = (v) => (v < 0.5 ? 0 : v < 0.65 ? 1 : v < 0.85 ? 2 : 3);
-const BASE_MS = 900;
+const BASE_MS = 1000;  // 1배속 = 1분당 1초 ([3] 모델 계산 과정과 동일)
 let k = -1, timer = null, paused = false, speed = 1, prevLb = null;
 
 // 관측 y 좌표: 심박 40~130 bpm -> 140~6 px

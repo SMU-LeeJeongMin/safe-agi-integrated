@@ -118,7 +118,7 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
     ]
     st.markdown(f'<div class="feat2-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
 
-    # 설명 블록 — 시나리오 [2] story 카드와 동일 규격 (기여도 막대 + Feature 기반 판단 근거)
+    # 설명 블록 — 시나리오 [2] story 카드와 동일 규격 (기여도 막대 + 코스 값과 판단 기준)
     shares = _score_shares(best)
     load_ratio = best["load_km"] / max(1.0, user.load_capacity_km)
     slope_slack = user.slope_tolerance - best["slope_deg_mean"]
@@ -137,7 +137,10 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
             False,
         ),
         (
-            f'난이도 <b>{int(best["difficulty"])}({_difficulty_text(best)})</b>, 선호 '
+            f'난이도 <b>{int(best["difficulty"])}({_difficulty_text(best)})</b>'
+            + (f' (험한 구간 {float(best["hard4_frac"]):.0%})'
+               if best.get("hard4_frac") is not None else '')
+            + f', 선호 '
             f'{user.pref_difficulty:.1f}과의 차이 {abs(int(best["difficulty"]) - user.pref_difficulty):.1f}, '
             f'평균 경사 <b>{best["slope_deg_mean"]:.1f}도</b>로 허용 경사보다 '
             + (f'{slope_slack:.0f}도 완만' if slope_slack >= 0 else f'{-slope_slack:.0f}도 급함'),
@@ -158,6 +161,12 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
         f'<div class="story-item{" why" if is_why else ""}"><span>{text}</span></div>'
         for text, is_why in reasons
     )
+    # 기여도 막대를 닫는 결론 한 줄 (시나리오 [2]의 conclusion과 같은 자리, 같은 어투)
+    top_name, top_share = max(shares, key=lambda item: item[1])
+    conclusion_html = (
+        f'<div class="story-conclusion">가장 큰 몫은 {escape(top_name)}'
+        f'({top_share * 100:.0f}%) → 적합도 <b>{best["score"]:.2f}</b></div>'
+    )
     st.markdown(
         (
             '<div class="panel-subsection story-subsection">'
@@ -167,9 +176,10 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
             '<div class="panel-description">현재 dto6/spec.py에 확정된 적합도 공식을 분해해 '
             '각 feature가 적합도 점수에 얼마나 기여했는지 비율을 보여줍니다.</div>'
             + _share_bar_html(shares)
-            + '<div class="panel-subsection story-subsection"><span>Feature 기반 판단 근거</span></div>'
-            '<div class="panel-description">선택한 코스의 지형 값이 추천 판정에서 어떤 의미를 갖는지 '
-            '개인 프로필과 비교해 설명합니다.</div>'
+            + conclusion_html
+            + '<div class="panel-subsection story-subsection"><span>코스 값과 판단 기준</span></div>'
+            '<div class="panel-description">선택한 코스의 지형 값이 무엇이고, 개인 프로필의 어느 '
+            '기준에 견줘 순위가 갈리는지 설명합니다.</div>'
             f'<div class="story-head">{headline}</div>'
             f'{item_lines}'
         ),

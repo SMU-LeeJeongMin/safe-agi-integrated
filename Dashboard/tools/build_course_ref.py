@@ -216,6 +216,18 @@ def summarize_path(links: list[dict], path: list[int],
             numerator += (abs(value) if absolute else value) * length
         return numerator / total_m
 
+    def length_share(min_difficulty: float) -> float:
+        """난이도가 기준 이상인 링크가 코스 전체 길이에서 차지하는 비중"""
+        hard_m = 0.0
+        for i in path:
+            try:
+                value = float(links[i].get("difficulty") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if value >= min_difficulty:
+                hard_m += float(links[i].get("length_m") or 0.0)
+        return hard_m / total_m
+
     # 누적 상승: 고도 증가분만 합산 (측정 잡음 완화를 위해 1m 미만 변화는 무시)
     ascent_m = 0.0
     for prev, cur in zip(geometry, geometry[1:]):
@@ -231,9 +243,37 @@ def summarize_path(links: list[dict], path: list[int],
         # (오르내림 방향은 ascent_m이 별도로 담당)
         "slope_deg_mean": round(weighted("slope_deg", absolute=True), 2),
         "difficulty_raw": round(weighted("difficulty", 2.0), 2),
+        # 험한 구간 비중 (선호 난이도 대조의 실제 입력값)
+        #   difficulty_raw(길이 가중 평균)는 링크 수백 개를 평균하면서 분산이
+        #   사라져 399코스가 정수 4종(2,3,4,5)으로 붕괴함. 반대로 상위 분위수나
+        #   최댓값은 모든 산이 난이도 5 구간을 하나씩 갖고 있어 전부 5로 포화됨.
+        #   "험한 구간이 코스 길이의 몇 할인가"로 보면 0.00~1.00에 360종이 남아
+        #   선호 난이도 대조가 실제로 순위를 움직임 (측정 2026-08-21)
+        "hard4_frac": round(length_share(4.0), 4),
+        "hard5_frac": round(length_share(5.0), 4),
         "popular_mean": round(weighted("popular"), 1),
         "link_count": len(path),
     }
+
+
+def difficulty_cuts(courses: list[dict]) -> list[float]:
+    """hard4_frac 5분위 경계 4개 (표기 난이도 1~5 배정 기준)
+
+    절대 컷을 손으로 정하지 않고 참조표 자체의 분위로 잡음. DTO-2가 갱신되면
+    이 스크립트를 다시 돌리는 것만으로 컷도 함께 따라감
+    """
+    values = sorted(float(c.get("hard4_frac") or 0.0) for c in courses)
+    if len(values) < 5:
+        return [0.305, 0.404, 0.516, 0.641]
+
+    def quantile(p: float) -> float:
+        position = p * (len(values) - 1)
+        low = int(math.floor(position))
+        high = min(low + 1, len(values) - 1)
+        weight = position - low
+        return values[low] * (1.0 - weight) + values[high] * weight
+
+    return [round(quantile(p), 4) for p in (0.20, 0.40, 0.60, 0.80)]
 
 
 def build(src_dir: str, xlsx_path: str) -> None:
@@ -265,7 +305,12 @@ def build(src_dir: str, xlsx_path: str) -> None:
 
         adjacency, _ = build_graph(links)
         # 주 등산로망(최대 연결 성분)으로 한정해 진입 노드와 정상 노드를 잡음
-        main_nodes = [nid for nid in largest_component(adjacency) if nid in nodes]
+        #
+        # sorted 필수 — largest_component()는 문자열 집합을 돌려주고 파이썬 문자열
+        # 해시는 실행마다 무작위화되므로, 정렬하지 않으면 아래 max()와 최근접 탐색의
+        # 동점 처리가 실행마다 달라진다. 같은 입력으로 두 번 돌렸을 때 코스 36건의
+        # 거리와 난이도가 바뀌는 것을 확인함 (2026-08-21)
+        main_nodes = sorted(nid for nid in largest_component(adjacency) if nid in nodes)
         if len(main_nodes) < 2:
             continue
         # ② 정상 노드: 주 등산로망 최고 고도 노드 (산별 1회 산출)
@@ -342,6 +387,13 @@ def build(src_dir: str, xlsx_path: str) -> None:
         "mountain_count": len({c["mountain_id"] for c in courses}),
         "popular_p05": round(p_low, 1),
         "popular_p95": round(p_high, 1),
+        "difficulty_basis": "hard4_frac",
+        "difficulty_cuts": difficulty_cuts(courses),
+        "difficulty_note": (
+            "표기 난이도 1~5는 난이도 4 이상 구간의 길이 비중(hard4_frac)을 "
+            "전체 코스 5분위로 나눈 값. DTO-2 링크 난이도의 길이 가중 평균은 "
+            "코스 간 분산이 사라져 대조 입력으로 쓰지 않음"
+        ),
         "note": "코스 명칭은 아이나비 미제공 항목이라 생성값. 정상 노드는 연결 성분 최고 고도 노드 근사",
     }
     with open(os.path.join(OUT_DIR, "courses.json"), "w", encoding="utf-8") as fh:

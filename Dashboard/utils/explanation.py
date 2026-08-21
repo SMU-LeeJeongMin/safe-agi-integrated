@@ -377,7 +377,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
         candidates.append({
             "feature": "hr_ratio_maxhr",
             "importance": min(hr_ratio, 1.0),
-            "reason": f"심박수가 개인 최대심박수의 {hr_ratio * 100:.0f}% 수준입니다.",
+            "reason": f"심박수가 개인 최대심박수의 {hr_ratio * 100:.0f}% 수준",
             "hint": "값이 높을수록 심장에 걸리는 부담이 큰 상태를 의미\n(85% 이상이면 과부하 구간)"
         })
 
@@ -386,7 +386,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
         candidates.append({
             "feature": "hr_z_personal",
             "importance": min(hr_z / K_PERSONAL_STD, 1.0),
-            "reason": f"평소 안정 시보다 심박이 표준편차의 {hr_z:.1f}배만큼 높습니다.",
+            "reason": f"평소 안정 시보다 심박이 표준편차의 {hr_z:.1f}배만큼 높음",
             "hint": f"값이 높을수록 평소보다 힘들어하고 있음을 의미\n({K_PERSONAL_STD:.0f} 이상이면 뚜렷한 상승)"
         })
 
@@ -394,7 +394,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
         candidates.append({
             "feature": "hr_overload_5min",
             "importance": 0.95,
-            "reason": "심박 과부하 상태가 5분 이상 이어졌습니다.",
+            "reason": "심박 과부하 상태가 5분 이상 이어짐",
             "hint": "지속 시간이 길수록 즉시 휴식이 필요한 강한 위험 신호를 의미"
         })
 
@@ -403,14 +403,14 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
         candidates.append({
             "feature": "spo2_grade",
             "importance": 0.90,
-            "reason": "혈중 산소포화도(SpO2)가 90% 미만 위험 구간입니다.",
+            "reason": "혈중 산소포화도(SpO2)가 90% 미만 위험 구간",
             "hint": "값이 낮을수록 산소 공급이 부족한 상태를 의미\n(95% 이상이 정상)"
         })
     elif spo2_grade == "경고":
         candidates.append({
             "feature": "spo2_grade",
             "importance": 0.75,
-            "reason": "혈중 산소포화도(SpO2)가 90~95% 경고 구간입니다.",
+            "reason": "혈중 산소포화도(SpO2)가 90~95% 경고 구간",
             "hint": "값이 낮을수록 산소 공급이 부족한 상태를 의미\n(95% 이상이 정상)"
         })
 
@@ -418,7 +418,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
         candidates.append({
             "feature": "rest_due_90min",
             "importance": 0.65,
-            "reason": "쉬지 않고 90분 이상 산행을 이어와 휴식 시점이 지났습니다.",
+            "reason": "쉬지 않고 90분 이상 산행을 이어와 휴식 시점 경과",
             "hint": "누적 시간이 길수록 피로가 쌓이기 쉬운 상태를 의미"
         })
 
@@ -427,7 +427,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
         candidates.append({
             "feature": "steps_1min",
             "importance": 0.62,
-            "reason": f"최근 1분 걸음 수가 {steps:.0f}보입니다.",
+            "reason": f"최근 1분 걸음 수 {steps:.0f}보",
             "hint": "값이 낮을수록 지쳐서 걸음이 줄었을 가능성을 의미\n(10보 미만이면 이동량 저하)"
         })
 
@@ -436,7 +436,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
         candidates.append({
             "feature": "speed_mean_mpm",
             "importance": 0.58,
-            "reason": f"평균 이동 속도가 {speed:.1f}m/min입니다.",
+            "reason": f"평균 이동 속도 {speed:.1f}m/min",
             "hint": "값이 낮을수록 체력 저하로 이동이 느려졌음을 의미\n(10m/min 미만이면 이동량 저하)"
         })
 
@@ -445,7 +445,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
         candidates.append({
             "feature": "heat_index",
             "importance": min((heat_index - 20) / 15, 1.0),
-            "reason": f"체감온도 지수가 {heat_index:.1f}입니다.",
+            "reason": f"체감온도 지수 {heat_index:.1f}",
             "hint": "값이 높을수록 더위로 같은 활동이 더 힘들게 느껴지는 조건을 의미\n(28 이상이면 고온 가중)"
         })
 
@@ -454,7 +454,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
         candidates.append({
             "feature": "accident_prior",
             "importance": min(accident_prior, 1.0),
-            "reason": f"이 구간의 과거 탈진, 탈수 사고 위험 지수가 {accident_prior:.2f}입니다.",
+            "reason": f"이 구간의 과거 탈진, 탈수 사고 위험 지수 {accident_prior:.2f}",
             "hint": "값이 높을수록 과거 탈진, 탈수 사고가 잦았던 구간임을 의미"
         })
 
@@ -462,7 +462,7 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
         candidates.append({
             "feature": "normal_range",
             "importance": 0.10,
-            "reason": "현재 시점은 위험 신호가 특별히 감지되지 않은 안정적인 상태입니다.",
+            "reason": "현재 시점은 위험 신호가 특별히 감지되지 않은 안정적인 상태",
             "hint": "주요 위험 feature가 활성화되지 않은 안정 상태를 의미"
         })
 

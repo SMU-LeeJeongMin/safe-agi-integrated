@@ -96,7 +96,7 @@ SCORE_ITEM_COLORS = {
 
 SCORE_ITEM_NOTES = {
     "fit_load": "코스 환산 부하가 개인 소화 가능 부하의 85% 근처일 때 최대",
-    "fit_terrain": "난이도 근접도와 평균 경사 여유의 평균",
+    "fit_terrain": "선호 난이도 근접도와 평균 경사 여유의 평균. 코스 난이도는 난이도 4 이상 구간의 길이 비중을 전체 코스 5분위로 나눈 값",
     "fit_time": "예상 소요 시간이 확보 시간을 넘지 않으면서 충분히 쓸 때 최대",
     "popularity": "DTO-2 링크 popular 가중 평균을 전체 코스 5~95 분위로 정규화",
 }
@@ -110,8 +110,53 @@ def _clip01(value: float) -> float:
     return max(0.0, min(1.0, value))
 
 
+# 표기 난이도 1~5 배정 기준 (험한 구간 비중 5분위 경계)
+#
+# 참조표 meta의 difficulty_cuts를 우선 쓰고, 없을 때만 이 값으로 되돌아간다.
+# 참조표를 다시 생성하면 컷도 함께 갱신되므로 이 상수는 안전장치임
+#
+# 왜 길이 가중 평균이 아니라 험한 구간 비중인가 (측정 2026-08-21)
+#   DTO-2 difficulty는 links[] 안의 구간 난이도이며 산 단위 난이도가 아니다.
+#   링크 62,848개는 1~5에 고르게 퍼져 있으나(19 / 18 / 27 / 23 / 13%)
+#   코스당 수백 개를 길이 가중 평균하면 398코스가 정수 4종(2,3,4,5)으로 붕괴하고
+#   92.5%가 3 또는 4에 몰려 선호 난이도 대조가 순위를 거의 못 바꿨다.
+#   상위 분위수나 최댓값은 모든 산이 난이도 5 구간을 갖고 있어 전부 5로 포화된다.
+#   "난이도 4 이상 구간이 코스 길이의 몇 할인가"로 보면 0.00~1.00에 360종이 남고
+#   5분위로 나누면 80 / 80 / 80 / 81 / 78건으로 고르게 배정된다.
+#   선호 난이도 1~5를 훑을 때 Top-2가 바뀌는 산이 27개에서 45개(110개 중)로 늘었다
+DIFFICULTY_CUTS_FALLBACK = (0.3052, 0.4035, 0.5114, 0.6373)
+
+
+def difficulty_cuts() -> tuple[float, ...]:
+    """표기 난이도 배정에 쓰는 험한 구간 비중 경계 4개"""
+    try:
+        from dto6 import course_ref
+        cuts = course_ref.meta().get("difficulty_cuts")
+    except Exception:
+        cuts = None
+    if isinstance(cuts, (list, tuple)) and len(cuts) == 4:
+        try:
+            return tuple(float(v) for v in cuts)
+        except (TypeError, ValueError):
+            pass
+    return DIFFICULTY_CUTS_FALLBACK
+
+
 def difficulty_int(course: dict[str, Any]) -> int:
-    """규격 difficulty(1~5 정수) 표기값. 참조표의 가중 평균을 반올림"""
+    """규격 difficulty(1~5 정수) 표기값이며 선호 난이도 대조의 입력값
+
+    난이도 4 이상 구간의 길이 비중(hard4_frac)을 전체 코스 5분위로 배정한다.
+    표기값과 대조 기준을 같은 값으로 두어 [3] 판단 설명과 순위가 어긋나지 않게 함.
+    hard4_frac이 없는 참조표(구버전)에서는 기존 가중 평균 반올림으로 되돌아간다
+    """
+    frac = course.get("hard4_frac")
+    if frac is not None:
+        try:
+            value = float(frac)
+        except (TypeError, ValueError):
+            value = None
+        if value is not None:
+            return sum(value > cut for cut in difficulty_cuts()) + 1
     raw = course.get("difficulty_raw", course.get("difficulty", 3))
     try:
         return max(1, min(5, int(round(float(raw)))))

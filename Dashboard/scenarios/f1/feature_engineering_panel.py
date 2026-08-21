@@ -199,7 +199,7 @@ def render_feature_engineering_panel(
     )
     _render_feature_bands(calc_by_feature)
 
-    # 설명 카드 — Feature 기반 판단 근거와 판정에서의 역할 (전체 테이블보다 위)
+    # 설명 카드 — 기여도와 측정값과 판단 기준 (전체 테이블보다 위)
     from scenarios.scenario_kit import render_story_card
 
     story = _build_f1_story(row)

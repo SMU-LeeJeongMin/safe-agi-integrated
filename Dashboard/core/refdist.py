@@ -249,9 +249,6 @@ PREVALENCE: dict[str, tuple[str, dict[str, tuple[int, float]]]] = {
 #   WristPPG dataset=WristPPG, layer=MEASURED_SENSOR, license="WristPPG(ODC-By 1.0)"
 #   Non-EEG  dataset=Non-EEG,  layer=MEASURED_SENSOR, license="Non-EEG(ODC-By 1.0)"
 #
-# 등산에 가장 가까운 활동은 계단 오르기(ascending_stairs)임.
-# 경사를 오르며 걷는 동작이라 산행 상행 구간과 부하 성격이 같음.
-# 평지 성격 구간은 걷기(walking), 스틱 사용 구간은 노르딕 워킹으로 대조 가능
 ACTIVITY_HR: dict[str, tuple[str, str, int, float, float, float, float]] = {
     # 코드: (표시명, 출처, n, mean, p25, p50, p75)
     "ascending_stairs": ("계단 오르기", "PAMAP2", 10709, 129.52, 114, 130, 146),
@@ -263,14 +260,100 @@ ACTIVITY_HR: dict[str, tuple[str, str, int, float, float, float, float]] = {
 }
 
 # 등산 중 심박의 기본 대조 기준
-HIKING_ACTIVITY = "ascending_stairs"
+#
+# 계단 오르기에서 걷기로 교체함 (2026-08-21). 근거는 실측임 —
+# 통합 학습셋 8,854행의 심박을 여섯 활동 분포에 각각 넣어 백분위를 세어봄
+#
+#   대조 활동        p25/p50/p75      합성 심박 백분위 p50   하위25%미만   상위25%이내
+#   서 있기          81 / 89 / 96          95%              0%          89%
+#   걷기             106 / 115 / 120       23%             55%          11%
+#   노르딕 워킹       118 / 125 / 129        5%             86%           3%
+#   계단 오르기(구)   114 / 130 / 146       15%             79%           0%
+#   달리기           144 / 166 / 172        4%            100%           0%
+#
+# 계단 오르기는 "계단을 오르는 순간"의 심박이라 45분 산행 평균과 층이 달랐음.
+# 그래서 합성 심박의 79%가 하위 25% 미만에 몰리고 상위 25% 마커(PEER_ALERT_PCT)가
+# 단 한 번도 뜨지 않았음. 걷기는 분포 전체(p25 12% ~ p75 42%)를 쓰고 경고도
+# 11%에서 발동해 게이지가 실제로 정보를 담음
+HIKING_ACTIVITY = "walking"
 
 # 성별 일반 심박 (활동 구분 없음). Non-EEG, n=46,229
+#
+# 주의 — 이 표는 안정 상태 심박이라(중앙값 73~76 bpm) 산행 중 심박과 견주면
+# 무조건 상위 0~5%로 붙음. 층이 다르므로 대조 항목으로 쓰지 않고 참고로만 둠
 GENDER_HR: dict[str, tuple[int, float, float, float, float]] = {
     # 성별: (n, mean, p25, p50, p75)
     "F": (13947, 76.26, 65, 73, 83),
     "M": (32282, 77.75, 66, 76, 88),
 }
+
+
+# ── 범용 기준 분포 표 (건강 이외 변수까지 포함) ─────────────
+#
+# 왜 별도 표인가
+#   기준 분포 대조 카드가 건강 전용이 아니게 됨. 시나리오마다 모델이 실제로 쓰는
+#   값(사고 클러스터 밀도, 구간 경사, 잔여 거리 등)을 그 변수의 실측 분포와
+#   견주므로, 변수 종류를 가리지 않는 공통 규격이 필요함
+#
+# 규격: 키 -> (표시명, 단위, 출처 문구, n, lo, p05, p25, p50, p75, p95, hi)
+#   lo와 hi는 관측 최소, 최대임. 미확보 분위는 None으로 둠 (0.0을 쓰면 실제로 0인
+#   분포와 구분되지 않음). 축 범위는 dist_scale()이 확보된 분위에서 유도함
+#
+# 출처
+#   SLOPE_LINK    DTO-2 산별 JSON 120개의 links[].slope_deg 절대값 전량
+#   SLOPE_DEM     Copernicus DEM 수도권 (Input/A1/data_raw/dist_summary_dem_slope.csv)
+#   CLUSTER_*     소방청 산악사고 31,526행 → DBSCAN(eps 100m, min_samples 10) 439 클러스터
+#                 (Input/scenario_pipeline/data/accident_cluster_anchor.json)
+#   COURSE_*      Dashboard/assets/courses/courses.json 코스 399건
+#   SPO2_NONEEG   Non-EEG (Input/F1/data_raw/dist_summary_noneeg.csv)
+#   SESSION_*     safe_db hiking_sessions 실측 조회분 (exercise_type=22, 상승 보유)
+DISTRIBUTIONS: dict[str, tuple] = {
+    "SLOPE_LINK": (
+        "구간 경사", "도", "DTO-2 등산로망 링크 전량",
+        62848, 0.0, 1.0, 6.0, 14.0, 25.0, 46.0, 199.0),
+    "SLOPE_DEM": (
+        "지형 경사", "도", "Copernicus DEM 수도권",
+        2041200, 0.0, None, None, 9.9, None, 28.9, 66.1),
+    "CLUSTER_DENSITY": (
+        "사고 밀도", "", "소방청 산악사고 31,526행 DBSCAN 클러스터",
+        439, 0.0, 0.0, 0.0483, 0.1579, 0.3174, 0.6805, 1.0),
+    "CLUSTER_SEVERITY": (
+        "사고 심각도", "", "같은 사고 다발 클러스터",
+        439, 0.4, 0.4404, 0.505, 0.561, 0.6217, 0.7462, 0.8929),
+    "CLUSTER_FALL_RATIO": (
+        "실족 추락 비율", "", "같은 사고 다발 클러스터",
+        439, 0.0, 0.0, 0.0938, 0.1818, 0.2917, 0.506, 0.7857),
+    "CLUSTER_RADIUS_M": (
+        "클러스터 반경", "m", "같은 사고 다발 클러스터의 반경(p95)",
+        439, 0.0, 0.2, 47.3, 92.4, 135.4, 278.0, 1144.2),
+    "COURSE_DISTANCE_M": (
+        "코스 거리", "m", "DTO-2 코스 참조표",
+        399, 409.0, 958.0, 2204.0, 3030.0, 4735.0, 8166.0, 19336.0),
+    "COURSE_ASCENT_M": (
+        "코스 누적 상승", "m", "DTO-2 코스 참조표",
+        399, 73.0, 237.0, 504.0, 703.0, 971.0, 1482.0, 2986.0),
+    "COURSE_SLOPE_MEAN": (
+        "코스 평균 경사", "도", "DTO-2 코스 참조표",
+        399, 8.58, 11.79, 16.32, 20.41, 24.89, 33.04, 40.4),
+    "COURSE_HARD4_FRAC": (
+        "험한 구간 비중", "", "DTO-2 코스 참조표 (난이도 4 이상 구간 길이 비중)",
+        399, 0.0, 0.1804, 0.3323, 0.4501, 0.602, 0.8091, 1.0),
+    "COURSE_SUMMIT_ALT_M": (
+        "정상 고도", "m", "DTO-2 코스 참조표",
+        399, 325.0, 447.0, 655.0, 875.0, 1110.0, 1564.0, 1908.0),
+    "SPO2_NONEEG": (
+        "산소포화도", "%", "Non-EEG",
+        46229, 80.0, 93.0, 95.0, 96.0, 97.0, 98.0, 100.0),
+    "SESSION_LOAD_KM": (
+        "환산 산행 부하", "km", "safe_db 등산 세션 사용자 단위",
+        315, None, None, 7.9, 11.1, 15.6, None, None),
+    "SESSION_MINUTES": (
+        "산행 소요 시간", "분", "safe_db 등산 세션 사용자 단위",
+        315, None, None, 96.0, 137.0, 222.0, None, None),
+}
+
+# 분위 위치별 누적비율 (DISTRIBUTIONS 튜플의 4번 인덱스부터 대응)
+_DIST_PCT = (0.0, 5.0, 25.0, 50.0, 75.0, 95.0, 100.0)
 
 
 # ── 조회 ──────────────────────────────────────────────────
@@ -341,11 +424,14 @@ def rank_phrase(pct: float, clamped: bool) -> str:
     """백분위를 "상위 27%" 또는 "상위 25% 이내" 형태 문구로
 
     clamped면 알려진 분위수 범위를 벗어난 값이라 "이내"로 한계를 밝힘
+
+    표기는 "상위 N%"와 "하위 N%" 두 형태만 씀 (scenarios/peer_ref.rank_phrase와
+    같은 규칙). 양 끝에서 "상위 0%"가 되지 않도록 숫자를 1% 아래로 내리지 않음
     """
     upper = 100.0 - pct
     if upper <= 50.0:
-        return f"상위 {upper:.0f}%{' 이내' if clamped else ''}"
-    return f"하위 {pct:.0f}%{' 이내' if clamped else ''}"
+        return f"상위 {max(1, int(round(upper)))}%{' 이내' if clamped else ''}"
+    return f"하위 {max(1, int(round(pct)))}%{' 이내' if clamped else ''}"
 
 
 def rank_text(pct: float, condition: str) -> str:
@@ -415,3 +501,78 @@ def quantile_scale(variable: str, condition: str) -> dict[str, float] | None:
         return None
     return {"lo": float(p05), "p25": float(p25), "p50": float(p50),
             "p75": float(p75), "hi": float(p95)}
+
+
+# ── 범용 기준 분포 조회 (DISTRIBUTIONS) ─────────────────────
+
+def dist_meta(key: str) -> dict[str, object] | None:
+    """기준 분포 표시 정보 (표시명, 단위, 출처, 표본 수)"""
+    row = DISTRIBUTIONS.get(key)
+    if row is None:
+        return None
+    name, unit, source, n = row[0], row[1], row[2], row[3]
+    return {"name": name, "unit": unit, "source": source, "n": int(n)}
+
+
+def _dist_points(key: str) -> list[tuple[float, float]]:
+    """확보된 분위만 모은 (값, 누적비율) 꺾은선. 단조 증가만 남김"""
+    row = DISTRIBUTIONS.get(key)
+    if row is None:
+        return []
+    points: list[tuple[float, float]] = []
+    for value, pct in zip(row[4:], _DIST_PCT):
+        if value is None:
+            continue
+        value = float(value)
+        if points and value <= points[-1][0]:
+            continue
+        points.append((value, pct))
+    return points
+
+
+def dist_percentile(key: str, value: float) -> tuple[float, bool] | None:
+    """기준 분포에서 value의 (백분위, 경계밖 여부)
+
+    확보된 분위만으로 보간함. 점이 적으면 경계 밖 판정이 자주 나오고 화면은
+    "상위 25% 이내"처럼 한계를 밝혀 표기함
+    """
+    points = _dist_points(key)
+    if len(points) < 2:
+        return None
+    return _percentile_from_points(float(value), points)
+
+
+def dist_scale(key: str) -> dict[str, float] | None:
+    """기준 분포의 축 정보 (막대 그리기용)
+
+    축 양 끝은 사분위 범위의 1.5배 수염으로 잡되 관측 범위를 넘지 않게 자름.
+    수염을 쓰는 이유는 CLUSTER_RADIUS_M처럼 최댓값이 중앙값의 12배인 분포에서
+    관측 범위를 그대로 축으로 쓰면 값 대부분이 왼쪽 끝에 뭉치기 때문임.
+    p25 또는 p75가 없는 분포는 확보된 점의 양 끝을 축으로 씀
+    """
+    row = DISTRIBUTIONS.get(key)
+    if row is None:
+        return None
+    lo, _p05, p25, p50, p75, _p95, hi = row[4:]
+    points = _dist_points(key)
+    if len(points) < 2 or p50 is None:
+        return None
+    if p25 is None or p75 is None:
+        axis_lo, axis_hi = points[0][0], points[-1][0]
+        band_lo = axis_lo + (float(p50) - axis_lo) * 0.5
+        band_hi = float(p50) + (axis_hi - float(p50)) * 0.5
+        return {"lo": axis_lo, "p25": band_lo, "p50": float(p50),
+                "p75": band_hi, "hi": axis_hi, "band_estimated": 1.0}
+    p25, p50, p75 = float(p25), float(p50), float(p75)
+    iqr = p75 - p25
+    axis_lo, axis_hi = p25 - 1.5 * iqr, p75 + 1.5 * iqr
+    if lo is not None:
+        axis_lo = max(axis_lo, float(lo))
+    elif p25 >= 0.0:
+        # 관측 최소가 없어도 이 표의 변수는 모두 음수를 가질 수 없으므로 0에서 자름
+        axis_lo = max(axis_lo, 0.0)
+    if hi is not None:
+        axis_hi = min(axis_hi, float(hi))
+    if axis_hi <= axis_lo:
+        return None
+    return {"lo": axis_lo, "p25": p25, "p50": p50, "p75": p75, "hi": axis_hi}

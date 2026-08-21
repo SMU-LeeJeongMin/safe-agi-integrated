@@ -243,7 +243,7 @@ def render_model_explanation_panel(
     )
     render_risk_gauge(rep)
     st.markdown('<div style="height:14px;"></div>', unsafe_allow_html=True)
-    # 판단 근거 카드: 등급/상태 캡슐 요약을 먼저, 그 아래 근거 목록 (해석은 i 툴팁)
+    # 판정의 근거 카드: 등급/상태 캡슐 요약을 먼저, 그 아래 근거 목록 (해석은 i 툴팁)
     del reason_text  # 판단 근거는 아래에서 구조화된 형태로 직접 그린다
     from scenarios.f1.whatif_panel import GRADE_CHIP_TONES, GRADE_COLORS
 
@@ -272,16 +272,18 @@ def render_model_explanation_panel(
             f'위험 등급 <span class="whatif-chip" style="color:{chip_color}; background:{chip_bg};">{_safe(risk_label)}</span>'
             f'&nbsp;피로 상태 <span class="whatif-chip">{_safe(fatigue_state)}</span>'
             '</div>'
-            '<b style="color:#374151; font-size:1.06rem; font-weight:800;">판단 근거</b>'
+            '<b style="color:#374151; font-size:1.06rem; font-weight:800;">판정의 근거</b>'
             f'<div class="safe-muted" style="margin-top:4px;">{"".join(reason_lines)}</div>'
             '</div>'
         ),
         unsafe_allow_html=True,
     )
 
-    _render_f1_judgement_narrative(row, dto5)
+    # 판정 설명 카드 미표시 (2026-08-21) — 사유는 scenario_kit.py의 같은 자리 주석 참조
+    # _render_f1_judgement_narrative(row, dto5)
 
-    # 기준 분포 대조 (또래 대조). view를 쓰지 않는 함수라 그대로 호출 가능
+    # 기준 분포 대조. F1은 ScenarioView를 쓰지 않는 전용 페이지라 view가 없음.
+    # None을 넘기면 시나리오 ID가 F1로 잡히며 peer_ref가 F1 항목 구성을 고름
     from scenarios.scenario_kit import render_peer_comparison
 
     render_peer_comparison(None, row, dto5)

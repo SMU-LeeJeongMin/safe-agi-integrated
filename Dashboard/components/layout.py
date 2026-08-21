@@ -265,61 +265,75 @@ def inject_global_css() -> None:
             background: #ecefe2;   /* [1] 입력 카드와 동일한 연한 배경으로 통일 */
         }
 
-        /* ── [3] 또래 대조 위치 막대 (meter) ──────────────────
+        /* ── [3] 같은 연령대 비교 위치 막대 (meter) ──────────
            하는 일: 기준 분포 안에서 이 사용자의 값이 어디인지 한 눈에 보이게 함
            형태 근거: 값 하나를 알려진 범위와 견주는 것이라 막대 그래프가 아니라
                       게이지(meter)가 맞음. [3] 위험 등급 게이지와 같은 문법을 씀
            색 근거: 계열이 하나뿐이라 범례가 필요 없고 단일 색조를 씀.
                     상위 25% 상태는 색만으로 알리지 않고 글씨(순위 문구와 꼬리표)와
                     마커 굵기로 함께 알림 (적록 색약에서 초록과 주황이 구분되지 않음) */
-        .peer-row {
-            display: grid;
-            grid-template-columns: 150px minmax(0, 1fr) 132px;
-            align-items: center;
-            gap: 0 14px;
-            margin: 14px 0 2px;
+        /* 같은 연령대 비교 게이지
+           폭과 높이는 위험 등급 그래프(.risk-gauge)와 동일하게 전체 폭 32px.
+           색은 [4] What-If 시뮬레이션 입력값 게이지와 같은 값
+             바탕 #ecefe2, 채움 #c9d4bb (scenario_kit의 gauge_styles와 동일)
+           마커는 위험 등급 그래프처럼 세로 직선이며, 막대에 overflow:hidden을 두어
+           위아래로 삐져나오지 않게 함 (.risk-gauge와 같은 방식)
+           항목 이름은 "측정값과 판단 기준" 소제목과 같은 글씨 규격을 씀 */
+        /* 항목 사이 간격 — 앞 항목 해석 문구와 다음 항목 이름이 붙어 보이지 않게 띄움 */
+        .peer-item { margin: 0 0 34px; }
+        .peer-item:last-child { margin-bottom: 0; }
+        .peer-head {
+            display: flex; align-items: baseline; justify-content: space-between;
+            gap: 10px; margin: 0 0 6px;
         }
-        .peer-name { color: #374151; font-weight: 700; font-size: 0.95rem; }
-        .peer-name .peer-unit {
-            display: block; color: #667085; font-weight: 500; font-size: 0.82rem;
+        /* 항목 이름 — [3] "판정의 근거" 카드 제목과 같은 규격 (1.06rem / 800 / #374151) */
+        .peer-name { font-size: 1.06rem; font-weight: 800; color: #374151; }
+        /* 순위 문구 — 마커 직선과 같은 진초록 */
+        .peer-rank {
+            color: #2e6b35; font-weight: 800; font-size: 1.06rem; white-space: nowrap;
+        }
+        /* 마커 위 값 표기 자리를 위해 위쪽 여백을 둠 (.risk-gauge-wrap과 같은 방식) */
+        .peer-gauge-wrap { position: relative; padding-top: 24px; }
+        .peer-mark-label {
+            position: absolute; top: 0; transform: translateX(-50%);
+            font-size: 1rem; font-weight: 700; color: #2e6b35;
+            white-space: nowrap; letter-spacing: -0.01em;
         }
         .peer-track {
-            position: relative; height: 10px; border-radius: 999px;
-            background: #e7ebe4;      /* 분포 전체 범위 (연한 중립) */
+            position: relative; height: 32px; border-radius: 999px;
+            overflow: hidden;          /* 마커가 막대 밖으로 나가지 않게 자름 */
+            background: #ecefe2;       /* What-If 시뮬레이션 게이지 바탕과 동일 */
         }
-        /* 가운데 50% 구간 (p25~p75). 같은 색조의 진한 단계 */
+        /* 가운데 50% 구간 (p25~p75). What-If 채움색과 동일 */
         .peer-band {
             position: absolute; top: 0; bottom: 0; border-radius: 999px;
             background: #c9d4bb;
         }
-        /* 중앙값 눈금 — 색조 경쟁을 피해 중립 회색 얇은 선 */
+        /* 중앙값 눈금 — 채움 위에서 읽히도록 흰 얇은 선. 축을 중앙값 기준으로
+           대칭으로 잡으므로 언제나 막대 가운데에 옴 */
         .peer-median {
-            position: absolute; top: -4px; bottom: -4px; width: 2px;
-            background: #667085; opacity: 0.7; transform: translateX(-1px);
+            position: absolute; top: 0; bottom: 0; width: 2px;
+            background: #ffffff; opacity: 0.9; transform: translateX(-1px);
         }
-        /* 내 값 마커. 겹침 판독을 위해 배경색 링을 두름 */
+        /* 내 값 마커 — 위험 등급 그래프와 같은 세로 직선. 테두리를 두지 않음 */
         .peer-mark {
-            position: absolute; top: -7px; height: 24px; width: 4px;
-            border-radius: 999px; background: #2e6b35;
-            box-shadow: 0 0 0 2px #ecefe2; transform: translateX(-2px);
+            position: absolute; top: 0; bottom: 0; width: 3px;
+            border-radius: 99px; background: #2e6b35; transform: translateX(-1.5px);
         }
-        .peer-mark.alert { background: #a8571a; width: 6px; transform: translateX(-3px); }
-        .peer-rank { color: #374151; font-weight: 700; font-size: 0.92rem; text-align: right; }
-        .peer-rank.alert { color: #a8571a; }
-        .peer-rank .peer-tag {
-            display: block; color: #a8571a; font-weight: 600; font-size: 0.8rem;
-        }
-        .peer-axis {
-            display: grid; grid-template-columns: 150px minmax(0, 1fr) 132px;
-            gap: 0 14px; margin: 0 0 8px;
-        }
-        .peer-axis-inner { position: relative; height: 15px; }
+        /* 위험한 쪽 25% 이내도 마커 모양을 바꾸지 않음. 굵기가 갑자기 달라지면
+           막대끼리 비교할 때 눈에 걸림. 경고는 게이지 아래 해석 문구가 말로 알림
+           (색으로도 알리지 않음 — 적록 색약에서 초록과 주황은 ΔE 2.7로 구분되지 않아
+           색 자체가 정보를 담지 못함) */
+        /* 눈금 글씨는 위험 등급 그래프 눈금과 같은 크기, 같은 회색 */
+        .peer-axis { position: relative; height: 22px; margin: 6px 0 0; }
         .peer-tick {
             position: absolute; top: 0; transform: translateX(-50%);
-            color: #667085; font-size: 0.78rem; white-space: nowrap;
-            font-variant-numeric: tabular-nums;
+            color: #667085; font-size: 1rem; font-weight: 500; white-space: nowrap;
         }
-        .peer-source { color: #667085; font-size: 0.84rem; margin: 2px 0 0 164px; }
+        /* 항목 아래 해석 문구 — 기여도 그래프의 원문 표기(.model-contrib-name span)와
+           같은 색, 같은 크기 */
+        .peer-meaning { color: #667085; font-size: .95rem; font-weight: 600; margin: 6px 0 0; line-height: 1.55; }
+        .peer-source { color: #667085; font-size: 0.86rem; margin: 2px 0 0; }
 
         /* [4] What-If: VS 게이지 레이아웃 */
         .whatif-vs {
@@ -883,6 +897,17 @@ def inject_global_css() -> None:
             white-space: nowrap;
             overflow: hidden;
         }
+        /* 기여도 결론 줄 — 막대와 범례가 말한 것을 한 줄로 닫음.
+           글머리 점을 두지 않아 아래 항목 목록(.story-item)과 층이 구분됨 */
+        .story-conclusion {
+            margin: 12px 0 0;
+            font-size: 1rem;
+            font-weight: 700;
+            color: #374151;
+            line-height: 1.55;
+            word-break: keep-all;
+        }
+        .story-conclusion b { color: inherit; font-size: inherit; font-weight: 800; }
         .story-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 1rem; font-weight: 500; color: #667085; }
         .story-legend i {
             display: inline-block;

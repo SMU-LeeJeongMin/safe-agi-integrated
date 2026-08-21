@@ -93,7 +93,8 @@ def render_output_panel(scored: list[dict], response: dict, user: profile.UserPr
                 ("score", f"{course['score']:.2f}", "적합도 0~1. 높을수록 추천"),
                 ("distance_m", f"{int(course['distance_m']):,}"),
                 ("est_min", int(course["est_min"])),
-                ("difficulty", f"{int(course['difficulty'])} ({_difficulty_text(course)})"),
+                ("difficulty", f"{int(course['difficulty'])} ({_difficulty_text(course)})",
+                 "난이도 4 이상 구간이 코스 길이에서 차지하는 비중을 전체 코스 5분위로 나눈 값"),
             ],
             3,
         ))

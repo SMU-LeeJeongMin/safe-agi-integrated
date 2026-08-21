@@ -130,37 +130,37 @@ def _a1_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
     candidates: list[tuple[float, dict[str, str]]] = []
     if c["gate"] <= 0:
         candidates.append((0.9, {
-            "reason": "위험 지점에서 멀어지는 중이라 접근 게이트가 닫혀 공간 점수가 낮게 유지됩니다.",
+            "reason": "위험 지점에서 멀어지는 중이라 접근 게이트가 닫혀 공간 점수가 낮게 유지됨",
             "hint": "approaching_flag=false면 하드 룰로 등급이 1단 하향",
         }))
     if c["dist"] <= p.R_INNER:
         candidates.append((1.0, {
-            "reason": f"위험 지점 {c['dist']:.0f}m — 내부 반경 {p.R_INNER:.0f}m 진입으로 무조건 위험 판정입니다.",
+            "reason": f"위험 지점 {c['dist']:.0f}m — 내부 반경 {p.R_INNER:.0f}m 진입으로 무조건 위험 판정",
             "hint": "R_INNER 진입은 생체 무관 안전 우선 하드 룰 (level 4)",
         }))
     if c["prox"] > 0:
         candidates.append((c["prox"], {
-            "reason": f"위험 지점까지 {c['dist']:.0f}m로 외곽 반경({p.R_OUTER:.0f}m) 안에 있습니다.",
+            "reason": f"위험 지점까지 {c['dist']:.0f}m로 외곽 반경({p.R_OUTER:.0f}m) 안",
             "hint": "가까울수록 proximity 항이 커져 공간 점수가 상승",
         }))
     if c["off"] > 0:
         candidates.append((c["off"], {
-            "reason": f"지정 등산로에서 {to_float(row.get('off_trail_dist_m')):.0f}m 이탈했습니다.",
+            "reason": f"지정 등산로에서 {to_float(row.get('off_trail_dist_m')):.0f}m 이탈",
             "hint": f"GPS 오차 {p.OFF_TRAIL_BUFFER:.0f}m 초과 이탈부터 반영",
         }))
     if c["slope"] > 0:
         candidates.append((c["slope"], {
-            "reason": f"현재 경사도 {to_float(row.get('slope_deg')):.1f}°가 위험 경사 구간에 있습니다.",
+            "reason": f"현재 경사도 {to_float(row.get('slope_deg')):.1f}°로 위험 경사 구간에 해당",
             "hint": f"{p.SLOPE_LO:.0f}° 이상부터 경사 위험이 반영",
         }))
     if c["bio"] > 0.2:
         candidates.append((c["bio"], {
-            "reason": f"개인 기준 대비 심박 상승(z={to_float(row.get('hr_z_personal')):.1f})이 확신도 보조로 반영됩니다.",
+            "reason": f"개인 기준 대비 심박 상승(z={to_float(row.get('hr_z_personal')):.1f})이 확신도 보조로 반영",
             "hint": "생체는 y_a2 보정 점수에만 20% 가중으로 반영",
         }))
     if not candidates:
         candidates.append((0.1, {
-            "reason": "현재 시점은 위험 지점 접근 신호가 감지되지 않은 안정적인 상태입니다.",
+            "reason": "현재 시점은 위험 지점 접근 신호가 감지되지 않은 안정적인 상태",
             "hint": "공간 및 지형 위험 항목이 활성화되지 않은 상태",
         }))
     candidates.sort(key=lambda item: item[0], reverse=True)
@@ -429,7 +429,7 @@ A1_VIEW = ScenarioView(
     ],
     banner_texts={
         1: ("DTO-1 Input Panel", "사용자 위치, 워치 입력, 지형, 위험 POI가 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
-        3: ("Model Explanation Panel", "공간 점수, 보정 점수, 대표값과 최종 판단 근거를 보여주는 panel"),
+        3: ("Model Explanation Panel", "공간 점수, 보정 점수, 대표값과 접근 위험 판정 근거를 보여주는 panel"),
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
     map_target=MapTarget(label="위험 지점 (낙석, 낭떠러지)", radius_column="dist_to_hazard_m"),
@@ -530,32 +530,32 @@ def _f4_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
     candidates: list[tuple[float, dict[str, str]]] = []
     if spo2 < p.SPO2_DANGER:
         candidates.append((1.0, {
-            "reason": f"SpO2 {spo2:.1f}%가 위험 구간({p.SPO2_DANGER:.0f}% 미만)이라 하산 코스가 하드 룰로 권고됩니다.",
+            "reason": f"SpO2 {spo2:.1f}%가 위험 구간({p.SPO2_DANGER:.0f}% 미만)이라 하산 코스가 하드 룰로 권고",
             "hint": "SpO2 위험이면 완화가 아니라 무조건 하산 (규격 하드 룰)",
         }))
     if c["demand"] > 0.4:
         candidates.append((c["demand"], {
-            "reason": f"남은 코스 요구 부담(demand)이 {c['demand']:.2f}로 높은 편입니다.",
+            "reason": f"남은 코스 요구 부담(demand) {c['demand']:.2f}로 높은 편",
             "hint": "경사, 잔여 거리, 난이도가 함께 반영된 값",
         }))
     if c["cap_eff"] < 0.5:
         candidates.append((1 - c["cap_eff"], {
-            "reason": f"유효 수용 능력(cap_eff)이 {c['cap_eff']:.2f}로 낮아 같은 코스도 더 큰 부담으로 계산됩니다.",
+            "reason": f"유효 수용 능력(cap_eff) {c['cap_eff']:.2f}로 낮아 같은 코스도 더 큰 부담으로 계산됨",
             "hint": "체력, 과거 부하, 누적 산행 감쇠가 함께 반영된 값",
         }))
     if c["strain"] > 0.3:
         candidates.append((c["strain"], {
-            "reason": f"심박 및 SpO2 기반 생체 부담(strain)이 {c['strain']:.2f}입니다.",
+            "reason": f"심박 및 SpO2 기반 생체 부담(strain) {c['strain']:.2f}",
             "hint": f"심박 부담도 {p.HR_OVER_LO:.2f} 초과 구간부터 반영",
         }))
     if c["accu"] > 0.5:
         candidates.append((c["accu"], {
-            "reason": f"누적 산행 {to_float(row.get('cumulative_min')):.0f}분으로 피로 누적이 반영되고 있습니다.",
+            "reason": f"누적 산행 {to_float(row.get('cumulative_min')):.0f}분으로 피로 누적이 반영되는 중",
             "hint": f"{p.ACCU_REF_MIN:.0f}분 기준 정규화",
         }))
     if not candidates:
         candidates.append((0.1, {
-            "reason": "현재 체력 수용력 대비 남은 코스 부담이 크지 않은 안정적인 상태입니다.",
+            "reason": "현재 체력 수용력 대비 남은 코스 부담이 크지 않은 안정적인 상태",
             "hint": "demand와 capacity가 균형을 이루는 상태",
         }))
     candidates.sort(key=lambda item: item[0], reverse=True)
@@ -898,37 +898,37 @@ def _a2_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
     candidates: list[tuple[float, dict[str, str]]] = []
     if c["dist"] <= p.R_SIGHT_INNER:
         candidates.append((1.0, {
-            "reason": f"출몰 지점 {c['dist']:.0f}m — 내부 반경 {p.R_SIGHT_INNER:.0f}m 진입으로 경고 이상이 하드 룰로 유지됩니다.",
+            "reason": f"출몰 지점 {c['dist']:.0f}m — 내부 반경 {p.R_SIGHT_INNER:.0f}m 진입으로 경고 이상이 하드 룰로 유지됨",
             "hint": "출몰 반경 진입 시 무조건 경고 이상 (프론트 통과 기준)",
         }))
     if c["prox"] > 0:
         candidates.append((c["prox"], {
-            "reason": f"야생동물 출몰 지점까지 {c['dist']:.0f}m로 반경({p.R_SIGHT_OUTER:.0f}m) 안에 있습니다.",
+            "reason": f"야생동물 출몰 지점까지 {c['dist']:.0f}m로 반경({p.R_SIGHT_OUTER:.0f}m) 안",
             "hint": "가까울수록 proximity 항이 커져 구역 점수가 상승",
         }))
     if c["recency"] > 0.4:
         candidates.append((c["recency"], {
-            "reason": f"최근 {to_float(row.get('sighting_recency_h')):.0f}시간 안에 출몰 기록이 있습니다.",
+            "reason": f"최근 {to_float(row.get('sighting_recency_h')):.0f}시간 안에 출몰 기록 있음",
             "hint": f"{p.RECENCY_REF_H:.0f}시간 기준으로 최근일수록 가중",
         }))
     if c["grade"] > 0.4:
         candidates.append((c["grade"], {
-            "reason": f"해당 구역 동물 위험 등급이 {c['grade']:.2f}로 높은 편입니다.",
+            "reason": f"해당 구역 동물 위험 등급 {c['grade']:.2f}로 높은 편",
             "hint": "곰, 멧돼지 고위험 / 들개, 독사 중위험 / 고라니 저위험",
         }))
     if c["night"] > 0:
         candidates.append((c["night"], {
-            "reason": f"{to_float(row.get('hour_of_day')):.0f}시는 동물 활동성이 높은 시간대입니다.",
+            "reason": f"{to_float(row.get('hour_of_day')):.0f}시로 동물 활동성이 높은 시간대",
             "hint": "야간과 여명 시간대 가중 반영",
         }))
     if c["motion"] > 0.3:
         candidates.append((c["motion"], {
-            "reason": f"급정지 및 회피 등 이상행동 지수가 {to_float(row.get('motion_anomaly')):.2f}로 상승했습니다.",
+            "reason": f"급정지 및 회피 등 이상행동 지수 {to_float(row.get('motion_anomaly')):.2f}로 상승",
             "hint": "동물 조우 시 나타나는 이동 패턴 반영",
         }))
     if not candidates:
         candidates.append((0.1, {
-            "reason": "현재 시점은 야생동물 출몰 관련 위험 신호가 감지되지 않은 상태입니다.",
+            "reason": "현재 시점은 야생동물 출몰 관련 위험 신호가 감지되지 않은 상태",
             "hint": "출몰 구역 밖이거나 출몰 기록이 오래된 상태",
         }))
     candidates.sort(key=lambda item: item[0], reverse=True)
@@ -1249,37 +1249,37 @@ def _e1_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
     candidates: list[tuple[float, dict[str, str]]] = []
     if c["nsig"] >= p.MIN_ABNORMAL_FOR_EMERGENCY:
         candidates.append((0.95, {
-            "reason": f"이상신호 {c['nsig']:.0f}개가 동시에 감지되어 긴급 단계에 진입했습니다.",
+            "reason": f"이상신호 {c['nsig']:.0f}개가 동시에 감지되어 긴급 단계 진입",
             "hint": "이상신호 2개 이상이면 하드 룰로 앱 팝업 이상 (프론트 통과 기준)",
         }))
     if to_float(row.get("impact_recency_min"), default=999.0) <= p.IMPACT_LATCH_MIN:
         candidates.append((c["impact"] + 0.5, {
-            "reason": f"{to_float(row.get('impact_peak_g')):.1f}g 충격이 {to_float(row.get('impact_recency_min')):.0f}분 전에 감지되었습니다.",
+            "reason": f"{to_float(row.get('impact_peak_g')):.1f}g 충격이 {to_float(row.get('impact_recency_min')):.0f}분 전에 감지됨",
             "hint": f"기준 {p.IMPACT_G_THRESHOLD:.1f}g을 넘는 충격은 {p.IMPACT_LATCH_MIN:.0f}분 동안 판정에 유지",
         }))
     if to_float(row.get("no_motion_dur_min")) >= p.NO_MOTION_MIN_THRESHOLD:
         candidates.append((c["nomot"] + 0.3, {
-            "reason": f"움직임이 {to_float(row.get('no_motion_dur_min')):.0f}분째 감지되지 않고 있습니다.",
+            "reason": f"움직임이 {to_float(row.get('no_motion_dur_min')):.0f}분째 감지되지 않는 중",
             "hint": f"{p.NO_MOTION_MIN_THRESHOLD:.0f}분 이상 무움직임부터 이상신호로 집계",
         }))
     if noresp >= p.T3_NO_RESPONSE_MIN:
         candidates.append((1.0, {
-            "reason": f"무응답 {noresp:.0f}분 지속 — 구조 요청(T-3) 단계입니다.",
+            "reason": f"무응답 {noresp:.0f}분 지속 — 구조 요청(T-3) 단계",
             "hint": f"무응답 {p.T3_NO_RESPONSE_MIN:.0f}분 이상이면 구조 요청 승격",
         }))
     elif noresp >= p.T2_NO_RESPONSE_MIN:
         candidates.append((0.85, {
-            "reason": f"무응답 {noresp:.0f}분 지속 — 보호자 문자(T-2) 단계입니다.",
+            "reason": f"무응답 {noresp:.0f}분 지속 — 보호자 문자(T-2) 단계",
             "hint": f"무응답 {p.T2_NO_RESPONSE_MIN:.0f}분 이상이면 보호자 문자 승격",
         }))
     if to_float(row.get("hr_z_personal")) >= p.HR_Z_THRESHOLD:
         candidates.append((c["hr"], {
-            "reason": f"개인 기준 대비 심박이 급변(z={to_float(row.get('hr_z_personal')):.1f})했습니다.",
+            "reason": f"개인 기준 대비 심박 급변 (z={to_float(row.get('hr_z_personal')):.1f})",
             "hint": f"z ≥ {p.HR_Z_THRESHOLD:.0f}이면 이상신호로 집계",
         }))
     if not candidates:
         candidates.append((0.1, {
-            "reason": "현재 시점은 충격, 무움직임, 무응답 등 이상 신호가 감지되지 않은 상태입니다.",
+            "reason": "현재 시점은 충격, 무움직임, 무응답 등 이상 신호가 감지되지 않은 상태",
             "hint": "복합 이상 감지 조건이 활성화되지 않은 상태",
         }))
     candidates.sort(key=lambda item: item[0], reverse=True)
@@ -1602,22 +1602,22 @@ def _f3_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
     candidates: list[tuple[float, dict[str, str]]] = []
     if c["margin"] <= 0:
         candidates.append((1.0, {
-            "reason": f"여유 시간 {c['margin']:.0f}분 — 일몰 전 하산이 불가능해 하드 룰로 지금 하산 이상이 발동됩니다.",
+            "reason": f"여유 시간 {c['margin']:.0f}분 — 일몰 전 하산이 불가능해 하드 룰로 지금 하산 이상 발동",
             "hint": "margin ≤ 0이면 점수와 무관하게 level 2 이상 (검증표 하드 룰)",
         }))
     elif c["margin"] < p.SAFETY_BUFFER_MIN:
         candidates.append((c["m_risk"], {
-            "reason": f"하산 여유가 {c['margin']:.0f}분으로 안전 버퍼({p.SAFETY_BUFFER_MIN:.0f}분)를 밑돌고 있습니다.",
+            "reason": f"하산 여유 {c['margin']:.0f}분으로 안전 버퍼({p.SAFETY_BUFFER_MIN:.0f}분)를 밑도는 중",
             "hint": "여유가 줄어들수록 m_risk 항이 커져 점수 상승",
         }))
     if c["slow"] > 0.3:
         candidates.append((c["slow"] * 0.5, {
-            "reason": f"이동 속도가 {c['speed']:.1f} m/min로 느려 하산 지연 신호가 반영됩니다.",
+            "reason": f"이동 속도 {c['speed']:.1f} m/min로 느려 하산 지연 신호 반영",
             "hint": f"{p.DESCENT_SLOW_REF_MPM:.0f} m/min 이하부터 보조 가중 (최대 {p.W_F3['slow']:.2f})",
         }))
     if not candidates:
         candidates.append((0.1, {
-            "reason": f"하산 여유가 {c['margin']:.0f}분으로 충분해 일몰 관련 위험이 감지되지 않습니다.",
+            "reason": f"하산 여유 {c['margin']:.0f}분으로 충분해 일몰 관련 위험이 감지되지 않음",
             "hint": f"안전 버퍼 {p.SAFETY_BUFFER_MIN:.0f}분 이상이면 여유 소진 위험 0",
         }))
     candidates.sort(key=lambda item: item[0], reverse=True)
@@ -1941,7 +1941,7 @@ def _f2_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
     candidates: list[tuple[float, dict[str, str]]] = []
     if advice == "회복 산행 권고":
         candidates.append((0.9, {
-            "reason": "복합 위험 점수가 임계를 초과해 회복 산행(강도를 낮춰 지속)이 권고됩니다.",
+            "reason": "복합 위험 점수가 임계를 초과해 회복 산행(강도를 낮춰 지속) 권고",
             "hint": "주의 등급 이상이면 회복 산행 안내 (프론트 통과 기준)",
         }))
     axis_items = [
@@ -1961,12 +1961,12 @@ def _f2_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
             candidates.append((value, {"reason": reason, "hint": hint}))
     if c["fit"] < 0.4:
         candidates.append((0.5, {
-            "reason": f"체력 수준 {c['fit']:.2f}로 같은 복합 부하도 더 크게 보정됩니다 (×{c['fit_gain']:.2f}).",
+            "reason": f"체력 수준 {c['fit']:.2f}로 같은 복합 부하도 더 크게 보정됨 (×{c['fit_gain']:.2f})",
             "hint": "체력 보정은 y_f2_combined에 배율로 반영",
         }))
     if not candidates:
         candidates.append((0.1, {
-            "reason": "각 축의 부하가 낮아 복합 위험이 감지되지 않는 안정적인 상태입니다.",
+            "reason": "각 축의 부하가 낮아 복합 위험이 감지되지 않는 안정적인 상태",
             "hint": "F2는 개별 축이 경고 미달이어도 합산이 임계를 넘는 경우를 감지",
         }))
     candidates.sort(key=lambda item: item[0], reverse=True)
@@ -2323,37 +2323,37 @@ def _a5_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
     candidates: list[tuple[float, dict[str, str]]] = []
     if c["dist"] <= p.R_CLUSTER_INNER:
         candidates.append((1.0, {
-            "reason": f"사고 다발 지점 {c['dist']:.0f}m — 핵심 반경 {p.R_CLUSTER_INNER:.0f}m 진입으로 경고 이상이 하드 룰로 유지됩니다.",
+            "reason": f"사고 다발 지점 {c['dist']:.0f}m — 핵심 반경 {p.R_CLUSTER_INNER:.0f}m 진입으로 경고 이상이 하드 룰로 유지됨",
             "hint": "핵심 반경 진입 시 무조건 경고 이상 (사전 경고 통과 기준)",
         }))
     if c["prox"] > 0:
         candidates.append((c["prox"], {
-            "reason": f"과거 사고가 몰린 지점까지 {c['dist']:.0f}m로 반경({p.R_CLUSTER_OUTER:.0f}m) 안에 있습니다.",
+            "reason": f"과거 사고가 몰린 지점까지 {c['dist']:.0f}m로 반경({p.R_CLUSTER_OUTER:.0f}m) 안",
             "hint": "가까울수록 proximity 항이 커져 점수가 상승",
         }))
     if c["density"] > 0.3:
         candidates.append((c["density"], {
-            "reason": f"이 구역의 사고 밀도가 {c['density']:.2f}로 높은 편입니다.",
+            "reason": f"이 구역 사고 밀도 {c['density']:.2f}로 높은 편",
             "hint": "사고 31,526행 군집화로 유도한 실측 밀도",
         }))
     if c["severity"] > 0.4:
         candidates.append((c["severity"], {
-            "reason": f"이 구역 사고 유형의 심각도가 {c['severity']:.2f}입니다.",
+            "reason": f"이 구역 사고 유형의 심각도 {c['severity']:.2f}",
             "hint": "실족추락 계열 비중이 높으면 심각도가 올라감",
         }))
     if c["slope"] > 0:
         candidates.append((c["slope"], {
-            "reason": f"구간 경사가 {c['slope_deg']:.1f}도로 발동 기준({p.SLOPE_LO:.0f}도)을 넘었습니다.",
+            "reason": f"구간 경사 {c['slope_deg']:.1f}도로 발동 기준({p.SLOPE_LO:.0f}도) 초과",
             "hint": "경사가 급하면 같은 지점에서도 사고 위험이 커짐",
         }))
     if c["heat"] > 0.3:
         candidates.append((c["heat"], {
-            "reason": f"체감 온도가 {to_float(row.get('heat_index')):.1f}도로 환경 부담이 있습니다.",
+            "reason": f"체감 온도 {to_float(row.get('heat_index')):.1f}도로 환경 부담 있음",
             "hint": f"{p.HEAT_BASE:.0f}도 기준 환경 항으로 종합 점수에 반영",
         }))
     if not candidates:
         candidates.append((0.1, {
-            "reason": "현재 시점은 사고 다발 구역 관련 위험 신호가 감지되지 않은 상태입니다.",
+            "reason": "현재 시점은 사고 다발 구역 관련 위험 신호가 감지되지 않은 상태",
             "hint": f"사고 클러스터 반경 {p.R_CLUSTER_OUTER:.0f}m 밖에 있는 상태",
         }))
     candidates.sort(key=lambda item: item[0], reverse=True)
@@ -2646,7 +2646,7 @@ VIEWS: dict[str, ScenarioView] = {
 }
 
 # ══════════════════════════════════════════════════════════
-#  [2] 하단 설명 카드 — Feature 기반 판단 근거와 판정에서의 역할
+#  [2] 하단 설명 카드 — 측정값과 판단 기준, 그리고 고정 규칙
 #  (값은 rulebook.judge 재현 판정과 params 상수에서 생성)
 # ══════════════════════════════════════════════════════════
 

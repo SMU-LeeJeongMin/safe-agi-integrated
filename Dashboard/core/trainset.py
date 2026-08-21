@@ -383,6 +383,22 @@ def _pipeline_scenario_slice(path_text: str, fingerprint: tuple[int, int], scena
     return _derive_age_band(sliced).reset_index(drop=True)
 
 
+def all_pipeline_sessions() -> pd.DataFrame:
+    """통합 세션 CSV 전량 (시나리오 구분 없음)
+
+    기준 분포 대조 카드의 "같은 연령대 및 성별 집단" 모집단으로 씀.
+    시나리오별 조각(sessions_frame)은 세션이 20건 남짓이라 연령대와 성별로
+    다시 나누면 표본이 너무 얇아지므로 전량을 모집단으로 삼는다.
+
+    이 모집단은 합성 세션이므로 실측 참조와 대조 성격이 다름.
+    화면에서 반드시 "합성 집단"으로 구분해 표기할 것
+    """
+    path = _pipeline_sessions_csv()
+    if path is None or not path.exists():
+        return pd.DataFrame()
+    return _derive_age_band(_read_csv(str(path), _fingerprint(path)))
+
+
 def sessions_frame(scenario_id: str) -> pd.DataFrame:
     path = sessions_csv(scenario_id)
     if path is not None:

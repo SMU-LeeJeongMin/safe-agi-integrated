@@ -34,7 +34,8 @@ from components.panel_kit import (
     step_card,
     style_feature_fig,
 )
-from core import refdist, rulebook, trainset
+from core import rulebook, trainset
+from scenarios import peer_ref
 from utils.explanation import format_id, format_profile, get_nested, to_float
 
 # 등급 텍스트 색과 캡슐 톤 — F1 What-If 팔레트와 동일 계열 (tone 0~3 순서)
@@ -269,7 +270,7 @@ def render_timeseries_section(view: ScenarioView, row: pd.Series, features: pd.D
         st.plotly_chart(add_selected_line(fig_risk), use_container_width=True)
 
 
-# ── [2] 하단 설명 카드 (Feature 기반 판단 근거 + 판정에서의 역할) ──
+# ── [2] 하단 설명 카드 (기여도 + 측정값과 판단 기준) ──
 
 # 기여 막대 구간 색 (진한 순서)
 # 기여도 막대 색: 실시간 모니터링 알림 로그 막대와 동일 계열
@@ -307,8 +308,8 @@ def render_story_card(story: dict[str, Any], label: str, tone_index: int) -> Non
 
     카드 상자 없이 패널 소제목(panel-subsection)과 설명 문구(panel-description)
     디자인을 그대로 사용해 두 섹션을 구성한다.
-      1) 각 feature의 OO 점수 기여도 — 공식 분해 안내, 기여 막대, 범례
-      2) Feature 기반 판단 근거 — 헤드라인과 항목 설명
+      1) 각 feature의 OO 점수 기여도 — 공식 분해 안내, 기여 막대, 범례, 결론 한 줄
+      2) 측정값과 판단 기준 — 헤드라인, 값 항목, 판단 원리, 고정 규칙
 
     story 구성:
       headline      이유 섹션 헤드라인 HTML (story-hl 강조 포함 가능)
@@ -316,7 +317,13 @@ def render_story_card(story: dict[str, Any], label: str, tone_index: int) -> Non
       shares        [(이름, 점유율 0~1)] — 기여 막대와 범례
       score_name    점수 이름 (예: 위험 점수, 코스 부담 점수)
       badge         기여도 소제목 오른쪽 배지 문구 (예: "규칙 기준, 84분차")
-    conclusion과 extra는 표시하지 않음 (등급과 판정 근거는 [3] 패널 담당)
+      conclusion    기여도 막대의 결론 한 줄 (기여도 범례 아래)
+
+    conclusion만 살린 경위 (2026-08-21)
+      두 문장을 각 시나리오가 계산해 두고도 화면에 내보내지 않고 있었음. 기여도 막대를
+      닫는 conclusion만 범례 아래에 붙임. extra(안전 우선 고정 규칙)는 상자로 넣었다가
+      되돌림 — 값 목록 아래 상자가 하나 더 생기면 카드가 무거워지므로 표시하지 않음.
+      story dict에는 그대로 남아 있어 필요할 때 다시 꺼낼 수 있음
     """
     del label, tone_index
 
@@ -349,6 +356,9 @@ def render_story_card(story: dict[str, Any], label: str, tone_index: int) -> Non
     )
     # 어떤 점수인지 시나리오가 지정한 이름으로 표기 (예: 위험 점수, 코스 부담 점수)
     score_name = str(story.get("score_name", "위험 점수"))
+    # conclusion은 시나리오가 만들지 않을 수도 있으므로 있을 때만 그림
+    conclusion = str(story.get("conclusion") or "")
+    conclusion_html = f'<div class="story-conclusion">{conclusion}</div>' if conclusion else ""
     st.markdown(
         (
             '<div class="panel-subsection story-subsection">'
@@ -358,8 +368,9 @@ def render_story_card(story: dict[str, Any], label: str, tone_index: int) -> Non
             '<div class="panel-description">현재 scenario_pipeline에 확정된 판정 공식을 분해해 각 feature가 model 점수에 얼마나 기여했는지 비율을 보여줍니다.</div>'
             f'<div class="story-wbar">{segments}</div>'
             f'<div class="story-legend">{legend}</div>'
-            '<div class="panel-subsection story-subsection"><span>Feature 기반 판단 근거</span></div>'
-            '<div class="panel-description">선택한 시점의 측정값이 위험 판정에서 어떤 의미를 갖는지 개인 기준과 비교해 설명합니다.</div>'
+            f'{conclusion_html}'
+            '<div class="panel-subsection story-subsection"><span>측정값과 판단 기준</span></div>'
+            '<div class="panel-description">선택한 시점의 측정값이 무엇이고, 이 시나리오가 그 값을 어떤 기준으로 읽는지 설명합니다.</div>'
             f'<div class="story-head">{story.get("headline", "")}</div>'
             f'{item_lines}'
         ),
@@ -407,7 +418,7 @@ def render_feature_engineering(view: ScenarioView, row: pd.Series, features: pd.
         )
     st.markdown(f'<div class="feat2-grid">{"".join(cols_html)}</div>', unsafe_allow_html=True)
 
-    # 설명 카드 — Feature 기반 판단 근거와 판정에서의 역할 (전체 테이블보다 위)
+    # 설명 카드 — 기여도와 측정값과 판단 기준 (전체 테이블보다 위)
     if view.story is not None:
         story = view.story(row)
         render_story_card(story, story.get("label", "-"), _tone_index(view, story.get("label", "-")))
@@ -685,118 +696,63 @@ def render_judgement_narrative_standalone(scenario_id: str, row: pd.Series, dto5
 
 
 
-# ── [3] 또래 대조 (기준 분포 백분위) ──────────────────────
+# ── [3] 기준 분포 대조 ────────────────────────────────────
 #
-# safe_db reference_distributions를 상수화한 core.refdist를 씀.
-# 발표 피드백의 "60대 중 몇등", "힘들어했던 부분 빨강 표시"에 대응함
+# 발표 피드백의 "60대 중 몇등", "힘들어했던 부분 빨강 표시",
+# "도표 표현 등 할 수 있는 디스플레이는 다 넣기"에 대응함
 #
-# 대조 기준을 두 갈래로 나눈 이유
-#   KNHANES HE_mPLS는 검진 시 안정 맥박(중앙값 55~57 bpm)이라
-#   산행 중 심박(110~130 bpm)과 직접 견주면 전원이 상위 5%로 나옴.
-#   그래서 산행 중 심박은 활동별 분포(PAMAP2 계단 오르기)와 견주고,
-#   안정 심박 기준선만 연령대 및 성별 안정 맥박과 견줌
+# 개편 전 카드는 건강 항목만 그렸음. 시나리오마다 모델이 쓰는 값이
+# 달라(A5는 사고 클러스터, F4는 잔여 거리) 건강 전용 카드가 맞지 않았으므로
+# 이름과 항목 구성을 함께 바꿈. 항목 결정은 scenarios/peer_ref.py가 담당하고
+# 이 파일은 그림만 그림
 #
-# 빨강 표시 기준은 상위 25% (백분위 75 이상). 분위수 표에 p75가 있어
-# 임계값을 새로 만들지 않고 표의 값을 그대로 쓸 수 있음
-PEER_RED_PERCENTILE = 75.0
+# 대조 기준을 나눈 이유
+#   KNHANES HE_mPLS는 검진 시 안정 맥박(중앙값 55~57 bpm)이라 산행 중
+#   심박(90~130 bpm)과 직접 견주면 전원이 상위 5%로 나옴. 그래서 산행 중 심박은
+#   활동별 분포(PAMAP2 걷기)와 견주고 안정 심박은 보류 상태로 사유만 밝힘
+#
+# 경고 기준은 상위 25% (백분위 75 이상). 값은 peer_ref.PEER_ALERT_PCT에 있음
 
 
-def _session_hr_peak(row: pd.Series) -> float | None:
-    """이 세션에서 관측된 최고 심박 (분 단위 프레임 전체 기준)
+def _tick_text(value: float, fmt: str | None = None) -> str:
+    """눈금 숫자 표기
 
-    [5] 개인화 중계가 쓰는 _broadcast_feed에 세션 전체 프레임이 들어 있어
-    그것을 재사용함. 없으면 None (현재 분 값만 대조)
+    항목이 값 표기에 쓰는 형식(fmt)을 눈금에도 그대로 씀. 값은 "53%"인데 눈금은
+    0.5061로 나오는 어긋남을 막으려는 것임. fmt이 없으면 크기별 기본 표기를 씀
+    ("{:,.3g}"는 3,030을 3.03e+03으로 만들어 쓸 수 없음)
     """
-    feed = st.session_state.get("_broadcast_feed")
-    if not feed:
-        return None
-    features = feed[0] if isinstance(feed, tuple) else None
-    if features is None or getattr(features, "empty", True):
-        return None
-    if "hr_mean_bpm" not in features.columns:
-        return None
-    try:
-        peak = float(features["hr_mean_bpm"].max())
-    except (TypeError, ValueError):
-        return None
-    del row
-    return peak if peak > 0 else None
-
-
-def _peer_who(condition: str) -> str:
-    """조건 키를 "60대 남성" 문구로 (유병률 문장 주어용)"""
-    return refdist.rank_text(50.0, condition).split(" 중 ")[0]
-
-
-def _peer_rows(row: pd.Series) -> tuple[str | None, list[dict[str, Any]], str | None]:
-    """또래 대조 항목 (조건 키, 항목들, 유보 사유)
-
-    유보 사유는 대조하고 싶었으나 데이터가 없어 표시하지 않은 항목의 설명임.
-    화면에서 빠진 이유를 밝히려고 함께 돌려줌
-    """
-    condition = refdist.condition_key(row.get("age_band"), row.get("gender"))
-    items: list[dict[str, Any]] = []
-    activity = refdist.ACTIVITY_HR[refdist.HIKING_ACTIVITY]
-    act_name, act_src, act_n = activity[0], activity[1], activity[2]
-
-    # 1) 현재 분 심박 — 활동별 분포와 대조 (분마다 변함)
-    hr = to_float(row.get("hr_mean_bpm"), default=None)
-    if hr is not None and hr > 0:
-        got = refdist.activity_percentile(hr)
-        scale = refdist.activity_scale()
-        if got is not None and scale is not None:
-            items.append({
-                "label": "지금 심박",
-                "value": f"{hr:.0f} bpm",
-                "raw": hr, "unit": "bpm", "scale": scale,
-                "basis": f"{act_name} 표준 분포",
-                "source": f"{act_src}, n={act_n:,}",
-                "pct": got[0], "clamped": got[1],
-            })
-
-    # 2) 세션 최고 심박 — 같은 분포와 대조 (세션마다 변함)
-    peak = _session_hr_peak(row)
-    if peak is not None:
-        got = refdist.activity_percentile(peak)
-        scale = refdist.activity_scale()
-        if got is not None and scale is not None:
-            items.append({
-                "label": "이 산행 최고 심박",
-                "value": f"{peak:.0f} bpm",
-                "raw": peak, "unit": "bpm", "scale": scale,
-                "basis": f"{act_name} 표준 분포",
-                "source": f"{act_src}, n={act_n:,}",
-                "pct": got[0], "clamped": got[1],
-            })
-
-    # 안정 맥박 대조는 하지 않음 — 아래 사유를 화면에 밝힘
-    #   화면의 개인 기준선은 Model.personal_baseline.PRIOR_MEAN 상수(58 bpm)이고
-    #   학습셋에 ref_resting_hr 컬럼이 없어 세션마다 같은 값이 나옴.
-    #   상수를 연령대 분포와 견주면 개인화된 것처럼 보이지만 실제로는
-    #   세션이 바뀌어도 값이 안 바뀌는 가짜 대조가 됨
-    pending = None
-    if condition:
-        table = refdist.QUANTILES["HE_mPLS"].get(condition)
-        if table:
-            pending = (
-                f"안정 맥박 대조는 보류함 — 이 연령대 및 성별의 안정 맥박 중앙값은 "
-                f"{table[5]:.0f} bpm({refdist.DATASET}, n={table[0]:,})이나, 화면의 개인 "
-                f"기준선은 아직 상수 58 bpm이라 세션마다 값이 같아 대조가 성립하지 않음. "
-                f"session_biometric_summary.hr_rest 연동 후 활성"
-            )
-    return condition, items, pending
+    number = float(value)
+    if fmt:
+        try:
+            return fmt.format(number)
+        except (ValueError, KeyError, IndexError):
+            pass
+    if abs(number) >= 10:
+        return f"{number:,.0f}"
+    if abs(number) >= 1:
+        return f"{number:,.2f}".rstrip("0").rstrip(".")
+    return f"{number:.3g}"
 
 
 def _peer_meter(item: dict[str, Any]) -> str:
-    """또래 대조 한 줄 (위치 막대 + 순위 문구)
+    """같은 연령대 비교 한 항목
+
+    구성
+      이름 줄        항목 이름(소제목과 같은 글씨) + 순위 문구
+      게이지         마커 위에 값 표기, 막대 안에 가운데 50% 띠와 중앙값 눈금
+      눈금 줄        25 / 50 / 75 분위 (위험 등급 그래프 눈금과 같은 크기와 색)
 
     형태를 막대 그래프가 아니라 게이지로 잡은 이유
       값 하나를 알려진 분포와 견주는 것이므로 "범위 안 위치"가 읽혀야 함.
       막대 길이 비교는 여러 값을 견줄 때 쓰는 형태라 여기서는 맞지 않음
 
-    상위 25% 상태를 색만으로 알리지 않음
-      적록 색약에서 초록 마커와 주황 마커가 구분되지 않으므로(ΔE 2.7)
-      순위 문구, 꼬리표, 마커 굵기를 함께 바꿔 색 없이도 읽히게 함
+    축을 중앙값 기준 대칭으로 잡으므로 중앙값 눈금은 언제나 막대 가운데에 옴
+    (peer_ref._build_item이 축을 그렇게 계산함)
+
+    경고를 색이나 굵기로 알리지 않음
+      적록 색약에서 초록과 주황이 구분되지 않으므로(ΔE 2.7) 색은 정보를 담지 못하고,
+      굵기가 갑자기 달라지면 막대끼리 비교할 때 눈에 걸림.
+      위험한 쪽 25% 이내는 게이지 아래 해석 문구가 말로 알림
     """
     scale = item["scale"]
     lo, hi = float(scale["lo"]), float(scale["hi"])
@@ -805,76 +761,98 @@ def _peer_meter(item: dict[str, Any]) -> str:
     def pos(value: float) -> float:
         return max(0.0, min(100.0, (float(value) - lo) / span * 100.0))
 
-    band_left, band_right = pos(scale["p25"]), pos(scale["p75"])
-    mark = pos(item["raw"])
-    alert = bool(item["alert"])
-    unit = item.get("unit") or ""
+    rank, _alert = peer_ref.rank_phrase(float(item["pct"]), bool(item["high_bad"]))
+    mark_pos = pos(item["raw"])
 
-    ticks = "".join(
-        f'<span class="peer-tick" style="left:{pos(scale[key]):.2f}%;">{scale[key]:.0f}</span>'
-        for key in ("p25", "p50", "p75")
-    )
+    band = "" if item.get("degenerate") else (
+        f'<div class="peer-band" style="left:{pos(scale["p25"]):.2f}%; '
+        f'right:{100 - pos(scale["p75"]):.2f}%;"></div>')
+    median = "" if item.get("degenerate") else (
+        f'<div class="peer-median" style="left:{pos(scale["p50"]):.2f}%;"></div>')
+
+    # 눈금 세 개(25 / 50 / 75 분위)는 마커와 겹치든 말든 모두 그림
+    #
+    # 지우던 규칙을 두 번에 걸쳐 걷어낸 경위
+    #   17차 — 마커 위치와 8% 이내면 지웠음. 그런데 축이 중앙값 기준 대칭이라
+    #          마커가 가운데 근처에 오는 흔한 경우에 중앙값 눈금이 통째로 사라졌음.
+    #          설명 문구가 "가운데 50%"와 "중앙값"을 가리키는데 기준 숫자가 없어져
+    #          막대를 읽을 수 없게 됨 (50대 남성 4항목 전량 누락 확인)
+    #   19차 — 숫자가 글자까지 같을 때만 지우게 좁혔음
+    #   20차 — 그 경우에도 적기로 확정함. 눈금은 막대의 축 표기이므로 마커 값과
+    #          우연히 같아도 자리마다 숫자가 있어야 읽힘. 마커 값은 막대 위,
+    #          눈금은 막대 아래라 겹치지도 않음
+    #
+    # 남긴 한 경우
+    #   눈금끼리 6%보다 가까울 때 — 0이 대다수인 컬럼은 50분위와 90분위가 같은
+    #   자리에 겹쳐 글씨가 포개짐. 이것만 뒤쪽을 지움
+    fmt = item.get("fmt")
+    tick_parts: list[str] = []
+    drawn: list[float] = []
+    for key in ("t1", "t2", "t3"):
+        at = pos(scale[key])
+        if any(abs(at - before) < 6.0 for before in drawn):
+            continue
+        drawn.append(at)
+        tick_parts.append(
+            f'<span class="peer-tick" style="left:{at:.2f}%;">'
+            f'{escape(_tick_text(scale[key], fmt))}</span>'
+        )
+    ticks = "".join(tick_parts)
+    # 눈금 설명 문구는 두지 않음. 다만 0이 대다수인 컬럼은 가운데 구간이 그려지지
+    # 않아 막대가 비어 보이므로 그 사유만 남김
+    source = ""
+    if item.get("degenerate"):
+        share = float(item.get("zero_share") or 0.0)
+        source = (f'<div class="peer-source">모집단의 {share:.0f}%가 0이라 '
+                  '가운데 구간을 그리지 않음</div>')
+    meaning = f'<div class="peer-meaning">{escape(peer_ref.meaning_text(item))}</div>'
+
     return (
-        '<div class="peer-row">'
-        f'<div class="peer-name">{escape(item["label"])}'
-        f'<span class="peer-unit">{escape(item["value"])}</span></div>'
+        '<div class="peer-item">'
+        '<div class="peer-head">'
+        f'<span class="peer-name">{escape(item["label"])}</span>'
+        f'<span class="peer-rank">{escape(rank)}</span>'
+        '</div>'
+        '<div class="peer-gauge-wrap">'
+        f'<div class="peer-mark-label" style="left:{mark_pos:.2f}%;">'
+        f'{escape(item["value"])}</div>'
         '<div class="peer-track">'
-        f'<div class="peer-band" style="left:{band_left:.2f}%; right:{100 - band_right:.2f}%;"></div>'
-        f'<div class="peer-median" style="left:{pos(scale["p50"]):.2f}%;"></div>'
-        f'<div class="peer-mark{" alert" if alert else ""}" style="left:{mark:.2f}%;"></div>'
+        f'{band}{median}'
+        f'<div class="peer-mark" style="left:{mark_pos:.2f}%;"></div>'
         '</div>'
-        f'<div class="peer-rank{" alert" if alert else ""}">{escape(item["rank"])}'
-        + ('<span class="peer-tag">또래보다 높음</span>' if alert else '')
-        + '</div>'
-        '</div>'
-        '<div class="peer-axis"><div></div>'
-        f'<div class="peer-axis-inner">{ticks}</div><div></div></div>'
-        f'<div class="peer-source">{escape(item["basis"])} 기준, 눈금은 25 / 50 / 75 분위 '
-        f'{escape(unit)} ({escape(item["source"])})</div>'
+        f'<div class="peer-axis">{ticks}</div>'
+        f'{meaning}{source}'
+        '</div></div>'
     )
 
 
-def render_peer_comparison(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
-    """또래 대조 카드 (기준 분포 안 위치를 막대로 표시)"""
-    del view, dto5
-    condition, items, pending = _peer_rows(row)
+def render_peer_comparison(view: ScenarioView | None, row: pd.Series, dto5: dict) -> None:
+    """같은 연령대 비교 (소제목 + 설명 문구 + 게이지 4개)
+
+    카드 상자를 쓰지 않고 [2] 하단 설명과 같은 패널 소제목(panel-subsection)과
+    설명 문구(panel-description) 디자인을 그대로 씀
+
+    화면의 목적이 "60대 중에 몇등"이므로 모든 항목이 연령대 대조임. 항목 구성은
+    scenarios/peer_ref.py가 시나리오 ID로 결정하며 그 시나리오 모델이 실제로
+    쓰는 입력값을 3~4개만 고름. 대조가 성립하지 않는 항목은 조용히 빠짐 —
+    없는 항목을 나열하면 카드가 "못 하는 것 목록"이 되어 읽는 사람이 지침
+    """
+    del dto5
+    scenario_id = getattr(view, "scenario_id", None) or "F1"
+    built = peer_ref.build(scenario_id, row)
+    items = built["items"]
     if not items:
         return
 
-    blocks: list[str] = []
-    for item in items:
-        pct = float(item["pct"])
-        item = dict(item)
-        item["alert"] = pct >= PEER_RED_PERCENTILE
-        item["rank"] = refdist.rank_phrase(pct, bool(item["clamped"]))
-        blocks.append(_peer_meter(item))
-
-    notes: list[str] = []
-    if condition:
-        prev = refdist.prevalence_all(condition)
-        if prev:
-            who = _peer_who(condition)
-            text = ", ".join(f"{name} {ratio * 100:.0f}%" for name, ratio in prev)
-            notes.append(
-                f'<b>{escape(who)} 집단 유병률</b> {escape(text)}'
-                '<span class="safe-muted" style="font-size:0.86rem;">'
-                ' (개인 질환 이력이 아니라 같은 연령대 및 성별 집단의 비율임. '
-                'users.chronic_conditions가 전 행 빈 값이라 개인 이력은 표시 불가)</span>'
-            )
-    if pending:
-        notes.append(f'<span style="font-size:0.88rem;">{escape(pending)}</span>')
-
-    notes_html = "".join(f'<div class="story-item"><span>{n}</span></div>' for n in notes)
+    who = built["who"] or "같은 조건"
+    title = f'{who} 중 나의 위치 ({who} 세션 {int(built["sample"]):,}건 기준)'
     st.markdown(
         (
-            '<div class="safe-card" style="margin-top:14px;">'
-            '<b style="color:#374151; font-size:1.06rem; font-weight:800;">또래 대조</b>'
-            '<div class="safe-muted" style="margin-top:2px; font-size:0.92rem;">'
-            '기준 분포 안에서 이 사용자의 값이 놓인 위치입니다. 진한 구간이 가운데 50% '
-            '(25~75 분위), 회색 눈금이 중앙값이며 상위 25% 이내는 주황 마커로 표시합니다</div>'
-            f'{"".join(blocks)}'
-            + (f'<div class="safe-muted" style="margin-top:12px;">{notes_html}</div>' if notes_html else "")
-            + '</div>'
+            f'<div class="panel-subsection"><span>{escape(title)}</span></div>'
+            '<div class="panel-description">'
+            '같은 연령대 및 성별 세션 안에서 이 사용자의 값이 놓인 위치입니다. '
+            '진한 구간이 가운데 50% (25~75 분위), 흰 눈금이 중앙값입니다.</div>'
+            + "".join(_peer_meter(item) for item in items)
         ),
         unsafe_allow_html=True,
     )
@@ -969,7 +947,7 @@ def render_model_explanation(view: ScenarioView, row: pd.Series, dto5: dict, exp
     render_risk_gauge(rep, zones=rulebook.zones(view.scenario_id))
     st.markdown('<div style="height:14px;"></div>', unsafe_allow_html=True)
 
-    # 판단 근거 카드 — F1 [3]과 동일 구성 (등급 캡슐 + 근거 목록 + i 툴팁)
+    # 판정의 근거 카드 — F1 [3]과 동일 구성 (등급 캡슐 + 근거 목록 + i 툴팁)
     reason_lines: list[str] = []
     for item in view.build_reasons(row, dto5):
         hint = item.get("hint")
@@ -996,16 +974,25 @@ def render_model_explanation(view: ScenarioView, row: pd.Series, dto5: dict, exp
             '<div class="whatif-side-status" style="margin-bottom:14px;">'
             f'{escape(view.grade_name)} {_label_chip(view, label)}{trigger_html}'
             '</div>'
-            '<b style="color:#374151; font-size:1.06rem; font-weight:800;">판단 근거</b>'
+            '<b style="color:#374151; font-size:1.06rem; font-weight:800;">판정의 근거</b>'
             f'<div class="safe-muted" style="margin-top:4px;">{"".join(reason_lines)}</div>'
             '</div>'
         ),
         unsafe_allow_html=True,
     )
 
-    # 규칙 기반 판정 설명 (LLM 미사용) — 판단 근거 카드 아래
-    render_judgement_narrative(view, row, dto5)
-    # 기준 분포 대조 (60대 중 몇 등 표시) — 판정 설명 아래
+    # 판정 설명 카드는 표시하지 않음 (2026-08-21)
+    #   이름이 바로 위 "판단 근거"와 한국어로 거의 같은 말이라 화면만 보고 둘을
+    #   구분할 수 없었음. 그리고 네 문장이 각각 짝을 화면 다른 곳에 두고 있었음
+    #     1) 등급과 다음 등급까지 남은 값 → 바로 위 위험 등급 그래프가 그리는 것
+    #     2) 기여도 1, 2위와 비중        → 기여도 그래프가 그리는 것
+    #     3) 무엇이 얼마나 달라지면 등급이 바뀌는지 → [4] What-If가 손으로 하게 하는 것
+    #     4) 환경 조건                   → 조건 충족 시에만 나오던 문장
+    #   문장을 만드는 _judgement_narrative와 _lever_threshold는 지우지 않고 남겨 둠.
+    #   1번과 3번을 각자의 짝 옆으로 옮겨 붙이는 것이 다음 작업임
+    # render_judgement_narrative(view, row, dto5)
+
+    # 같은 연령대 비교 (60대 중 몇 등 표시)
     render_peer_comparison(view, row, dto5)
 
     # 계산 단계 카드는 라이브 중계(모델 계산 과정)로 대체되어 미표시
