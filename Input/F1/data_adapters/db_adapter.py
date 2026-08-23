@@ -228,13 +228,59 @@ def _load_spo2(conn, sid):
 
 
 def _load_step(conn, sid):
-    """step_intervals → [(ts, steps)]. 시점값 취급."""
+    """step_intervals → [(분버킷 ts, 그 분의 걸음)].
+
+    🔴 **구간 길이가 한 규격이 아니다** (2026-08-23 실측):
+
+        구간 60초   13,209건 · 걸음 p50  52 · max   161   → 분당 걸음
+        구간 ~600초    443건 · 걸음 p50 990 · max 1,777   → 10분치 합계
+
+    종전 구현은 `start_time` 만 반환했고 상류가 1분 버킷에 **합산**했다.
+    그러면 600초치 990걸음이 **한 분에 통째로** 들어간다. 실측에서
+    `steps_1min` 최대 **3,990**(분당 3,990걸음 = 초당 66걸음, 물리적 불가)이
+    나온 원인이 이것이다. 누적값이어서가 아니라 **구간 길이를 무시**해서다.
+
+    → 구간을 **걸친 분들에 안분(按分)** 한다. 600초·990걸음이면 10개 분에
+      99걸음씩. 겹치는 시간 비율로 나누므로 총합이 보존된다.
+
+    ⚠️ 안분은 '그 10분 동안 고르게 걸었다'는 가정이다. 원천이 10분 합계만
+      주므로 그 안의 분포는 복원할 수 없다 — 균등이 최소가정이다.
+    """
     rows = conn.execute(text("""
-        SELECT start_time, value_steps FROM step_intervals
-        WHERE session_id = :sid
+        SELECT start_time, end_time, value_steps FROM step_intervals
+        WHERE session_id = :sid AND value_steps IS NOT NULL
         ORDER BY start_time
     """), {"sid": sid}).all()
-    return [(_as_dt(r[0]), float(r[1])) for r in rows]
+    return distribute_step_intervals(
+        [(_as_dt(r[0]), _as_dt(r[1]), float(r[2])) for r in rows])
+
+
+def distribute_step_intervals(rows, max_span_min=120.0):
+    """[(start, end, steps)] → [(분버킷, 그 분의 걸음)]. 겹친 시간 비율로 안분.
+
+    분리해 둔 이유: DB 없이 검증할 수 있어야 한다(test_step_interval).
+
+    max_span_min: 이보다 긴 구간은 안분하지 않고 **버린다**. 세션 경계가
+      깨진 기록(며칠짜리 구간)이 전 구간에 걸음을 퍼뜨리는 것을 막는다.
+    """
+    from collections import defaultdict
+    out = defaultdict(float)
+    for st, en, steps in rows:
+        if st is None or steps is None or steps <= 0:
+            continue
+        if en is None or en <= st:
+            out[st.replace(second=0, microsecond=0)] += steps      # 시점값
+            continue
+        span = (en - st).total_seconds()
+        if span > max_span_min * 60.0:
+            continue                                               # 비정상 구간 제외
+        cur = st
+        while cur < en:
+            bucket = cur.replace(second=0, microsecond=0)
+            nxt = min(bucket + timedelta(minutes=1), en)
+            out[bucket] += steps * ((nxt - cur).total_seconds() / span)
+            cur = nxt
+    return [(k, round(v, 2)) for k, v in sorted(out.items())]
 
 
 def _load_gps(conn, sid):

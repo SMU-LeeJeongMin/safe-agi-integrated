@@ -46,6 +46,7 @@ NULL·"null"·센서 0 값은 유효값으로 새면 안 되고, 특히 0 bpm �
 from __future__ import annotations
 
 import csv
+import json
 import os
 from typing import Callable, Iterable
 
@@ -190,6 +191,7 @@ class DbSessionSource(SessionSource):
         self.weather_hour = weather_hour
         self._ctx = None
         self._gates = None
+        self._hz = None
 
     # ── 정박점 상태 ────────────────────────────────────────
     def geo_context(self):
@@ -198,6 +200,44 @@ class DbSessionSource(SessionSource):
             import a1_session_synth as A1S
             self._ctx = A1S.load_geo_context(self.data_dir)
         return self._ctx
+
+    def hazard_set(self):
+        """위험 POI 좌표 집합. **전국 집합이 있으면 그쪽을 쓴다.**
+
+        합성 경로는 `hazard_poi.json`(한 산 프레임)을 쓴다 — 궤적·지정로·POI 가
+        한 산 안에서 정합해야 하기 때문이다. 하지만 실 DB 세션은 **전국에 흩어져
+        있다.** 실측 확인(16세션): 세션 좌표가 위도 33.36~37.59 · 경도 126.54~129.32
+        인데 청계산 43점만 있으니 `dist_to_hazard_m` 중위가 **25km**, 최대 **450km**
+        가 나왔다. R_OUTER=300m 로 정규화하면 전부 0 — A1 공간축이 죽는다.
+
+        `build_anchor_poi_db.py --all-mountains` 가 만든 `hazard_poi_all.json`
+        (121산 16,000점 중 위험 코드)이 있으면 그것을 쓴다.
+
+        반환: (lat배열, lon배열, type목록, 출처문자열) · 없으면 None
+        """
+        if self._hz is not None:
+            return self._hz or None
+        import numpy as np
+        p_all = os.path.join(self.data_dir, "hazard_poi_all.json")
+        if os.path.exists(p_all):
+            hp = json.load(open(p_all, encoding="utf-8"))
+            if hp:
+                mts = sorted({str(h.get("mountain", "")) for h in hp if h.get("mountain")})
+                self._hz = (np.array([h["lat"] for h in hp], float),
+                            np.array([h["lon"] for h in hp], float),
+                            [h.get("hazard_type", "cliff") for h in hp],
+                            f"MEASURED:hazard_poi_all.json ({len(hp)}점 · {len(mts)}개 산 "
+                            f"· cate_cd 실측 코드)")
+                return self._hz
+        ctx = self.geo_context()
+        if ctx.get("hz_lat") is not None and len(ctx["hz_lat"]):
+            self._hz = (ctx["hz_lat"], ctx["hz_lon"], ctx["hz_type"],
+                        str(ctx.get("anchor_origin", {}).get("hazard_poi"))
+                        + "  ⚠️ 단일 산 집합 — 전국 세션에는 맞지 않는다"
+                          " (hazard_poi_all.json 권장)")
+            return self._hz
+        self._hz = ()
+        return None
 
     @staticmethod
     def _anchor_ok(origin):
@@ -210,6 +250,8 @@ class DbSessionSource(SessionSource):
         if self._gates is None:
             ao = self.geo_context().get("anchor_origin", {})
             self._gates = {k: self._anchor_ok(ao.get(k)) for k in self._GATED}
+            # 위험 POI 는 전국 집합이 있으면 그쪽 상태를 따른다
+            self._gates["hazard_poi"] = self.hazard_set() is not None
         return self._gates
 
     def emitted_cols(self):
@@ -221,7 +263,10 @@ class DbSessionSource(SessionSource):
 
     def gate_report(self):
         """무엇을 왜 못 냈는지. meta 에 실어 조용한 누락을 막는다."""
-        ao = self.geo_context().get("anchor_origin", {})
+        ao = dict(self.geo_context().get("anchor_origin", {}))
+        hz = self.hazard_set()
+        if hz is not None:
+            ao["hazard_poi"] = hz[3]          # 실제로 쓴 집합의 출처
         return {k: {"emitted": bool(self.gates().get(k)),
                     "signals": v,
                     "anchor_origin": str(ao.get(k))}
@@ -248,9 +293,10 @@ class DbSessionSource(SessionSource):
         # 공간 신호 — 정박점이 있는 것만
         spatial = {}
         if g.get("hazard_poi"):
+            hz_lat, hz_lon, hz_type, _hz_src = self.hazard_set()
             a1 = D.a1_spatial(
                 lat, lon, np.zeros(len(lat)),          # 고도 없음 → slope 는 미방출
-                hz_lat=ctx["hz_lat"], hz_lon=ctx["hz_lon"], hz_type=ctx["hz_type"],
+                hz_lat=hz_lat, hz_lon=hz_lon, hz_type=hz_type,
                 trail_lat=ctx["trail_lat"], trail_lon=ctx["trail_lon"],
                 acc_lat=ctx["acc_lat"], acc_lon=ctx["acc_lon"],
                 age=0, age_risk_table=ctx.get("age_risk_table"),
@@ -264,18 +310,34 @@ class DbSessionSource(SessionSource):
         if g.get("accident_cluster"):
             nc = D.nearest_cluster(lat, lon, ctx.get("cl_geo"), ctx.get("cl_joint"),
                                    r_outer=A5P.R_CLUSTER_OUTER)
-            if nc is not None:
-                spatial["dist_to_accident_cluster_m"] = nc[0]
-                spatial["accident_cluster_density"] = nc[1]
-                spatial["accident_severity"] = nc[2]
+            if nc is None:
+                # 🔴 게이트는 통과했는데 좌표가 없어 계산이 안 되는 경우.
+                #    구버전 accident_cluster_anchor.json 에는 center_lat/lon 이 없다
+                #    (10차 이전 판본). 그러면 헤더에는 컬럼이 있는데 값이 전부 빈칸인
+                #    CSV 가 나온다 — **선언과 실제가 어긋나는 조용한 누락**이고,
+                #    이 프로젝트가 반복해서 잡아 온 바로 그 유형이다.
+                #    → 조용히 넘기지 않고 명시적으로 실패시킨다.
+                raise RuntimeError(
+                    "accident_cluster 정박점은 있다고 나오는데 클러스터 좌표를 읽을 수 "
+                    "없습니다 (center_lat/lon 부재 — 구버전 앵커 파일).\n"
+                    "  → python accident_cluster.py 를 다시 실행해 앵커를 재생성하세요.\n"
+                    f"  현재 anchor_origin: {ctx.get('anchor_origin', {}).get('accident_cluster')}")
+            spatial["dist_to_accident_cluster_m"] = nc[0]
+            spatial["accident_cluster_density"] = nc[1]
+            spatial["accident_severity"] = nc[2]
 
         # 하산 속도 — 합성과 같은 함수
         speed = np.array([r["speed_mean_mpm"] for r in f1_rows], float)
         desc_speed, _ = D.observed_descent_speed(speed, window_min=3)
 
         cols = set(self.emitted_cols())
+        # ⚠️ resolve_profile 은 users.age_group 을 **null 그대로** 반환한다
+        #    (PERSONA 대체를 하지 않는 것이 규약). 실측 age_group 은 99.99% null 이다.
+        #    없는 나이를 0 으로 채우면 모델이 '0세'라는 실수를 그대로 먹는다 —
+        #    결측 표현 규약(test_missing_representation)이 금지하는 바로 그 형태다.
+        #    → 없으면 빈칸으로 둔다. 나이가 필요한 축은 이 소스에서 방출하지 않는다.
         age_group = str(meta.get("age_group") or "")
-        age_num = int(age_group[:2]) + 5 if age_group[:2].isdigit() else 0
+        age_num = int(age_group[:2]) + 5 if age_group[:2].isdigit() else ""
         pname = f"db_{str(session_id)[:8]}"
         pv = f"db-source|span={meta.get('span_policy', {}).get('action', '?')}"
 
@@ -303,6 +365,15 @@ class DbSessionSource(SessionSource):
             for k, arr in spatial.items():
                 row[k] = round(float(arr[i]), 4)
             out.append({k: v for k, v in row.items() if k in cols})
+        # 선언(emitted_cols)과 실제 행 키가 어긋나면 즉시 실패한다.
+        # 어긋난 채로 CSV 를 쓰면 헤더에는 컬럼이 있고 값은 빈칸인 표가 나가고,
+        # 하류는 그것을 '방출됐다'고 읽는다.
+        if out:
+            missing = sorted(cols - set(out[0].keys()))
+            if missing:
+                raise RuntimeError(
+                    f"방출 선언과 실제 행이 어긋납니다. 선언했으나 값이 없는 컬럼: "
+                    f"{missing}\n  → 정박점 게이트와 계산 경로가 불일치합니다.")
         return out
 
     # ── DB 경로 ────────────────────────────────────────────
@@ -311,9 +382,14 @@ class DbSessionSource(SessionSource):
         done, skipped = [], []
         for sid in self.session_ids:
             try:
+                # 🔴 실측 경로는 **그 세션의 실제 날짜·시각** 기상을 쓴다.
+                #    데모 기본값(2023-08-04 폭염일)을 2026년 세션에 주입하면
+                #    heat_index 중위가 35.6℃ 로 올라가 env 항이 부풀고
+                #    F1 라벨 분포가 정상 41.7% → 32.3% 로 밀린다(민감도 분석).
                 f1_rows, report = run(self.engine, sid,
                                       heatwave_date=self.heatwave_date,
-                                      weather_hour=self.weather_hour)
+                                      weather_hour=self.weather_hour,
+                                      use_session_time=True)
             except Exception as e:                     # 세션 하나가 전체를 막지 않게
                 skipped.append({"session_id": sid, "reason": f"{type(e).__name__}: {e}"[:160]})
                 continue
