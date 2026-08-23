@@ -7,7 +7,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from components.panel_kit import render_panel_banner, render_soft_notice
+from components.panel_kit import render_panel_banner
 from dto6 import profile, spec
 from dto6.panel_common import (
     _difficulty_text,
@@ -20,13 +20,23 @@ from dto6.panel_common import (
 
 
 def _feat2_card(feature: str, title: str, value: str, tooltip: str,
-                formula: str, calc: str) -> str:
-    """시나리오 [2] feature 카드와 동일 구조의 feat2 카드 HTML"""
+                formula: str, calc: str, formula_source: str = "") -> str:
+    """시나리오 [2] feature 카드와 동일 구조의 feat2 카드 HTML
+
+    formula_source가 있으면 공식 라벨 옆 i 툴팁으로 공식의 출처를 표기
+    """
     tooltip_html = (
         '<span class="dto1-tooltip" aria-label="설명 보기">i'
         f'<span class="dto1-tooltip-text">{escape(tooltip)}</span>'
         '</span>'
         if tooltip
+        else ""
+    )
+    source_html = (
+        ' <span class="dto1-tooltip" aria-label="공식 출처 보기">i'
+        f'<span class="dto1-tooltip-text">{escape(formula_source)}</span>'
+        '</span>'
+        if formula_source
         else ""
     )
     return (
@@ -35,7 +45,7 @@ def _feat2_card(feature: str, title: str, value: str, tooltip: str,
         '<div class="feat2-body">'
         f'<div class="feat2-sub">{escape(title)}{tooltip_html}</div>'
         f'<div class="feat2-text">{escape(value)}</div>'
-        '<div class="feat2-sub">공식</div>'
+        f'<div class="feat2-sub">공식{source_html}</div>'
         f'<div class="feat2-text">{escape(formula)}</div>'
         '<div class="feat2-sub">이 코스 계산</div>'
         f'<div class="feat2-text">{escape(calc)} = {escape(value)}</div>'
@@ -90,6 +100,7 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
             "경로에 속한 DTO-2 링크 length_m 합",
             "Σ link.length_m",
             f"링크 {best['link_count']}개 합산",
+            "아이나비 DTO-2 실데이터(links[].length_m)의 단순 합산. 별도 가공 없음",
         ),
         _feat2_card(
             "ascent_m",
@@ -98,6 +109,8 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
             "경로 좌표열의 altitude_m 증가분만 합산. 1m 미만 변화는 측정 잡음으로 제외",
             "Σ max(0, 고도 증가분)",
             f"입구 {best['entrance_alt_m']:,}m → 정상 {best['summit_alt_m']:,}m",
+            "아이나비 DTO-2 링크 좌표의 고도(altitude_m)에서 산출. "
+            "오르막 증가분만 합산하는 것은 등산 누적 상승(cumulative elevation gain)의 표준 정의",
         ),
         _feat2_card(
             "slope_deg_mean",
@@ -106,6 +119,8 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
             "링크 slope_deg 절대값의 거리 가중 평균. DTO-2 부호는 링크 진행 방향 기준이라 절대값 사용",
             "Σ(|slope| × length) / Σ length",
             f"허용 {user.slope_tolerance:.0f}도 대비",
+            "아이나비 DTO-2 실데이터(links[].slope_deg). 절대값 길이 가중 평균을 쓰는 것은 "
+            "slope_deg 부호가 링크 진행 방향 기준이라 역방향 통과 시 상쇄되는 문제를 피하기 위한 처리",
         ),
         _feat2_card(
             "load_km",
@@ -114,6 +129,9 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
             "거리와 누적 상승을 하나의 부하 값으로 환산. 개인 소화 가능 부하와 직접 비교하기 위한 feature",
             "거리 km + 누적 상승 m / 100",
             f"소화 가능 {user.load_capacity_km:.1f}km의 {best['load_km'] / max(1.0, user.load_capacity_km):.0%}",
+            "상승 100m를 평지 1km로 보는 등산 부하 환산 관례(Naismith 규칙 계열). "
+            "이 환산으로 만든 예상 소요 시간이 safe_db 등산 세션 실측 중앙값과 0.1% 차이로 "
+            "일치함을 검증했음 (4번 탭)",
         ),
     ]
     st.markdown(f'<div class="feat2-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
@@ -161,12 +179,6 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
         f'<div class="story-item{" why" if is_why else ""}"><span>{text}</span></div>'
         for text, is_why in reasons
     )
-    # 기여도 막대를 닫는 결론 한 줄 (시나리오 [2]의 conclusion과 같은 자리, 같은 어투)
-    top_name, top_share = max(shares, key=lambda item: item[1])
-    conclusion_html = (
-        f'<div class="story-conclusion">가장 큰 몫은 {escape(top_name)}'
-        f'({top_share * 100:.0f}%) → 적합도 <b>{best["score"]:.2f}</b></div>'
-    )
     st.markdown(
         (
             '<div class="panel-subsection story-subsection">'
@@ -176,7 +188,6 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
             '<div class="panel-description">현재 dto6/spec.py에 확정된 적합도 공식을 분해해 '
             '각 feature가 적합도 점수에 얼마나 기여했는지 비율을 보여줍니다.</div>'
             + _share_bar_html(shares)
-            + conclusion_html
             + '<div class="panel-subsection story-subsection"><span>코스 값과 판단 기준</span></div>'
             '<div class="panel-description">선택한 코스의 지형 값이 무엇이고, 개인 프로필의 어느 '
             '기준에 견줘 순위가 갈리는지 설명합니다.</div>'
@@ -190,8 +201,3 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
     with st.expander("코스 비교표 상세 보기"):
         st.dataframe(_course_table(scored), use_container_width=True, hide_index=True)
 
-    render_soft_notice(
-        "코스 명칭은 아이나비 미제공 항목이라 산 이름과 코스 번호로 생성한 값입니다. "
-        "실제 명칭 확보 시 참조표의 name 필드만 교체하면 화면 전체에 반영됩니다. "
-        "정상 노드는 등산로망 최고 고도 노드로 근사했습니다."
-    )

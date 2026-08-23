@@ -96,7 +96,7 @@ SCORE_ITEM_COLORS = {
 
 SCORE_ITEM_NOTES = {
     "fit_load": "코스 환산 부하가 개인 소화 가능 부하의 85% 근처일 때 최대",
-    "fit_terrain": "선호 난이도 근접도와 평균 경사 여유의 평균. 코스 난이도는 난이도 4 이상 구간의 길이 비중을 전체 코스 5분위로 나눈 값",
+    "fit_terrain": "선호 난이도 근접도와 평균 경사 여유의 평균. 코스 난이도는 국립공원공단 등급구분표의 경사도 기준(8, 12, 25, 32%)을 코스 고도 데이터에 적용한 점수를 전체 코스 5분위로 나눈 값",
     "fit_time": "예상 소요 시간이 확보 시간을 넘지 않으면서 충분히 쓸 때 최대",
     "popularity": "DTO-2 링크 popular 가중 평균을 전체 코스 5~95 분위로 정규화",
 }
@@ -126,6 +126,22 @@ def _clip01(value: float) -> float:
 #   선호 난이도 1~5를 훑을 때 Top-2가 바뀌는 산이 27개에서 45개(110개 중)로 늘었다
 DIFFICULTY_CUTS_FALLBACK = (0.3052, 0.4035, 0.5114, 0.6373)
 
+# 난이도 산출 기준 전환 상수
+#   "hard4_frac"   험한 구간 비중(|경사| 20도 이상 길이 비중)의 5분위 (현행 기본값)
+#   "knps_slope"   공단 등급구분표 경사도 기준(8 / 12 / 25 / 32%, 2018-10-01 문서)을
+#                  DTO-2 고도 프로파일에 적용한 원점수의 5분위
+#                  (tools/build_official_scale.py 산출 knps_slope_score)
+#
+#   knps_slope의 근거: 기준 자체가 국가기관 공식 규격이고, 공단 탐방로 실측 점수와의
+#   스피어만 상관이 +0.664로 기존 hard4_frac(+0.496)보다 높음 (53건, 2026-08-23)
+#   공단 실측 + 교정 추정 합성 점수(scale_score)는 교정 오차(MAE 0.21점)가
+#   5분위 컷 간격(0.13점)보다 커서 순위 기준으로 쓰지 않고 검증 표기로만 씀
+#
+#   표기 등급과 선호 난이도 대조가 difficulty_int 하나를 쓰므로
+#   이 상수 하나로 화면과 순위가 함께 전환됨
+#   2026-08-23 3안 채택으로 기본값을 knps_slope로 전환 (hard4_frac은 대비 보관)
+DIFFICULTY_BASIS = "knps_slope"
+
 
 def difficulty_cuts() -> tuple[float, ...]:
     """표기 난이도 배정에 쓰는 험한 구간 비중 경계 4개"""
@@ -145,10 +161,22 @@ def difficulty_cuts() -> tuple[float, ...]:
 def difficulty_int(course: dict[str, Any]) -> int:
     """규격 difficulty(1~5 정수) 표기값이며 선호 난이도 대조의 입력값
 
-    난이도 4 이상 구간의 길이 비중(hard4_frac)을 전체 코스 5분위로 배정한다.
+    기준은 DIFFICULTY_BASIS를 따름. hard4_frac이면 험한 구간 비중을 전체 코스
+    5분위로 배정하고, knps_slope이면 공단 경사 기준 원점수를 5분위로 배정.
     표기값과 대조 기준을 같은 값으로 두어 [3] 판단 설명과 순위가 어긋나지 않게 함.
-    hard4_frac이 없는 참조표(구버전)에서는 기존 가중 평균 반올림으로 되돌아간다
+    척도 자산이나 hard4_frac이 없으면 기존 가중 평균 반올림으로 되돌아간다
     """
+    if DIFFICULTY_BASIS == "knps_slope":
+        try:
+            from dto6 import course_ref
+            scale = course_ref.scale_of(course)
+            cuts = course_ref.scale_meta().get("slope_cuts")
+        except Exception:
+            scale, cuts = None, None
+        if scale and isinstance(cuts, (list, tuple)) and len(cuts) == 4:
+            value = float(scale["knps_slope_score"])
+            return sum(value > float(cut) for cut in cuts) + 1
+        # 척도 자산이 없으면 hard4_frac 기준으로 되돌아감
     frac = course.get("hard4_frac")
     if frac is not None:
         try:
@@ -234,11 +262,96 @@ def score_course(course: dict[str, Any], user: UserProfile,
     return result
 
 
+# 순위 구조 전환 상수
+#   "weighted"          4항목 가중합 내림차순 (현행 기본값)
+#   "difficulty_first"  박사님 "선호 난이도 위주로 추천"의 직역 구조.
+#                       ① 안전 여유(부하 1.3배, 확보 시간 1.5배 초과는 뒤로)
+#                       ② 선호 난이도와의 등급 차 (0이 우선, 없으면 가까운 등급으로 완화)
+#                       ③ 같은 그룹 안에서 난이도를 뺀 나머지 가중합
+#                       순으로 정렬. 완화가 내장되어 반환 0건이 생기지 않음
+#
+#   구조 비교 실측 (2026-08-23, 주말 프리셋, 선호 1~5 스윕 560회)
+#     현행 가중합           1위=선호 일치 58.1%, 과부하 1위 9.5%
+#     순수 사전식(필터만)    일치 100%이나 과부하 1위 21.2%로 안전 역행 — 채택 안 함
+#     difficulty_first     일치 85.7%, 과부하 1위 8.9% (현행보다도 낮음)
+#   주의: 이 구조에서는 표시 score(가중합)와 순위 축이 분리되므로
+#   score 정렬을 전제하는 쪽(아이나비)과 응답 정렬 기준 협의 필요 (8/26)
+#   2026-08-23 채택: 관광 경로 최적화(시간 = 제약)와 운동 추천(체력 맞춤 = 1차)
+#   문헌의 표준 구성과 정합해 기본값으로 전환. weighted는 대비 보관
+RANKING_MODE = "difficulty_first"
+
+# 계단 감점 (무릎 부담 등 stairs_sensitive 프로필 전용)
+#   공단 계단 좌표(국립공원 권역 한정)로 산출한 코스별 계단 밀도(개/km)를
+#   difficulty_first ③ 단계의 종합 점수에서 감점. 값이 없는 코스는 감점 없음
+#   (커버리지가 공원 권역뿐이라 난이도 축에는 넣지 않고 개인화 감점으로만 사용)
+STAIRS_PENALTY_PER_KM = 0.06   # 계단 1개/km당 감점
+STAIRS_PENALTY_MAX = 0.30      # 감점 상한 (밀도 5개/km에서 도달)
+
+
+def stairs_per_km(course: dict[str, Any]) -> float:
+    """코스 계단 밀도 (개/km). 공단 좌표 미보유 코스는 0"""
+    try:
+        from dto6 import course_ref
+        scale = course_ref.scale_of(course)
+    except Exception:
+        scale = None
+    if not scale:
+        return 0.0
+    try:
+        return max(0.0, float(scale.get("stairs_per_km") or 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def stairs_penalty(course: dict[str, Any], user: UserProfile) -> float:
+    """계단 민감 프로필의 종합 점수 감점 (0~STAIRS_PENALTY_MAX)"""
+    if not getattr(user, "stairs_sensitive", False):
+        return 0.0
+    return min(STAIRS_PENALTY_MAX, STAIRS_PENALTY_PER_KM * stairs_per_km(course))
+
+
+# 안전 여유 상한 (difficulty_first ① 단계)
+SAFETY_LOAD_RATIO = 1.3   # 코스 부하가 소화 가능 부하의 1.3배 초과면 뒤로
+SAFETY_TIME_RATIO = 1.5   # 예상 소요가 확보 시간의 1.5배 초과면 뒤로
+# 강도 가드: 코스 난이도가 선호 난이도보다 이 등급 이상 높으면 뒤로.
+# 부하 총량(거리 + 상승)과 시간만으로는 "짧은 급경사"가 안전으로 통과하는
+# 구멍이 있음 — 입문(선호 2) 북한산에서 평균 경사 37도 코스(난이도 5)가
+# 유일한 부하 안전 코스라 1위가 되던 사례로 확인 (2026-08-23)
+SAFETY_DIFF_GAP = 2
+
+
+def _sub_score(course: dict[str, Any]) -> float:
+    """난이도 근접(fit_terrain)을 뺀 나머지 가중합 (합 1로 재정규화)
+
+    difficulty_first 구조에서 난이도는 ② 정렬 축으로 이미 쓰이므로
+    가중합에 다시 넣으면 이중 계상이 됨
+    """
+    items = course["items"]
+    keys = [k for k in SCORE_WEIGHTS if k != "fit_terrain"]
+    total_weight = sum(SCORE_WEIGHTS[k] for k in keys)
+    return sum(SCORE_WEIGHTS[k] * items[k] for k in keys) / total_weight
+
+
 def rank_courses(courses: list[dict[str, Any]], user: UserProfile,
                  popular_low: float, popular_high: float) -> list[dict[str, Any]]:
-    """산의 전체 코스를 적합도 내림차순으로 정렬 (동점은 course_id 순)"""
+    """산의 전체 코스를 RANKING_MODE 기준으로 정렬 (동점은 course_id 순)"""
     scored = [score_course(course, user, popular_low, popular_high) for course in courses]
-    scored.sort(key=lambda c: (-c["score"], str(c["course_id"])))
+    if RANKING_MODE == "difficulty_first":
+        capacity = max(1.0, float(user.load_capacity_km))
+        available = max(1.0, float(user.available_min))
+
+        def key(c: dict[str, Any]):
+            over_grade = int(c["difficulty"]) - float(user.pref_difficulty)
+            unsafe = (c["load_km"] > SAFETY_LOAD_RATIO * capacity
+                      or c["est_min"] > SAFETY_TIME_RATIO * available
+                      or over_grade >= SAFETY_DIFF_GAP)
+            gap = abs(over_grade)
+            return (unsafe, gap, -(_sub_score(c) - stairs_penalty(c, user)),
+                    str(c["course_id"]))
+
+        scored.sort(key=key)
+    else:
+        scored.sort(key=lambda c: (-c["score"], str(c["course_id"])))
     return scored
 
 

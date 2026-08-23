@@ -58,8 +58,7 @@ def render_request_panel(mountain: dict, user: profile.UserProfile, request: dic
                  "설문 2문항. 소화 가능 환산 부하(거리 km + 누적 상승 m / 100)로 해석"),
                 ("선호 난이도", f"{user.pref_difficulty:.1f} / 5",
                  "설문 3문항. 코스 난이도와 대조해 지형 적합을 산출. 코스 난이도는 "
-                 "DTO-2 링크 difficulty 4 이상 구간이 코스 길이에서 차지하는 비중을 "
-                 "전체 코스 5분위로 나눈 값"),
+                 "국립공원공단 등급구분표의 경사도 기준(8, 12, 25, 32%)을 코스 고도 데이터에 적용한 점수를 전체 코스 5분위로 나눈 값"),
             ],
         ),
         (

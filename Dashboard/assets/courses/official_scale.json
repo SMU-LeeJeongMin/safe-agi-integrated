@@ -1,0 +1,2428 @@
+{
+ "meta": {
+  "source": "공단 등급구분표 경사도 기준(2018-10-01) + DTO-2 고도 프로파일, 공단 탐방로 공간데이터 실측 점수(매칭 코스)",
+  "calibration": {
+   "gain": 0.4173,
+   "bias": 1.0517,
+   "mae": 0.207,
+   "n_matched": 53
+  },
+  "slope_cuts_pct": [
+   8.0,
+   12.0,
+   25.0,
+   32.0
+  ],
+  "scale_cuts": [
+   2.17,
+   2.3,
+   2.43,
+   2.54
+  ],
+  "slope_cuts": [
+   2.716,
+   2.9856,
+   3.3036,
+   3.5298
+  ],
+  "official_count": 53,
+  "estimated_count": 346,
+  "validation": "knps_slope_score vs 공단 실측 스피어만 +0.664 (53건, 2026-08-23)"
+ },
+ "courses": {
+  "2632-2": {
+   "scale_score": 2.15,
+   "source": "estimated",
+   "knps_slope_score": 2.621,
+   "stairs_per_km": 0.0
+  },
+  "2632-3": {
+   "scale_score": 2.18,
+   "source": "estimated",
+   "knps_slope_score": 2.713,
+   "stairs_per_km": 0.0
+  },
+  "2632-4": {
+   "scale_score": 2.08,
+   "source": "estimated",
+   "knps_slope_score": 2.455,
+   "stairs_per_km": 0.0
+  },
+  "841-1": {
+   "scale_score": 2.69,
+   "source": "estimated",
+   "knps_slope_score": 3.928,
+   "stairs_per_km": 0.0
+  },
+  "841-3": {
+   "scale_score": 2.3,
+   "source": "estimated",
+   "knps_slope_score": 2.989,
+   "stairs_per_km": 0.0
+  },
+  "841-5": {
+   "scale_score": 2.56,
+   "source": "estimated",
+   "knps_slope_score": 3.618,
+   "stairs_per_km": 0.0
+  },
+  "2637-1": {
+   "scale_score": 2.11,
+   "source": "estimated",
+   "knps_slope_score": 2.537,
+   "stairs_per_km": 0.0
+  },
+  "2637-3": {
+   "scale_score": 2.17,
+   "source": "estimated",
+   "knps_slope_score": 2.682,
+   "stairs_per_km": 0.0
+  },
+  "2637-4": {
+   "scale_score": 2.24,
+   "source": "estimated",
+   "knps_slope_score": 2.856,
+   "stairs_per_km": 0.0
+  },
+  "2637-5": {
+   "scale_score": 2.15,
+   "source": "estimated",
+   "knps_slope_score": 2.624,
+   "stairs_per_km": 0.0
+  },
+  "3503-1": {
+   "scale_score": 2.66,
+   "source": "official",
+   "knps_slope_score": 3.575,
+   "stairs_per_km": 3.23
+  },
+  "3503-2": {
+   "scale_score": 2.03,
+   "source": "official",
+   "knps_slope_score": 2.862,
+   "stairs_per_km": 1.68
+  },
+  "3459-1": {
+   "scale_score": 2.74,
+   "source": "estimated",
+   "knps_slope_score": 4.043,
+   "stairs_per_km": 0.0
+  },
+  "3459-2": {
+   "scale_score": 2.74,
+   "source": "estimated",
+   "knps_slope_score": 4.036,
+   "stairs_per_km": 0.0
+  },
+  "3459-3": {
+   "scale_score": 2.43,
+   "source": "estimated",
+   "knps_slope_score": 3.308,
+   "stairs_per_km": 0.0
+  },
+  "3459-4": {
+   "scale_score": 2.24,
+   "source": "estimated",
+   "knps_slope_score": 2.842,
+   "stairs_per_km": 0.0
+  },
+  "3459-5": {
+   "scale_score": 2.49,
+   "source": "estimated",
+   "knps_slope_score": 3.447,
+   "stairs_per_km": 0.0
+  },
+  "1725-1": {
+   "scale_score": 2.44,
+   "source": "estimated",
+   "knps_slope_score": 3.337,
+   "stairs_per_km": 0.0
+  },
+  "1725-2": {
+   "scale_score": 2.45,
+   "source": "estimated",
+   "knps_slope_score": 3.353,
+   "stairs_per_km": 0.0
+  },
+  "1725-3": {
+   "scale_score": 2.45,
+   "source": "estimated",
+   "knps_slope_score": 3.355,
+   "stairs_per_km": 0.0
+  },
+  "1725-4": {
+   "scale_score": 2.34,
+   "source": "estimated",
+   "knps_slope_score": 3.078,
+   "stairs_per_km": 0.0
+  },
+  "1725-5": {
+   "scale_score": 2.45,
+   "source": "estimated",
+   "knps_slope_score": 3.355,
+   "stairs_per_km": 0.0
+  },
+  "325-1": {
+   "scale_score": 2.17,
+   "source": "estimated",
+   "knps_slope_score": 2.669,
+   "stairs_per_km": 0.0
+  },
+  "325-4": {
+   "scale_score": 1.96,
+   "source": "estimated",
+   "knps_slope_score": 2.167,
+   "stairs_per_km": 0.0
+  },
+  "1964-1": {
+   "scale_score": 1.96,
+   "source": "estimated",
+   "knps_slope_score": 2.178,
+   "stairs_per_km": 0.0
+  },
+  "1964-2": {
+   "scale_score": 1.96,
+   "source": "estimated",
+   "knps_slope_score": 2.178,
+   "stairs_per_km": 0.0
+  },
+  "1964-4": {
+   "scale_score": 2.16,
+   "source": "estimated",
+   "knps_slope_score": 2.651,
+   "stairs_per_km": 0.0
+  },
+  "1964-5": {
+   "scale_score": 2.16,
+   "source": "estimated",
+   "knps_slope_score": 2.651,
+   "stairs_per_km": 0.0
+  },
+  "3357-1": {
+   "scale_score": 1.95,
+   "source": "official",
+   "knps_slope_score": 2.749,
+   "stairs_per_km": 0.0
+  },
+  "3357-2": {
+   "scale_score": 2.3,
+   "source": "estimated",
+   "knps_slope_score": 2.985,
+   "stairs_per_km": 0.0
+  },
+  "3357-3": {
+   "scale_score": 1.91,
+   "source": "official",
+   "knps_slope_score": 2.675,
+   "stairs_per_km": 0.0
+  },
+  "3357-4": {
+   "scale_score": 1.81,
+   "source": "official",
+   "knps_slope_score": 2.606,
+   "stairs_per_km": 0.18
+  },
+  "3357-5": {
+   "scale_score": 1.91,
+   "source": "official",
+   "knps_slope_score": 2.675,
+   "stairs_per_km": 0.0
+  },
+  "3501-3": {
+   "scale_score": 2.56,
+   "source": "official",
+   "knps_slope_score": 3.221,
+   "stairs_per_km": 0.0
+  },
+  "3501-5": {
+   "scale_score": 2.23,
+   "source": "estimated",
+   "knps_slope_score": 2.816,
+   "stairs_per_km": 0.0
+  },
+  "768-1": {
+   "scale_score": 2.17,
+   "source": "official",
+   "knps_slope_score": 2.949,
+   "stairs_per_km": 0.0
+  },
+  "768-2": {
+   "scale_score": 2.34,
+   "source": "estimated",
+   "knps_slope_score": 3.078,
+   "stairs_per_km": 0.0
+  },
+  "1766-1": {
+   "scale_score": 2.4,
+   "source": "estimated",
+   "knps_slope_score": 3.241,
+   "stairs_per_km": 0.0
+  },
+  "1766-2": {
+   "scale_score": 2.49,
+   "source": "estimated",
+   "knps_slope_score": 3.456,
+   "stairs_per_km": 0.0
+  },
+  "1766-3": {
+   "scale_score": 2.72,
+   "source": "estimated",
+   "knps_slope_score": 4.0,
+   "stairs_per_km": 0.0
+  },
+  "1766-4": {
+   "scale_score": 2.48,
+   "source": "estimated",
+   "knps_slope_score": 3.418,
+   "stairs_per_km": 0.0
+  },
+  "1766-5": {
+   "scale_score": 2.78,
+   "source": "estimated",
+   "knps_slope_score": 4.152,
+   "stairs_per_km": 0.0
+  },
+  "2692-3": {
+   "scale_score": 2.23,
+   "source": "estimated",
+   "knps_slope_score": 2.836,
+   "stairs_per_km": 0.0
+  },
+  "2692-4": {
+   "scale_score": 2.08,
+   "source": "estimated",
+   "knps_slope_score": 2.463,
+   "stairs_per_km": 0.0
+  },
+  "859-1": {
+   "scale_score": 2.4,
+   "source": "estimated",
+   "knps_slope_score": 3.24,
+   "stairs_per_km": 0.0
+  },
+  "859-2": {
+   "scale_score": 2.39,
+   "source": "estimated",
+   "knps_slope_score": 3.198,
+   "stairs_per_km": 0.0
+  },
+  "859-3": {
+   "scale_score": 2.32,
+   "source": "estimated",
+   "knps_slope_score": 3.034,
+   "stairs_per_km": 0.0
+  },
+  "859-4": {
+   "scale_score": 2.44,
+   "source": "estimated",
+   "knps_slope_score": 3.329,
+   "stairs_per_km": 0.0
+  },
+  "1753-1": {
+   "scale_score": 2.34,
+   "source": "estimated",
+   "knps_slope_score": 3.079,
+   "stairs_per_km": 0.0
+  },
+  "1753-2": {
+   "scale_score": 2.66,
+   "source": "estimated",
+   "knps_slope_score": 3.846,
+   "stairs_per_km": 0.0
+  },
+  "1753-3": {
+   "scale_score": 2.39,
+   "source": "estimated",
+   "knps_slope_score": 3.202,
+   "stairs_per_km": 0.0
+  },
+  "1753-4": {
+   "scale_score": 2.54,
+   "source": "estimated",
+   "knps_slope_score": 3.569,
+   "stairs_per_km": 0.0
+  },
+  "1753-5": {
+   "scale_score": 2.46,
+   "source": "estimated",
+   "knps_slope_score": 3.374,
+   "stairs_per_km": 0.0
+  },
+  "1937-1": {
+   "scale_score": 2.09,
+   "source": "estimated",
+   "knps_slope_score": 2.491,
+   "stairs_per_km": 0.0
+  },
+  "1937-2": {
+   "scale_score": 2.1,
+   "source": "estimated",
+   "knps_slope_score": 2.514,
+   "stairs_per_km": 0.0
+  },
+  "1937-3": {
+   "scale_score": 2.16,
+   "source": "estimated",
+   "knps_slope_score": 2.659,
+   "stairs_per_km": 0.0
+  },
+  "1937-4": {
+   "scale_score": 2.22,
+   "source": "estimated",
+   "knps_slope_score": 2.793,
+   "stairs_per_km": 0.0
+  },
+  "1937-5": {
+   "scale_score": 2.54,
+   "source": "estimated",
+   "knps_slope_score": 3.574,
+   "stairs_per_km": 0.0
+  },
+  "2109-1": {
+   "scale_score": 2.49,
+   "source": "estimated",
+   "knps_slope_score": 3.453,
+   "stairs_per_km": 0.0
+  },
+  "2109-2": {
+   "scale_score": 2.17,
+   "source": "estimated",
+   "knps_slope_score": 2.678,
+   "stairs_per_km": 0.0
+  },
+  "2109-3": {
+   "scale_score": 2.19,
+   "source": "estimated",
+   "knps_slope_score": 2.723,
+   "stairs_per_km": 0.0
+  },
+  "2109-4": {
+   "scale_score": 2.85,
+   "source": "estimated",
+   "knps_slope_score": 4.306,
+   "stairs_per_km": 0.0
+  },
+  "2379-1": {
+   "scale_score": 2.98,
+   "source": "estimated",
+   "knps_slope_score": 4.627,
+   "stairs_per_km": 0.0
+  },
+  "2379-2": {
+   "scale_score": 2.52,
+   "source": "estimated",
+   "knps_slope_score": 3.516,
+   "stairs_per_km": 0.0
+  },
+  "2379-3": {
+   "scale_score": 2.52,
+   "source": "estimated",
+   "knps_slope_score": 3.516,
+   "stairs_per_km": 0.0
+  },
+  "2379-4": {
+   "scale_score": 2.59,
+   "source": "estimated",
+   "knps_slope_score": 3.695,
+   "stairs_per_km": 0.0
+  },
+  "2379-5": {
+   "scale_score": 2.75,
+   "source": "estimated",
+   "knps_slope_score": 4.079,
+   "stairs_per_km": 0.0
+  },
+  "430-1": {
+   "scale_score": 2.47,
+   "source": "estimated",
+   "knps_slope_score": 3.392,
+   "stairs_per_km": 0.0
+  },
+  "430-3": {
+   "scale_score": 2.37,
+   "source": "estimated",
+   "knps_slope_score": 3.153,
+   "stairs_per_km": 0.0
+  },
+  "430-4": {
+   "scale_score": 2.41,
+   "source": "estimated",
+   "knps_slope_score": 3.254,
+   "stairs_per_km": 0.0
+  },
+  "3256-1": {
+   "scale_score": 2.38,
+   "source": "estimated",
+   "knps_slope_score": 3.188,
+   "stairs_per_km": 0.71
+  },
+  "3256-2": {
+   "scale_score": 3.0,
+   "source": "official",
+   "knps_slope_score": 2.706,
+   "stairs_per_km": 0.0
+  },
+  "3256-3": {
+   "scale_score": 3.0,
+   "source": "official",
+   "knps_slope_score": 3.827,
+   "stairs_per_km": 0.0
+  },
+  "3256-5": {
+   "scale_score": 3.0,
+   "source": "official",
+   "knps_slope_score": 3.267,
+   "stairs_per_km": 0.0
+  },
+  "2240-1": {
+   "scale_score": 2.83,
+   "source": "official",
+   "knps_slope_score": 3.176,
+   "stairs_per_km": 0.0
+  },
+  "2240-2": {
+   "scale_score": 2.26,
+   "source": "estimated",
+   "knps_slope_score": 2.904,
+   "stairs_per_km": 0.0
+  },
+  "2240-3": {
+   "scale_score": 2.38,
+   "source": "estimated",
+   "knps_slope_score": 3.174,
+   "stairs_per_km": 0.0
+  },
+  "2240-4": {
+   "scale_score": 2.19,
+   "source": "estimated",
+   "knps_slope_score": 2.734,
+   "stairs_per_km": 0.0
+  },
+  "2240-5": {
+   "scale_score": 2.27,
+   "source": "estimated",
+   "knps_slope_score": 2.931,
+   "stairs_per_km": 0.0
+  },
+  "1646-1": {
+   "scale_score": 2.66,
+   "source": "estimated",
+   "knps_slope_score": 3.843,
+   "stairs_per_km": 0.0
+  },
+  "1646-3": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.487,
+   "stairs_per_km": 0.0
+  },
+  "1646-4": {
+   "scale_score": 2.28,
+   "source": "estimated",
+   "knps_slope_score": 2.937,
+   "stairs_per_km": 0.0
+  },
+  "1646-5": {
+   "scale_score": 2.71,
+   "source": "estimated",
+   "knps_slope_score": 3.975,
+   "stairs_per_km": 0.0
+  },
+  "3174-1": {
+   "scale_score": 2.13,
+   "source": "estimated",
+   "knps_slope_score": 2.592,
+   "stairs_per_km": 0.0
+  },
+  "3174-2": {
+   "scale_score": 2.47,
+   "source": "estimated",
+   "knps_slope_score": 3.409,
+   "stairs_per_km": 0.0
+  },
+  "3174-5": {
+   "scale_score": 2.08,
+   "source": "estimated",
+   "knps_slope_score": 2.473,
+   "stairs_per_km": 0.0
+  },
+  "1517-1": {
+   "scale_score": 2.43,
+   "source": "estimated",
+   "knps_slope_score": 3.307,
+   "stairs_per_km": 0.0
+  },
+  "1517-2": {
+   "scale_score": 2.17,
+   "source": "estimated",
+   "knps_slope_score": 2.686,
+   "stairs_per_km": 0.0
+  },
+  "1517-3": {
+   "scale_score": 2.17,
+   "source": "estimated",
+   "knps_slope_score": 2.675,
+   "stairs_per_km": 0.0
+  },
+  "1517-5": {
+   "scale_score": 2.43,
+   "source": "estimated",
+   "knps_slope_score": 3.307,
+   "stairs_per_km": 0.0
+  },
+  "1929-1": {
+   "scale_score": 2.19,
+   "source": "estimated",
+   "knps_slope_score": 2.739,
+   "stairs_per_km": 0.0
+  },
+  "1929-2": {
+   "scale_score": 1.97,
+   "source": "estimated",
+   "knps_slope_score": 2.197,
+   "stairs_per_km": 0.0
+  },
+  "1929-3": {
+   "scale_score": 1.96,
+   "source": "estimated",
+   "knps_slope_score": 2.169,
+   "stairs_per_km": 0.0
+  },
+  "1929-4": {
+   "scale_score": 2.23,
+   "source": "estimated",
+   "knps_slope_score": 2.818,
+   "stairs_per_km": 0.0
+  },
+  "1929-5": {
+   "scale_score": 2.23,
+   "source": "estimated",
+   "knps_slope_score": 2.818,
+   "stairs_per_km": 0.0
+  },
+  "3124-2": {
+   "scale_score": 2.32,
+   "source": "estimated",
+   "knps_slope_score": 3.029,
+   "stairs_per_km": 0.0
+  },
+  "3124-3": {
+   "scale_score": 2.09,
+   "source": "estimated",
+   "knps_slope_score": 2.491,
+   "stairs_per_km": 0.0
+  },
+  "3124-4": {
+   "scale_score": 2.09,
+   "source": "estimated",
+   "knps_slope_score": 2.498,
+   "stairs_per_km": 0.0
+  },
+  "316-2": {
+   "scale_score": 2.63,
+   "source": "official",
+   "knps_slope_score": 4.114,
+   "stairs_per_km": 0.0
+  },
+  "316-3": {
+   "scale_score": 2.29,
+   "source": "official",
+   "knps_slope_score": 2.88,
+   "stairs_per_km": 2.86
+  },
+  "316-4": {
+   "scale_score": 2.0,
+   "source": "official",
+   "knps_slope_score": 2.421,
+   "stairs_per_km": 0.0
+  },
+  "316-1": {
+   "scale_score": 2.13,
+   "source": "official",
+   "knps_slope_score": 2.872,
+   "stairs_per_km": 0.0
+  },
+  "316-5": {
+   "scale_score": 2.01,
+   "source": "official",
+   "knps_slope_score": 2.77,
+   "stairs_per_km": 0.0
+  },
+  "347-1": {
+   "scale_score": 2.65,
+   "source": "estimated",
+   "knps_slope_score": 3.829,
+   "stairs_per_km": 0.0
+  },
+  "347-3": {
+   "scale_score": 2.65,
+   "source": "estimated",
+   "knps_slope_score": 3.829,
+   "stairs_per_km": 0.0
+  },
+  "909-5": {
+   "scale_score": 2.17,
+   "source": "estimated",
+   "knps_slope_score": 2.678,
+   "stairs_per_km": 0.0
+  },
+  "3052-1": {
+   "scale_score": 2.39,
+   "source": "estimated",
+   "knps_slope_score": 3.206,
+   "stairs_per_km": 0.56
+  },
+  "3480-1": {
+   "scale_score": 2.14,
+   "source": "official",
+   "knps_slope_score": 2.483,
+   "stairs_per_km": 0.0
+  },
+  "3480-2": {
+   "scale_score": 2.13,
+   "source": "official",
+   "knps_slope_score": 2.474,
+   "stairs_per_km": 0.41
+  },
+  "3480-3": {
+   "scale_score": 2.21,
+   "source": "official",
+   "knps_slope_score": 2.902,
+   "stairs_per_km": 0.0
+  },
+  "854-1": {
+   "scale_score": 2.19,
+   "source": "estimated",
+   "knps_slope_score": 2.736,
+   "stairs_per_km": 0.0
+  },
+  "854-3": {
+   "scale_score": 2.1,
+   "source": "estimated",
+   "knps_slope_score": 2.505,
+   "stairs_per_km": 0.0
+  },
+  "2362-1": {
+   "scale_score": 2.55,
+   "source": "official",
+   "knps_slope_score": 3.453,
+   "stairs_per_km": 4.75
+  },
+  "2362-2": {
+   "scale_score": 2.39,
+   "source": "official",
+   "knps_slope_score": 3.705,
+   "stairs_per_km": 3.23
+  },
+  "2362-3": {
+   "scale_score": 2.59,
+   "source": "estimated",
+   "knps_slope_score": 3.688,
+   "stairs_per_km": 0.0
+  },
+  "3512-1": {
+   "scale_score": 1.89,
+   "source": "official",
+   "knps_slope_score": 2.847,
+   "stairs_per_km": 0.0
+  },
+  "3512-2": {
+   "scale_score": 2.27,
+   "source": "estimated",
+   "knps_slope_score": 2.929,
+   "stairs_per_km": 0.0
+  },
+  "3512-3": {
+   "scale_score": 2.27,
+   "source": "estimated",
+   "knps_slope_score": 2.929,
+   "stairs_per_km": 0.0
+  },
+  "3512-4": {
+   "scale_score": 2.5,
+   "source": "estimated",
+   "knps_slope_score": 3.461,
+   "stairs_per_km": 0.0
+  },
+  "3512-5": {
+   "scale_score": 2.5,
+   "source": "estimated",
+   "knps_slope_score": 3.461,
+   "stairs_per_km": 0.0
+  },
+  "341-1": {
+   "scale_score": 2.39,
+   "source": "estimated",
+   "knps_slope_score": 3.209,
+   "stairs_per_km": 0.0
+  },
+  "341-3": {
+   "scale_score": 2.32,
+   "source": "estimated",
+   "knps_slope_score": 3.034,
+   "stairs_per_km": 0.0
+  },
+  "341-4": {
+   "scale_score": 2.5,
+   "source": "estimated",
+   "knps_slope_score": 3.476,
+   "stairs_per_km": 0.0
+  },
+  "341-5": {
+   "scale_score": 2.36,
+   "source": "estimated",
+   "knps_slope_score": 3.135,
+   "stairs_per_km": 0.0
+  },
+  "3504-1": {
+   "scale_score": 2.46,
+   "source": "estimated",
+   "knps_slope_score": 3.384,
+   "stairs_per_km": 0.0
+  },
+  "3504-3": {
+   "scale_score": 2.16,
+   "source": "estimated",
+   "knps_slope_score": 2.659,
+   "stairs_per_km": 0.0
+  },
+  "3504-4": {
+   "scale_score": 2.46,
+   "source": "estimated",
+   "knps_slope_score": 3.384,
+   "stairs_per_km": 0.0
+  },
+  "3504-5": {
+   "scale_score": 2.33,
+   "source": "estimated",
+   "knps_slope_score": 3.056,
+   "stairs_per_km": 0.0
+  },
+  "3004-1": {
+   "scale_score": 2.2,
+   "source": "estimated",
+   "knps_slope_score": 2.741,
+   "stairs_per_km": 0.0
+  },
+  "3004-2": {
+   "scale_score": 2.38,
+   "source": "estimated",
+   "knps_slope_score": 3.195,
+   "stairs_per_km": 0.0
+  },
+  "3004-3": {
+   "scale_score": 2.18,
+   "source": "estimated",
+   "knps_slope_score": 2.696,
+   "stairs_per_km": 0.0
+  },
+  "1782-1": {
+   "scale_score": 2.32,
+   "source": "estimated",
+   "knps_slope_score": 3.033,
+   "stairs_per_km": 0.0
+  },
+  "1782-2": {
+   "scale_score": 2.42,
+   "source": "estimated",
+   "knps_slope_score": 3.271,
+   "stairs_per_km": 0.0
+  },
+  "1782-3": {
+   "scale_score": 2.42,
+   "source": "estimated",
+   "knps_slope_score": 3.281,
+   "stairs_per_km": 0.0
+  },
+  "1782-5": {
+   "scale_score": 2.47,
+   "source": "estimated",
+   "knps_slope_score": 3.409,
+   "stairs_per_km": 0.0
+  },
+  "309-1": {
+   "scale_score": 1.93,
+   "source": "estimated",
+   "knps_slope_score": 2.113,
+   "stairs_per_km": 0.0
+  },
+  "309-2": {
+   "scale_score": 2.62,
+   "source": "estimated",
+   "knps_slope_score": 3.757,
+   "stairs_per_km": 0.0
+  },
+  "309-3": {
+   "scale_score": 2.11,
+   "source": "estimated",
+   "knps_slope_score": 2.534,
+   "stairs_per_km": 0.0
+  },
+  "309-4": {
+   "scale_score": 1.81,
+   "source": "estimated",
+   "knps_slope_score": 1.811,
+   "stairs_per_km": 0.0
+  },
+  "309-5": {
+   "scale_score": 2.25,
+   "source": "estimated",
+   "knps_slope_score": 2.874,
+   "stairs_per_km": 0.0
+  },
+  "1954-1": {
+   "scale_score": 2.23,
+   "source": "estimated",
+   "knps_slope_score": 2.812,
+   "stairs_per_km": 0.0
+  },
+  "1954-2": {
+   "scale_score": 2.56,
+   "source": "estimated",
+   "knps_slope_score": 3.624,
+   "stairs_per_km": 0.0
+  },
+  "1954-5": {
+   "scale_score": 2.42,
+   "source": "estimated",
+   "knps_slope_score": 3.281,
+   "stairs_per_km": 0.0
+  },
+  "1719-1": {
+   "scale_score": 2.5,
+   "source": "estimated",
+   "knps_slope_score": 3.478,
+   "stairs_per_km": 0.0
+  },
+  "1719-2": {
+   "scale_score": 2.65,
+   "source": "estimated",
+   "knps_slope_score": 3.831,
+   "stairs_per_km": 0.0
+  },
+  "1719-3": {
+   "scale_score": 2.65,
+   "source": "estimated",
+   "knps_slope_score": 3.831,
+   "stairs_per_km": 0.0
+  },
+  "1719-4": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.496,
+   "stairs_per_km": 0.0
+  },
+  "310-1": {
+   "scale_score": 2.53,
+   "source": "estimated",
+   "knps_slope_score": 3.554,
+   "stairs_per_km": 0.0
+  },
+  "310-2": {
+   "scale_score": 2.18,
+   "source": "estimated",
+   "knps_slope_score": 2.712,
+   "stairs_per_km": 0.0
+  },
+  "310-3": {
+   "scale_score": 2.03,
+   "source": "estimated",
+   "knps_slope_score": 2.339,
+   "stairs_per_km": 0.0
+  },
+  "310-4": {
+   "scale_score": 2.18,
+   "source": "estimated",
+   "knps_slope_score": 2.712,
+   "stairs_per_km": 0.0
+  },
+  "308-1": {
+   "scale_score": 2.26,
+   "source": "estimated",
+   "knps_slope_score": 2.886,
+   "stairs_per_km": 0.45
+  },
+  "308-2": {
+   "scale_score": 2.29,
+   "source": "estimated",
+   "knps_slope_score": 2.963,
+   "stairs_per_km": 2.18
+  },
+  "308-3": {
+   "scale_score": 2.47,
+   "source": "estimated",
+   "knps_slope_score": 3.404,
+   "stairs_per_km": 0.0
+  },
+  "2979-1": {
+   "scale_score": 2.74,
+   "source": "estimated",
+   "knps_slope_score": 4.044,
+   "stairs_per_km": 0.0
+  },
+  "2979-3": {
+   "scale_score": 2.29,
+   "source": "estimated",
+   "knps_slope_score": 2.969,
+   "stairs_per_km": 0.0
+  },
+  "2979-5": {
+   "scale_score": 2.57,
+   "source": "estimated",
+   "knps_slope_score": 3.639,
+   "stairs_per_km": 0.0
+  },
+  "2715-1": {
+   "scale_score": 2.58,
+   "source": "estimated",
+   "knps_slope_score": 3.671,
+   "stairs_per_km": 0.0
+  },
+  "2715-3": {
+   "scale_score": 2.43,
+   "source": "estimated",
+   "knps_slope_score": 3.302,
+   "stairs_per_km": 0.0
+  },
+  "2715-4": {
+   "scale_score": 2.19,
+   "source": "estimated",
+   "knps_slope_score": 2.718,
+   "stairs_per_km": 0.0
+  },
+  "2715-5": {
+   "scale_score": 2.19,
+   "source": "estimated",
+   "knps_slope_score": 2.718,
+   "stairs_per_km": 0.0
+  },
+  "3383-1": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.487,
+   "stairs_per_km": 0.0
+  },
+  "3383-2": {
+   "scale_score": 2.44,
+   "source": "estimated",
+   "knps_slope_score": 3.333,
+   "stairs_per_km": 0.0
+  },
+  "3383-4": {
+   "scale_score": 2.55,
+   "source": "estimated",
+   "knps_slope_score": 3.583,
+   "stairs_per_km": 0.0
+  },
+  "3383-5": {
+   "scale_score": 2.18,
+   "source": "estimated",
+   "knps_slope_score": 2.712,
+   "stairs_per_km": 0.0
+  },
+  "70-1": {
+   "scale_score": 2.43,
+   "source": "estimated",
+   "knps_slope_score": 3.308,
+   "stairs_per_km": 0.0
+  },
+  "70-2": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.503,
+   "stairs_per_km": 0.0
+  },
+  "70-3": {
+   "scale_score": 2.15,
+   "source": "estimated",
+   "knps_slope_score": 2.633,
+   "stairs_per_km": 0.0
+  },
+  "70-4": {
+   "scale_score": 2.32,
+   "source": "estimated",
+   "knps_slope_score": 3.045,
+   "stairs_per_km": 0.0
+  },
+  "70-5": {
+   "scale_score": 2.61,
+   "source": "estimated",
+   "knps_slope_score": 3.73,
+   "stairs_per_km": 0.0
+  },
+  "931-1": {
+   "scale_score": 2.19,
+   "source": "estimated",
+   "knps_slope_score": 2.723,
+   "stairs_per_km": 0.0
+  },
+  "931-2": {
+   "scale_score": 2.19,
+   "source": "estimated",
+   "knps_slope_score": 2.739,
+   "stairs_per_km": 0.0
+  },
+  "931-5": {
+   "scale_score": 2.25,
+   "source": "estimated",
+   "knps_slope_score": 2.863,
+   "stairs_per_km": 0.0
+  },
+  "3084-1": {
+   "scale_score": 2.12,
+   "source": "estimated",
+   "knps_slope_score": 2.56,
+   "stairs_per_km": 0.0
+  },
+  "3084-2": {
+   "scale_score": 2.17,
+   "source": "estimated",
+   "knps_slope_score": 2.683,
+   "stairs_per_km": 0.0
+  },
+  "3084-3": {
+   "scale_score": 2.28,
+   "source": "estimated",
+   "knps_slope_score": 2.939,
+   "stairs_per_km": 0.0
+  },
+  "21-1": {
+   "scale_score": 2.44,
+   "source": "estimated",
+   "knps_slope_score": 3.333,
+   "stairs_per_km": 0.0
+  },
+  "21-2": {
+   "scale_score": 2.61,
+   "source": "estimated",
+   "knps_slope_score": 3.745,
+   "stairs_per_km": 0.0
+  },
+  "21-3": {
+   "scale_score": 2.26,
+   "source": "estimated",
+   "knps_slope_score": 2.892,
+   "stairs_per_km": 0.0
+  },
+  "21-4": {
+   "scale_score": 2.3,
+   "source": "estimated",
+   "knps_slope_score": 2.989,
+   "stairs_per_km": 0.0
+  },
+  "21-5": {
+   "scale_score": 2.24,
+   "source": "estimated",
+   "knps_slope_score": 2.85,
+   "stairs_per_km": 0.0
+  },
+  "910-1": {
+   "scale_score": 2.41,
+   "source": "estimated",
+   "knps_slope_score": 3.243,
+   "stairs_per_km": 0.0
+  },
+  "910-5": {
+   "scale_score": 2.45,
+   "source": "estimated",
+   "knps_slope_score": 3.359,
+   "stairs_per_km": 0.0
+  },
+  "1946-1": {
+   "scale_score": 2.3,
+   "source": "estimated",
+   "knps_slope_score": 2.99,
+   "stairs_per_km": 0.0
+  },
+  "1946-2": {
+   "scale_score": 2.54,
+   "source": "estimated",
+   "knps_slope_score": 3.555,
+   "stairs_per_km": 0.0
+  },
+  "1946-3": {
+   "scale_score": 2.21,
+   "source": "estimated",
+   "knps_slope_score": 2.783,
+   "stairs_per_km": 0.0
+  },
+  "313-1": {
+   "scale_score": 2.0,
+   "source": "official",
+   "knps_slope_score": 2.349,
+   "stairs_per_km": 0.0
+  },
+  "313-2": {
+   "scale_score": 1.97,
+   "source": "official",
+   "knps_slope_score": 2.677,
+   "stairs_per_km": 0.42
+  },
+  "313-3": {
+   "scale_score": 2.15,
+   "source": "official",
+   "knps_slope_score": 3.712,
+   "stairs_per_km": 0.0
+  },
+  "313-5": {
+   "scale_score": 1.97,
+   "source": "official",
+   "knps_slope_score": 2.462,
+   "stairs_per_km": 0.17
+  },
+  "1787-1": {
+   "scale_score": 2.52,
+   "source": "official",
+   "knps_slope_score": 4.298,
+   "stairs_per_km": 0.69
+  },
+  "1787-2": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.492,
+   "stairs_per_km": 0.0
+  },
+  "1787-3": {
+   "scale_score": 2.4,
+   "source": "estimated",
+   "knps_slope_score": 3.22,
+   "stairs_per_km": 0.24
+  },
+  "1787-4": {
+   "scale_score": 2.46,
+   "source": "official",
+   "knps_slope_score": 3.304,
+   "stairs_per_km": 0.12
+  },
+  "1787-5": {
+   "scale_score": 2.36,
+   "source": "estimated",
+   "knps_slope_score": 3.13,
+   "stairs_per_km": 0.3
+  },
+  "3412-1": {
+   "scale_score": 2.25,
+   "source": "estimated",
+   "knps_slope_score": 2.876,
+   "stairs_per_km": 0.0
+  },
+  "3412-2": {
+   "scale_score": 2.26,
+   "source": "estimated",
+   "knps_slope_score": 2.905,
+   "stairs_per_km": 0.0
+  },
+  "3412-3": {
+   "scale_score": 2.29,
+   "source": "estimated",
+   "knps_slope_score": 2.962,
+   "stairs_per_km": 0.0
+  },
+  "3412-5": {
+   "scale_score": 2.69,
+   "source": "estimated",
+   "knps_slope_score": 3.93,
+   "stairs_per_km": 0.0
+  },
+  "1939-1": {
+   "scale_score": 2.5,
+   "source": "estimated",
+   "knps_slope_score": 3.471,
+   "stairs_per_km": 0.0
+  },
+  "1939-2": {
+   "scale_score": 2.72,
+   "source": "estimated",
+   "knps_slope_score": 4.0,
+   "stairs_per_km": 0.0
+  },
+  "1939-3": {
+   "scale_score": 2.14,
+   "source": "estimated",
+   "knps_slope_score": 2.605,
+   "stairs_per_km": 0.0
+  },
+  "1939-4": {
+   "scale_score": 2.14,
+   "source": "estimated",
+   "knps_slope_score": 2.605,
+   "stairs_per_km": 0.0
+  },
+  "2914-1": {
+   "scale_score": 2.59,
+   "source": "estimated",
+   "knps_slope_score": 3.675,
+   "stairs_per_km": 0.0
+  },
+  "2914-2": {
+   "scale_score": 2.63,
+   "source": "estimated",
+   "knps_slope_score": 3.786,
+   "stairs_per_km": 0.0
+  },
+  "2914-3": {
+   "scale_score": 2.28,
+   "source": "estimated",
+   "knps_slope_score": 2.934,
+   "stairs_per_km": 0.0
+  },
+  "2914-4": {
+   "scale_score": 2.08,
+   "source": "estimated",
+   "knps_slope_score": 2.459,
+   "stairs_per_km": 0.0
+  },
+  "2914-5": {
+   "scale_score": 2.64,
+   "source": "estimated",
+   "knps_slope_score": 3.811,
+   "stairs_per_km": 0.0
+  },
+  "1031-1": {
+   "scale_score": 2.36,
+   "source": "estimated",
+   "knps_slope_score": 3.145,
+   "stairs_per_km": 0.0
+  },
+  "1031-4": {
+   "scale_score": 2.35,
+   "source": "estimated",
+   "knps_slope_score": 3.12,
+   "stairs_per_km": 0.0
+  },
+  "750-1": {
+   "scale_score": 2.64,
+   "source": "estimated",
+   "knps_slope_score": 3.81,
+   "stairs_per_km": 0.0
+  },
+  "750-2": {
+   "scale_score": 2.7,
+   "source": "estimated",
+   "knps_slope_score": 3.957,
+   "stairs_per_km": 0.0
+  },
+  "2094-1": {
+   "scale_score": 2.61,
+   "source": "estimated",
+   "knps_slope_score": 3.74,
+   "stairs_per_km": 0.0
+  },
+  "2094-2": {
+   "scale_score": 2.78,
+   "source": "estimated",
+   "knps_slope_score": 4.145,
+   "stairs_per_km": 0.0
+  },
+  "2094-3": {
+   "scale_score": 2.64,
+   "source": "estimated",
+   "knps_slope_score": 3.805,
+   "stairs_per_km": 0.0
+  },
+  "2094-4": {
+   "scale_score": 2.83,
+   "source": "estimated",
+   "knps_slope_score": 4.268,
+   "stairs_per_km": 0.0
+  },
+  "929-1": {
+   "scale_score": 3.05,
+   "source": "official",
+   "knps_slope_score": 3.51,
+   "stairs_per_km": 1.81
+  },
+  "929-2": {
+   "scale_score": 2.75,
+   "source": "official",
+   "knps_slope_score": 2.891,
+   "stairs_per_km": 1.32
+  },
+  "929-5": {
+   "scale_score": 1.97,
+   "source": "estimated",
+   "knps_slope_score": 2.196,
+   "stairs_per_km": 0.0
+  },
+  "3495-1": {
+   "scale_score": 2.28,
+   "source": "official",
+   "knps_slope_score": 3.078,
+   "stairs_per_km": 0.2
+  },
+  "3495-3": {
+   "scale_score": 2.58,
+   "source": "official",
+   "knps_slope_score": 2.732,
+   "stairs_per_km": 0.3
+  },
+  "3495-4": {
+   "scale_score": 2.25,
+   "source": "official",
+   "knps_slope_score": 3.05,
+   "stairs_per_km": 0.4
+  },
+  "3495-5": {
+   "scale_score": 2.36,
+   "source": "official",
+   "knps_slope_score": 2.992,
+   "stairs_per_km": 0.95
+  },
+  "1959-1": {
+   "scale_score": 2.3,
+   "source": "estimated",
+   "knps_slope_score": 2.982,
+   "stairs_per_km": 0.0
+  },
+  "1959-4": {
+   "scale_score": 2.3,
+   "source": "estimated",
+   "knps_slope_score": 2.982,
+   "stairs_per_km": 0.0
+  },
+  "2380-1": {
+   "scale_score": 2.41,
+   "source": "estimated",
+   "knps_slope_score": 3.248,
+   "stairs_per_km": 0.19
+  },
+  "2380-2": {
+   "scale_score": 2.43,
+   "source": "estimated",
+   "knps_slope_score": 3.299,
+   "stairs_per_km": 0.0
+  },
+  "2380-3": {
+   "scale_score": 2.35,
+   "source": "official",
+   "knps_slope_score": 2.907,
+   "stairs_per_km": 0.29
+  },
+  "2380-4": {
+   "scale_score": 2.49,
+   "source": "official",
+   "knps_slope_score": 3.481,
+   "stairs_per_km": 0.0
+  },
+  "1938-1": {
+   "scale_score": 2.36,
+   "source": "estimated",
+   "knps_slope_score": 3.126,
+   "stairs_per_km": 0.0
+  },
+  "1938-2": {
+   "scale_score": 2.38,
+   "source": "estimated",
+   "knps_slope_score": 3.182,
+   "stairs_per_km": 0.0
+  },
+  "1938-3": {
+   "scale_score": 2.39,
+   "source": "estimated",
+   "knps_slope_score": 3.198,
+   "stairs_per_km": 0.0
+  },
+  "1938-5": {
+   "scale_score": 2.53,
+   "source": "estimated",
+   "knps_slope_score": 3.549,
+   "stairs_per_km": 0.0
+  },
+  "1788-1": {
+   "scale_score": 2.71,
+   "source": "estimated",
+   "knps_slope_score": 3.969,
+   "stairs_per_km": 0.0
+  },
+  "1788-2": {
+   "scale_score": 2.01,
+   "source": "estimated",
+   "knps_slope_score": 2.291,
+   "stairs_per_km": 0.0
+  },
+  "1788-3": {
+   "scale_score": 2.29,
+   "source": "estimated",
+   "knps_slope_score": 2.964,
+   "stairs_per_km": 0.0
+  },
+  "1788-4": {
+   "scale_score": 2.57,
+   "source": "estimated",
+   "knps_slope_score": 3.649,
+   "stairs_per_km": 0.0
+  },
+  "1788-5": {
+   "scale_score": 2.21,
+   "source": "estimated",
+   "knps_slope_score": 2.787,
+   "stairs_per_km": 0.0
+  },
+  "3469-1": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.496,
+   "stairs_per_km": 0.0
+  },
+  "3469-3": {
+   "scale_score": 2.54,
+   "source": "estimated",
+   "knps_slope_score": 3.567,
+   "stairs_per_km": 0.0
+  },
+  "3469-5": {
+   "scale_score": 2.54,
+   "source": "estimated",
+   "knps_slope_score": 3.562,
+   "stairs_per_km": 0.0
+  },
+  "1930-1": {
+   "scale_score": 2.1,
+   "source": "estimated",
+   "knps_slope_score": 2.509,
+   "stairs_per_km": 0.0
+  },
+  "1930-2": {
+   "scale_score": 2.49,
+   "source": "estimated",
+   "knps_slope_score": 3.45,
+   "stairs_per_km": 0.0
+  },
+  "1930-3": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.486,
+   "stairs_per_km": 0.0
+  },
+  "1930-4": {
+   "scale_score": 2.26,
+   "source": "estimated",
+   "knps_slope_score": 2.904,
+   "stairs_per_km": 0.0
+  },
+  "1930-5": {
+   "scale_score": 2.02,
+   "source": "estimated",
+   "knps_slope_score": 2.329,
+   "stairs_per_km": 0.0
+  },
+  "3059-1": {
+   "scale_score": 2.53,
+   "source": "estimated",
+   "knps_slope_score": 3.531,
+   "stairs_per_km": 0.0
+  },
+  "3059-2": {
+   "scale_score": 2.53,
+   "source": "estimated",
+   "knps_slope_score": 3.531,
+   "stairs_per_km": 0.0
+  },
+  "3059-3": {
+   "scale_score": 2.37,
+   "source": "estimated",
+   "knps_slope_score": 3.168,
+   "stairs_per_km": 0.0
+  },
+  "3059-4": {
+   "scale_score": 2.25,
+   "source": "estimated",
+   "knps_slope_score": 2.868,
+   "stairs_per_km": 0.0
+  },
+  "3059-5": {
+   "scale_score": 2.57,
+   "source": "estimated",
+   "knps_slope_score": 3.644,
+   "stairs_per_km": 0.0
+  },
+  "3198-1": {
+   "scale_score": 2.52,
+   "source": "estimated",
+   "knps_slope_score": 3.51,
+   "stairs_per_km": 0.0
+  },
+  "3198-2": {
+   "scale_score": 2.35,
+   "source": "estimated",
+   "knps_slope_score": 3.12,
+   "stairs_per_km": 0.0
+  },
+  "3198-3": {
+   "scale_score": 2.26,
+   "source": "estimated",
+   "knps_slope_score": 2.885,
+   "stairs_per_km": 0.0
+  },
+  "3198-4": {
+   "scale_score": 2.46,
+   "source": "estimated",
+   "knps_slope_score": 3.376,
+   "stairs_per_km": 0.0
+  },
+  "3094-1": {
+   "scale_score": 2.9,
+   "source": "estimated",
+   "knps_slope_score": 4.434,
+   "stairs_per_km": 0.0
+  },
+  "3094-4": {
+   "scale_score": 2.9,
+   "source": "estimated",
+   "knps_slope_score": 4.434,
+   "stairs_per_km": 0.0
+  },
+  "3500-1": {
+   "scale_score": 2.18,
+   "source": "official",
+   "knps_slope_score": 3.083,
+   "stairs_per_km": 0.24
+  },
+  "3500-2": {
+   "scale_score": 2.36,
+   "source": "official",
+   "knps_slope_score": 3.837,
+   "stairs_per_km": 0.46
+  },
+  "2685-1": {
+   "scale_score": 2.28,
+   "source": "estimated",
+   "knps_slope_score": 2.946,
+   "stairs_per_km": 0.0
+  },
+  "2685-2": {
+   "scale_score": 2.52,
+   "source": "estimated",
+   "knps_slope_score": 3.514,
+   "stairs_per_km": 0.0
+  },
+  "2685-3": {
+   "scale_score": 2.5,
+   "source": "estimated",
+   "knps_slope_score": 3.463,
+   "stairs_per_km": 0.0
+  },
+  "2970-1": {
+   "scale_score": 2.12,
+   "source": "estimated",
+   "knps_slope_score": 2.55,
+   "stairs_per_km": 0.0
+  },
+  "2970-2": {
+   "scale_score": 2.38,
+   "source": "estimated",
+   "knps_slope_score": 3.194,
+   "stairs_per_km": 0.0
+  },
+  "2970-3": {
+   "scale_score": 2.46,
+   "source": "estimated",
+   "knps_slope_score": 3.38,
+   "stairs_per_km": 0.0
+  },
+  "676-1": {
+   "scale_score": 2.52,
+   "source": "estimated",
+   "knps_slope_score": 3.529,
+   "stairs_per_km": 0.0
+  },
+  "676-4": {
+   "scale_score": 2.3,
+   "source": "estimated",
+   "knps_slope_score": 2.996,
+   "stairs_per_km": 0.0
+  },
+  "3095-1": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.493,
+   "stairs_per_km": 0.0
+  },
+  "3095-3": {
+   "scale_score": 2.6,
+   "source": "estimated",
+   "knps_slope_score": 3.703,
+   "stairs_per_km": 0.0
+  },
+  "3095-4": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.493,
+   "stairs_per_km": 0.0
+  },
+  "3452-1": {
+   "scale_score": 2.46,
+   "source": "estimated",
+   "knps_slope_score": 3.377,
+   "stairs_per_km": 0.0
+  },
+  "3452-3": {
+   "scale_score": 2.56,
+   "source": "estimated",
+   "knps_slope_score": 3.618,
+   "stairs_per_km": 0.0
+  },
+  "1942-1": {
+   "scale_score": 2.4,
+   "source": "estimated",
+   "knps_slope_score": 3.234,
+   "stairs_per_km": 0.0
+  },
+  "1942-2": {
+   "scale_score": 2.61,
+   "source": "estimated",
+   "knps_slope_score": 3.744,
+   "stairs_per_km": 0.0
+  },
+  "1942-3": {
+   "scale_score": 2.75,
+   "source": "estimated",
+   "knps_slope_score": 4.077,
+   "stairs_per_km": 0.0
+  },
+  "279-1": {
+   "scale_score": 2.56,
+   "source": "estimated",
+   "knps_slope_score": 3.62,
+   "stairs_per_km": 0.0
+  },
+  "279-2": {
+   "scale_score": 2.36,
+   "source": "estimated",
+   "knps_slope_score": 3.144,
+   "stairs_per_km": 0.0
+  },
+  "279-3": {
+   "scale_score": 2.33,
+   "source": "estimated",
+   "knps_slope_score": 3.068,
+   "stairs_per_km": 0.0
+  },
+  "279-4": {
+   "scale_score": 2.33,
+   "source": "estimated",
+   "knps_slope_score": 3.068,
+   "stairs_per_km": 0.0
+  },
+  "3493-1": {
+   "scale_score": 2.29,
+   "source": "estimated",
+   "knps_slope_score": 2.978,
+   "stairs_per_km": 0.0
+  },
+  "3493-3": {
+   "scale_score": 2.19,
+   "source": "estimated",
+   "knps_slope_score": 2.739,
+   "stairs_per_km": 0.0
+  },
+  "2971-1": {
+   "scale_score": 2.63,
+   "source": "estimated",
+   "knps_slope_score": 3.776,
+   "stairs_per_km": 0.0
+  },
+  "2971-3": {
+   "scale_score": 2.31,
+   "source": "estimated",
+   "knps_slope_score": 3.027,
+   "stairs_per_km": 0.0
+  },
+  "2971-4": {
+   "scale_score": 2.03,
+   "source": "estimated",
+   "knps_slope_score": 2.353,
+   "stairs_per_km": 0.0
+  },
+  "2971-5": {
+   "scale_score": 2.35,
+   "source": "estimated",
+   "knps_slope_score": 3.103,
+   "stairs_per_km": 0.0
+  },
+  "3073-1": {
+   "scale_score": 2.26,
+   "source": "estimated",
+   "knps_slope_score": 2.905,
+   "stairs_per_km": 0.0
+  },
+  "3073-2": {
+   "scale_score": 2.26,
+   "source": "estimated",
+   "knps_slope_score": 2.905,
+   "stairs_per_km": 0.0
+  },
+  "1767-1": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.484,
+   "stairs_per_km": 0.0
+  },
+  "1767-3": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.484,
+   "stairs_per_km": 0.0
+  },
+  "1767-4": {
+   "scale_score": 2.74,
+   "source": "estimated",
+   "knps_slope_score": 4.056,
+   "stairs_per_km": 0.0
+  },
+  "2598-2": {
+   "scale_score": 2.14,
+   "source": "estimated",
+   "knps_slope_score": 2.614,
+   "stairs_per_km": 0.0
+  },
+  "2598-3": {
+   "scale_score": 2.14,
+   "source": "estimated",
+   "knps_slope_score": 2.598,
+   "stairs_per_km": 0.0
+  },
+  "3486-2": {
+   "scale_score": 2.44,
+   "source": "estimated",
+   "knps_slope_score": 3.322,
+   "stairs_per_km": 0.0
+  },
+  "3486-3": {
+   "scale_score": 2.39,
+   "source": "official",
+   "knps_slope_score": 3.485,
+   "stairs_per_km": 0.0
+  },
+  "312-1": {
+   "scale_score": 2.28,
+   "source": "estimated",
+   "knps_slope_score": 2.951,
+   "stairs_per_km": 0.0
+  },
+  "312-2": {
+   "scale_score": 2.09,
+   "source": "estimated",
+   "knps_slope_score": 2.5,
+   "stairs_per_km": 0.0
+  },
+  "312-3": {
+   "scale_score": 2.45,
+   "source": "estimated",
+   "knps_slope_score": 3.342,
+   "stairs_per_km": 0.0
+  },
+  "312-4": {
+   "scale_score": 2.21,
+   "source": "estimated",
+   "knps_slope_score": 2.776,
+   "stairs_per_km": 0.0
+  },
+  "312-5": {
+   "scale_score": 2.44,
+   "source": "estimated",
+   "knps_slope_score": 3.331,
+   "stairs_per_km": 0.0
+  },
+  "2931-1": {
+   "scale_score": 2.53,
+   "source": "estimated",
+   "knps_slope_score": 3.543,
+   "stairs_per_km": 0.0
+  },
+  "2931-2": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.488,
+   "stairs_per_km": 0.0
+  },
+  "1308-1": {
+   "scale_score": 2.02,
+   "source": "official",
+   "knps_slope_score": 2.745,
+   "stairs_per_km": 0.61
+  },
+  "2358-1": {
+   "scale_score": 2.2,
+   "source": "estimated",
+   "knps_slope_score": 2.761,
+   "stairs_per_km": 0.0
+  },
+  "2358-2": {
+   "scale_score": 2.48,
+   "source": "estimated",
+   "knps_slope_score": 3.423,
+   "stairs_per_km": 0.0
+  },
+  "2358-4": {
+   "scale_score": 2.35,
+   "source": "estimated",
+   "knps_slope_score": 3.119,
+   "stairs_per_km": 0.0
+  },
+  "3499-1": {
+   "scale_score": 2.72,
+   "source": "official",
+   "knps_slope_score": 3.674,
+   "stairs_per_km": 0.0
+  },
+  "3499-3": {
+   "scale_score": 2.74,
+   "source": "official",
+   "knps_slope_score": 3.328,
+   "stairs_per_km": 0.0
+  },
+  "3499-4": {
+   "scale_score": 2.75,
+   "source": "official",
+   "knps_slope_score": 3.422,
+   "stairs_per_km": 0.24
+  },
+  "3499-5": {
+   "scale_score": 2.71,
+   "source": "official",
+   "knps_slope_score": 3.358,
+   "stairs_per_km": 0.0
+  },
+  "2605-1": {
+   "scale_score": 2.43,
+   "source": "estimated",
+   "knps_slope_score": 3.299,
+   "stairs_per_km": 0.0
+  },
+  "2605-4": {
+   "scale_score": 2.3,
+   "source": "estimated",
+   "knps_slope_score": 2.984,
+   "stairs_per_km": 0.0
+  },
+  "1752-1": {
+   "scale_score": 2.57,
+   "source": "estimated",
+   "knps_slope_score": 3.636,
+   "stairs_per_km": 0.0
+  },
+  "1752-2": {
+   "scale_score": 2.46,
+   "source": "estimated",
+   "knps_slope_score": 3.364,
+   "stairs_per_km": 0.0
+  },
+  "1752-3": {
+   "scale_score": 2.55,
+   "source": "estimated",
+   "knps_slope_score": 3.588,
+   "stairs_per_km": 0.0
+  },
+  "1752-4": {
+   "scale_score": 2.33,
+   "source": "estimated",
+   "knps_slope_score": 3.052,
+   "stairs_per_km": 0.0
+  },
+  "1752-5": {
+   "scale_score": 2.36,
+   "source": "estimated",
+   "knps_slope_score": 3.129,
+   "stairs_per_km": 0.0
+  },
+  "3010-1": {
+   "scale_score": 2.15,
+   "source": "estimated",
+   "knps_slope_score": 2.631,
+   "stairs_per_km": 0.0
+  },
+  "3010-2": {
+   "scale_score": 2.26,
+   "source": "estimated",
+   "knps_slope_score": 2.905,
+   "stairs_per_km": 0.0
+  },
+  "3010-3": {
+   "scale_score": 2.5,
+   "source": "estimated",
+   "knps_slope_score": 3.466,
+   "stairs_per_km": 0.0
+  },
+  "3010-4": {
+   "scale_score": 2.34,
+   "source": "estimated",
+   "knps_slope_score": 3.098,
+   "stairs_per_km": 0.0
+  },
+  "2229-2": {
+   "scale_score": 2.5,
+   "source": "estimated",
+   "knps_slope_score": 3.472,
+   "stairs_per_km": 0.0
+  },
+  "3461-1": {
+   "scale_score": 2.08,
+   "source": "estimated",
+   "knps_slope_score": 2.464,
+   "stairs_per_km": 0.0
+  },
+  "3461-2": {
+   "scale_score": 2.57,
+   "source": "estimated",
+   "knps_slope_score": 3.647,
+   "stairs_per_km": 0.0
+  },
+  "3461-3": {
+   "scale_score": 2.38,
+   "source": "estimated",
+   "knps_slope_score": 3.193,
+   "stairs_per_km": 0.0
+  },
+  "3461-4": {
+   "scale_score": 2.45,
+   "source": "estimated",
+   "knps_slope_score": 3.344,
+   "stairs_per_km": 0.0
+  },
+  "1961-1": {
+   "scale_score": 2.36,
+   "source": "estimated",
+   "knps_slope_score": 3.131,
+   "stairs_per_km": 0.0
+  },
+  "1961-2": {
+   "scale_score": 2.12,
+   "source": "estimated",
+   "knps_slope_score": 2.568,
+   "stairs_per_km": 0.0
+  },
+  "1961-3": {
+   "scale_score": 2.12,
+   "source": "estimated",
+   "knps_slope_score": 2.571,
+   "stairs_per_km": 0.0
+  },
+  "1961-4": {
+   "scale_score": 2.31,
+   "source": "estimated",
+   "knps_slope_score": 3.016,
+   "stairs_per_km": 0.0
+  },
+  "1961-5": {
+   "scale_score": 2.31,
+   "source": "estimated",
+   "knps_slope_score": 3.02,
+   "stairs_per_km": 0.0
+  },
+  "2731-1": {
+   "scale_score": 2.5,
+   "source": "estimated",
+   "knps_slope_score": 3.462,
+   "stairs_per_km": 0.0
+  },
+  "2731-4": {
+   "scale_score": 2.52,
+   "source": "estimated",
+   "knps_slope_score": 3.517,
+   "stairs_per_km": 0.0
+  },
+  "2731-5": {
+   "scale_score": 2.37,
+   "source": "estimated",
+   "knps_slope_score": 3.169,
+   "stairs_per_km": 0.0
+  },
+  "3003-1": {
+   "scale_score": 2.64,
+   "source": "estimated",
+   "knps_slope_score": 3.808,
+   "stairs_per_km": 0.0
+  },
+  "3003-2": {
+   "scale_score": 1.89,
+   "source": "estimated",
+   "knps_slope_score": 2.0,
+   "stairs_per_km": 0.0
+  },
+  "3056-4": {
+   "scale_score": 2.58,
+   "source": "estimated",
+   "knps_slope_score": 3.659,
+   "stairs_per_km": 0.0
+  },
+  "359-1": {
+   "scale_score": 2.55,
+   "source": "estimated",
+   "knps_slope_score": 3.594,
+   "stairs_per_km": 0.0
+  },
+  "359-2": {
+   "scale_score": 2.32,
+   "source": "estimated",
+   "knps_slope_score": 3.046,
+   "stairs_per_km": 0.0
+  },
+  "359-4": {
+   "scale_score": 2.55,
+   "source": "estimated",
+   "knps_slope_score": 3.594,
+   "stairs_per_km": 0.0
+  },
+  "359-5": {
+   "scale_score": 2.44,
+   "source": "estimated",
+   "knps_slope_score": 3.331,
+   "stairs_per_km": 0.0
+  },
+  "1952-1": {
+   "scale_score": 2.5,
+   "source": "estimated",
+   "knps_slope_score": 3.462,
+   "stairs_per_km": 0.0
+  },
+  "1952-2": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.484,
+   "stairs_per_km": 0.0
+  },
+  "1952-4": {
+   "scale_score": 2.34,
+   "source": "estimated",
+   "knps_slope_score": 3.083,
+   "stairs_per_km": 0.0
+  },
+  "1952-5": {
+   "scale_score": 2.5,
+   "source": "estimated",
+   "knps_slope_score": 3.473,
+   "stairs_per_km": 0.0
+  },
+  "363-2": {
+   "scale_score": 2.42,
+   "source": "estimated",
+   "knps_slope_score": 3.27,
+   "stairs_per_km": 0.0
+  },
+  "363-5": {
+   "scale_score": 2.25,
+   "source": "estimated",
+   "knps_slope_score": 2.864,
+   "stairs_per_km": 0.0
+  },
+  "3180-1": {
+   "scale_score": 2.12,
+   "source": "official",
+   "knps_slope_score": 3.472,
+   "stairs_per_km": 0.0
+  },
+  "3180-2": {
+   "scale_score": 2.21,
+   "source": "estimated",
+   "knps_slope_score": 2.771,
+   "stairs_per_km": 0.0
+  },
+  "3180-3": {
+   "scale_score": 2.11,
+   "source": "official",
+   "knps_slope_score": 2.988,
+   "stairs_per_km": 0.0
+  },
+  "3180-4": {
+   "scale_score": 1.93,
+   "source": "official",
+   "knps_slope_score": 2.745,
+   "stairs_per_km": 0.0
+  },
+  "3180-5": {
+   "scale_score": 2.33,
+   "source": "official",
+   "knps_slope_score": 2.482,
+   "stairs_per_km": 0.0
+  },
+  "2096-1": {
+   "scale_score": 1.95,
+   "source": "estimated",
+   "knps_slope_score": 2.157,
+   "stairs_per_km": 0.0
+  },
+  "2096-2": {
+   "scale_score": 2.31,
+   "source": "estimated",
+   "knps_slope_score": 3.009,
+   "stairs_per_km": 0.0
+  },
+  "2096-3": {
+   "scale_score": 2.23,
+   "source": "estimated",
+   "knps_slope_score": 2.815,
+   "stairs_per_km": 0.0
+  },
+  "2096-4": {
+   "scale_score": 2.22,
+   "source": "estimated",
+   "knps_slope_score": 2.809,
+   "stairs_per_km": 0.0
+  },
+  "2956-1": {
+   "scale_score": 2.22,
+   "source": "official",
+   "knps_slope_score": 2.868,
+   "stairs_per_km": 1.29
+  },
+  "2956-2": {
+   "scale_score": 2.35,
+   "source": "official",
+   "knps_slope_score": 3.197,
+   "stairs_per_km": 0.0
+  },
+  "2956-3": {
+   "scale_score": 2.11,
+   "source": "official",
+   "knps_slope_score": 2.525,
+   "stairs_per_km": 0.11
+  },
+  "2956-4": {
+   "scale_score": 2.22,
+   "source": "official",
+   "knps_slope_score": 2.868,
+   "stairs_per_km": 1.29
+  },
+  "2956-5": {
+   "scale_score": 2.17,
+   "source": "estimated",
+   "knps_slope_score": 2.686,
+   "stairs_per_km": 0.0
+  },
+  "908-1": {
+   "scale_score": 2.48,
+   "source": "estimated",
+   "knps_slope_score": 3.416,
+   "stairs_per_km": 0.35
+  },
+  "908-2": {
+   "scale_score": 2.28,
+   "source": "estimated",
+   "knps_slope_score": 2.952,
+   "stairs_per_km": 0.24
+  },
+  "908-4": {
+   "scale_score": 2.17,
+   "source": "estimated",
+   "knps_slope_score": 2.685,
+   "stairs_per_km": 0.67
+  },
+  "2251-1": {
+   "scale_score": 2.36,
+   "source": "estimated",
+   "knps_slope_score": 3.14,
+   "stairs_per_km": 0.0
+  },
+  "1177-1": {
+   "scale_score": 2.44,
+   "source": "estimated",
+   "knps_slope_score": 3.326,
+   "stairs_per_km": 0.0
+  },
+  "1177-2": {
+   "scale_score": 2.28,
+   "source": "estimated",
+   "knps_slope_score": 2.948,
+   "stairs_per_km": 0.0
+  },
+  "1177-3": {
+   "scale_score": 2.44,
+   "source": "estimated",
+   "knps_slope_score": 3.326,
+   "stairs_per_km": 0.0
+  },
+  "1177-5": {
+   "scale_score": 2.51,
+   "source": "estimated",
+   "knps_slope_score": 3.5,
+   "stairs_per_km": 0.0
+  },
+  "2963-1": {
+   "scale_score": 2.25,
+   "source": "estimated",
+   "knps_slope_score": 2.874,
+   "stairs_per_km": 0.0
+  },
+  "2963-2": {
+   "scale_score": 2.39,
+   "source": "estimated",
+   "knps_slope_score": 3.21,
+   "stairs_per_km": 0.0
+  },
+  "2963-3": {
+   "scale_score": 2.25,
+   "source": "estimated",
+   "knps_slope_score": 2.881,
+   "stairs_per_km": 0.0
+  },
+  "2963-4": {
+   "scale_score": 2.22,
+   "source": "estimated",
+   "knps_slope_score": 2.794,
+   "stairs_per_km": 0.0
+  },
+  "2963-5": {
+   "scale_score": 2.24,
+   "source": "estimated",
+   "knps_slope_score": 2.856,
+   "stairs_per_km": 0.0
+  },
+  "682-1": {
+   "scale_score": 2.79,
+   "source": "estimated",
+   "knps_slope_score": 4.16,
+   "stairs_per_km": 0.0
+  },
+  "682-2": {
+   "scale_score": 2.47,
+   "source": "estimated",
+   "knps_slope_score": 3.406,
+   "stairs_per_km": 0.0
+  },
+  "357-1": {
+   "scale_score": 2.19,
+   "source": "estimated",
+   "knps_slope_score": 2.727,
+   "stairs_per_km": 0.9
+  },
+  "357-2": {
+   "scale_score": 2.56,
+   "source": "estimated",
+   "knps_slope_score": 3.604,
+   "stairs_per_km": 0.0
+  },
+  "357-3": {
+   "scale_score": 2.36,
+   "source": "estimated",
+   "knps_slope_score": 3.133,
+   "stairs_per_km": 5.0
+  },
+  "1984-4": {
+   "scale_score": 2.16,
+   "source": "estimated",
+   "knps_slope_score": 2.656,
+   "stairs_per_km": 0.0
+  },
+  "1984-5": {
+   "scale_score": 1.92,
+   "source": "estimated",
+   "knps_slope_score": 2.07,
+   "stairs_per_km": 0.0
+  },
+  "932-1": {
+   "scale_score": 2.52,
+   "source": "estimated",
+   "knps_slope_score": 3.514,
+   "stairs_per_km": 2.22
+  },
+  "932-2": {
+   "scale_score": 1.93,
+   "source": "estimated",
+   "knps_slope_score": 2.099,
+   "stairs_per_km": 0.78
+  },
+  "932-3": {
+   "scale_score": 1.92,
+   "source": "estimated",
+   "knps_slope_score": 2.073,
+   "stairs_per_km": 0.73
+  },
+  "1728-3": {
+   "scale_score": 2.1,
+   "source": "estimated",
+   "knps_slope_score": 2.511,
+   "stairs_per_km": 0.0
+  },
+  "1728-4": {
+   "scale_score": 2.16,
+   "source": "estimated",
+   "knps_slope_score": 2.663,
+   "stairs_per_km": 0.0
+  },
+  "3046-1": {
+   "scale_score": 2.57,
+   "source": "estimated",
+   "knps_slope_score": 3.646,
+   "stairs_per_km": 0.0
+  },
+  "3046-2": {
+   "scale_score": 2.45,
+   "source": "estimated",
+   "knps_slope_score": 3.351,
+   "stairs_per_km": 0.0
+  },
+  "3046-3": {
+   "scale_score": 2.36,
+   "source": "estimated",
+   "knps_slope_score": 3.137,
+   "stairs_per_km": 0.0
+  },
+  "3046-4": {
+   "scale_score": 2.42,
+   "source": "estimated",
+   "knps_slope_score": 3.284,
+   "stairs_per_km": 0.0
+  },
+  "3046-5": {
+   "scale_score": 2.33,
+   "source": "estimated",
+   "knps_slope_score": 3.059,
+   "stairs_per_km": 0.0
+  },
+  "3489-2": {
+   "scale_score": 2.54,
+   "source": "estimated",
+   "knps_slope_score": 3.56,
+   "stairs_per_km": 0.0
+  },
+  "3489-3": {
+   "scale_score": 2.27,
+   "source": "estimated",
+   "knps_slope_score": 2.922,
+   "stairs_per_km": 0.0
+  },
+  "3489-4": {
+   "scale_score": 2.13,
+   "source": "estimated",
+   "knps_slope_score": 2.584,
+   "stairs_per_km": 0.0
+  },
+  "3171-1": {
+   "scale_score": 2.55,
+   "source": "estimated",
+   "knps_slope_score": 3.588,
+   "stairs_per_km": 0.0
+  },
+  "3087-1": {
+   "scale_score": 2.6,
+   "source": "estimated",
+   "knps_slope_score": 3.718,
+   "stairs_per_km": 0.0
+  },
+  "3087-2": {
+   "scale_score": 2.35,
+   "source": "estimated",
+   "knps_slope_score": 3.111,
+   "stairs_per_km": 0.0
+  },
+  "2960-1": {
+   "scale_score": 2.18,
+   "source": "estimated",
+   "knps_slope_score": 2.713,
+   "stairs_per_km": 0.0
+  },
+  "2960-2": {
+   "scale_score": 2.18,
+   "source": "estimated",
+   "knps_slope_score": 2.713,
+   "stairs_per_km": 0.0
+  },
+  "2960-4": {
+   "scale_score": 2.37,
+   "source": "estimated",
+   "knps_slope_score": 3.154,
+   "stairs_per_km": 0.0
+  }
+ }
+}

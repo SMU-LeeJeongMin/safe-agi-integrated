@@ -1,4 +1,4 @@
-# DTO-6 [6] Output Panel
+# DTO-6 [7] Output Panel
 # AI 서버가 앱으로 돌려주는 응답 구조를 규격 필드 그대로 표기
 # 반환 건수는 spec.RETURN_TOP_N (아이나비 확인 회신 2026-08-19 기준 Top-2)
 
@@ -18,7 +18,7 @@ from dto6.panel_common import _difficulty_text
 
 def _difficulty_tooltip(course: dict) -> str:
     """difficulty 필드 설명. 공단 등급제 매칭 코스에는 대조값을 덧붙임"""
-    base = "난이도 4 이상 구간이 코스 길이에서 차지하는 비중을 전체 코스 5분위로 나눈 값"
+    base = "국립공원공단 등급구분표의 경사도 기준(8, 12, 25, 32%)을 코스 고도 데이터에 적용한 점수를 전체 코스 5분위로 나눈 값 (공단 등급제 이식)"
     official = course_ref.official_of(course)
     if official:
         base += (
@@ -27,7 +27,7 @@ def _difficulty_tooltip(course: dict) -> str:
         )
     return base
 
-# ── [6] DTO-6 Output Panel ────────────────────────────────
+# ── [7] DTO-6 Output Panel ────────────────────────────────
 
 BUBBLE_COLOR = "#a3b285"
 
@@ -75,7 +75,7 @@ def _quad_bubble(title: str, blocks_html: str, columns: int = 0,
 
 def render_output_panel(scored: list[dict], response: dict, user: profile.UserProfile) -> None:
     render_panel_banner(
-        6,
+        7,
         "DTO-6 Output Panel",
         "모델 판단 결과가 아이나비 서버로 전달될 DTO-6 핵심 필드로 정리되는 과정을 보여주는 panel",
     )

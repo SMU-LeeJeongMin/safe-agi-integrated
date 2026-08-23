@@ -1,10 +1,11 @@
-# DTO-6 [5] Course Map Panel
+# DTO-6 [6] Course Map Panel
 # 추천 코스의 실제 경로와 고도 프로파일을 DTO-2 등산로망 좌표로 표기
 #
 # 지도 표기 규약
 #   정상   DTO-3 POI(cate_cd 200000) 실좌표. 앰버 원
 #   도착점 등산로망 최고 고도 노드. 회색 원. 정상과 벌어질 때만 별도 표시
 #   위험   코스 선형 근접 POI 위험 계열. 빨간 세모 (입구 세모와 동일 크기)
+#   시설   공단 탐방로 시설(계단, 교량). 노란 세모. tools/build_facilities.py 산출 asset
 #
 # POI 커버리지 (아이나비 회신 2026-08-19)
 #   119개 산 적재분이 최종이며 추가 수신 예정 없음
@@ -40,7 +41,24 @@ from dto6.panel_common import (
     _subsection,
 )
 
-# ── [5] Course Map Panel ──────────────────────────────────
+# ── [6] Course Map Panel ──────────────────────────────────
+
+# 공단 탐방로 시설(계단, 교량) 마커 색 (노란 세모)
+FACILITY_COLOR_RGB = [234, 179, 8]
+FACILITY_COLOR_HEX = "#eab308"
+
+
+@st.cache_resource(show_spinner=False)
+def _load_facilities() -> list[dict[str, Any]]:
+    """공단 시설 asset 적재 (없으면 빈 목록 — 표기가 조용히 생략됨)"""
+    from core.registry import REPO_ROOT
+
+    path = REPO_ROOT / "Dashboard" / "assets" / "poi" / "facilities.csv.gz"
+    try:
+        frame = pd.read_csv(path)
+    except Exception:
+        return []
+    return frame.to_dict("records")
 
 
 # 지도 자동 줌
@@ -71,7 +89,7 @@ def _fit_zoom(lats: list[float], lons: list[float]) -> float:
 
 def render_map_panel(scored: list[dict]) -> None:
     render_panel_banner(
-        5,
+        6,
         "Course Map Panel",
         f"추천 코스 {spec.RETURN_TOP_N}건의 실제 경로와 고도 프로파일을 "
         "DTO-2 등산로망 좌표로 그려 확인하는 panel",
@@ -149,6 +167,22 @@ def render_map_panel(scored: list[dict]) -> None:
                         f"코스에서 {item['dist_m']:,} m"),
         })
 
+    # 코스 위 공단 시설 (계단, 교량) — 국립공원 권역만 좌표가 존재
+    facilities = poi_ref.near_path(_load_facilities(), course_line, POI_ON_COURSE_M)
+    for item in facilities:
+        length = float(item.get("length_m") or 0)
+        length_text = f", 길이 {length:.0f} m" if length else ""
+        points.append({
+            "lat": item["lat"],
+            "lon": item["lon"],
+            "label": "",
+            "kind": "facility",
+            "marker": "▲",
+            "color": [*FACILITY_COLOR_RGB, 235],
+            "tooltip": (f"{item['kind']} {item['name']}{length_text}, "
+                        f"코스에서 {item['dist_m']:,} m (공단 시설)"),
+        })
+
     if has_poi and not passthrough:
         summit_note = (
             f"정상은 DTO-3 POI 실좌표입니다 ({summit['poi_summit_name']}, "
@@ -186,6 +220,16 @@ def render_map_panel(scored: list[dict]) -> None:
         legend.append(("dot-gray", "코스 도착점 (등산로망 최고 고도 노드)"))
     if hazards:
         legend.append(("icon:#c83e3e:▲", f"코스 위 위험 지점 {len(hazards)}곳 (DTO-3 POI)"))
+    if facilities:
+        stairs_count = sum(1 for item in facilities if item["kind"] == "계단")
+        bridge_count = len(facilities) - stairs_count
+        parts = []
+        if stairs_count:
+            parts.append(f"계단 {stairs_count}개소")
+        if bridge_count:
+            parts.append(f"교량 {bridge_count}개소")
+        legend.append((f"icon:{FACILITY_COLOR_HEX}:▲",
+                       f"코스 위 시설 {', '.join(parts)} (공단)"))
     # 코스 선형과 마커를 모두 담는 줌 (고정값 대신 범위에서 유도)
     fit_lats = [point["lat"] for point in points]
     fit_lons = [point["lon"] for point in points]

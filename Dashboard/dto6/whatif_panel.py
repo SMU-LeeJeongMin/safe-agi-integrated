@@ -1,4 +1,4 @@
-# DTO-6 [4] What-If Simulating Panel
+# DTO-6 [5] What-If Simulating Panel
 # 프로필 값을 바꿨을 때 추천 순위가 어떻게 달라지는지 좌우로 대비 표기
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import streamlit as st
 from components.panel_kit import render_panel_banner
 from dto6 import profile, spec
 
-# ── [4] What-If Simulating Panel ──────────────────────────
+# ── [5] What-If Simulating Panel ──────────────────────────
 
 # (라벨, 단위, (하한, 상한), step, 프로필 필드, 표기 형식)
 # 라벨은 시나리오 [4]처럼 한 줄에 들어가는 길이로 유지
@@ -46,7 +46,7 @@ def _course_status_line(label_prefix: str, course: dict) -> str:
 def render_whatif_panel(courses: list[dict], base_user: profile.UserProfile,
                         popular_low: float, popular_high: float) -> None:
     render_panel_banner(
-        4,
+        5,
         "What-If Simulating Panel",
         "개인 프로필 값을 바꿨을 때 추천 순위와 적합도가 어떻게 달라지는지 확인하는 panel",
     )

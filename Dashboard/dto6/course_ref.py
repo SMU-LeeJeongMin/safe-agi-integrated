@@ -172,3 +172,51 @@ def official_of(course: dict[str, Any]) -> dict[str, Any] | None:
     if not item or not item.get("matched"):
         return None
     return dict(item)
+
+
+# ── 공식 척도 코스 난이도 (공단 등급제 이식) ──────────────
+
+
+@st.cache_resource(show_spinner=False)
+def _load_scale() -> dict[str, Any] | None:
+    """공식 척도 난이도표 적재 (tools/build_official_scale.py 산출물)"""
+    import json
+
+    try:
+        with open(_COURSE_DIR / "official_scale.json", encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return None
+
+
+def scale_meta() -> dict[str, Any]:
+    """공식 척도 생성 정보 (교정 계수, 실측 대 추정 건수, 5분위 컷)"""
+    data = _load_scale()
+    return dict(data.get("meta") or {}) if data else {}
+
+
+def scale_of(course: dict[str, Any]) -> dict[str, Any] | None:
+    """코스 1건의 공식 척도 값
+
+    반환 필드: scale_score (공단 척도 1~5 연속값),
+    source ("official" 공단 실측 / "estimated" 경사 기준 교정 추정),
+    knps_slope_score, stairs_per_km (있을 때)
+    """
+    data = _load_scale()
+    if not data:
+        return None
+    item = (data.get("courses") or {}).get(str(course.get("course_id")))
+    return dict(item) if item else None
+
+
+def official_touch_of(course: dict[str, Any]) -> dict[str, Any] | None:
+    """코스 1건의 공단 매칭 원자료 (매칭 미성립 포함)
+
+    공단 탐방로와 일부라도 겹친 코스는 coverage와 matched 여부를 담아 반환.
+    아예 겹치지 않은 코스는 None
+    """
+    data = _load_official()
+    if not data:
+        return None
+    item = (data.get("courses") or {}).get(str(course.get("course_id")))
+    return dict(item) if item else None

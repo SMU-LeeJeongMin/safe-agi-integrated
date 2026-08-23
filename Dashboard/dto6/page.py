@@ -1,5 +1,5 @@
 # DTO-6 (산행 시작 시 코스 추천) 화면
-# 시나리오 페이지와 같은 흐름: 사이드바 상단 바 → hero 배너 → [1]부터 [6] panel
+# 시나리오 페이지와 같은 흐름: 사이드바 상단 바 → hero 배너 → [1]부터 [7] panel
 # 데이터 원천은 DTO-2 실데이터 기반 코스 참조표(Dashboard/assets/courses)이며,
 # 8/26 시연 시 safe-api 응답을 [6] 패널 자리에 연결하는 것으로 소스만 교체 예정
 #
@@ -21,6 +21,7 @@ from utils.time_utils import format_kst
 # 패널 6종 (파일 1개 = 패널 1개)
 from dto6.request_panel import render_request_panel
 from dto6.feature_engineering_panel import render_feature_panel
+from dto6.official_check_panel import render_official_panel
 from dto6.model_explanation_panel import render_model_panel
 from dto6.whatif_panel import render_whatif_panel
 from dto6.course_map_panel import render_map_panel
@@ -113,6 +114,10 @@ def render_dto6_page() -> None:
     render_anchor("dto6-feature-panel")
     st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
     render_feature_panel(scored, user, meta)
+
+    render_anchor("dto6-official-panel")
+    st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
+    render_official_panel(scored)
 
     render_anchor("dto6-model-panel")
     st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)

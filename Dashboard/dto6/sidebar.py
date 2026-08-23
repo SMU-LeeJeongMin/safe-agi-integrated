@@ -18,10 +18,11 @@ PANEL_NAV_LINKS = [
     ("화면 요약", "dto6-top"),
     ("[1] DTO-6 Request Panel", "dto6-request-panel"),
     ("[2] Course Feature Panel", "dto6-feature-panel"),
-    ("[3] Model Explanation Panel", "dto6-model-panel"),
-    ("[4] What-If Simulating Panel", "dto6-whatif-panel"),
-    ("[5] Course Map Panel", "dto6-map-panel"),
-    ("[6] DTO-6 Output Panel", "dto6-output-panel"),
+    ("[3] Official Difficulty Panel", "dto6-official-panel"),
+    ("[4] Model Explanation Panel", "dto6-model-panel"),
+    ("[5] What-If Simulating Panel", "dto6-whatif-panel"),
+    ("[6] Course Map Panel", "dto6-map-panel"),
+    ("[7] DTO-6 Output Panel", "dto6-output-panel"),
 ]
 
 DEFAULT_MOUNTAIN_NAME = "북한산"
