@@ -21,7 +21,8 @@ Phase 1 발견 → Phase 2 반영 사항
 - GPS 속도 컬럼 없음: activity_samples.gps_lat/lon → build_features가 haversine/분 계산.
 - users.age_group/gender null 정상: PERSONA 상수 fallback.
 - session_biometric_summary.hr_rest 있으면 개인 baseline 실측 우선.
-- ts는 timestamp without time zone (UTC/KST 미확정): naive 그대로 반환, 시간대 판단은 상위 레이어.
+- ts는 timestamp without time zone: naive 그대로 반환. 해석은 resample.to_utc 단일 지점에서
+  하며 **원천은 UTC로 확정**됐다(시 분포 역판정). 롤백은 SAFE_TS_TZ=kst.
 
 매핑표 (Phase 1 확정):
   DTO-1 개념        실 테이블                        컬럼
@@ -45,7 +46,7 @@ def _as_dt(v):
     ts / start_time 컬럼을 datetime으로 정규화.
     실 DB(psycopg2)는 timestamp without time zone → datetime 반환하지만,
     드라이버/문자열 저장 경우를 대비해 방어적으로 파싱. tz 정보는 부여하지 않음
-    (UTC/KST 미확정 — naive 유지, 시간대 판단은 상위 레이어).
+    (naive 유지 — 해석은 resample.to_utc 단일 지점. 원천 UTC 확정, 롤백 SAFE_TS_TZ=kst).
     """
     if v is None or isinstance(v, datetime):
         return v

@@ -1,0 +1,86 @@
+{
+  "anchor_origin": "OUTCOME_PROXY:소방청 산악사고 31,526건의 사고 시점 기상 관측 (TA·HM·WS·TD·SS). 하단(정상 기상)만 정박 — 극한기상 부재로 정점은 PENDING",
+  "n": 31526,
+  "usable": {
+    "TA": "기온 [degC]",
+    "HM": "습도 [pct]",
+    "WS": "풍속 [m/s]",
+    "TD": "이슬점 [degC]",
+    "SS": "일조 [ratio]"
+  },
+  "conditional": {
+    "RN": "강수 [mm] 유효율 6.4%"
+  },
+  "excluded": {
+    "SD": "유효 25건 — 표본 부족",
+    "VS": "단위 미규명 (p50 2000 · max 6453 — 10m 단위면 64.5km 비현실)",
+    "WC": "단위 미규명 (범위 1~97 — ℃ 아님)",
+    "GST": "**풍향 코드로 규명됨** — 고유값 16종 {2,5,7,9,11,14,16,18,20,23,25,27,29,32,34,36} 이 16방위 10°단위와 정확히 일치, corr(GST,WS)=0.082, 96.3% 의 행에서 GST>WS. 돌풍 속도가 아니다 → 위험 크기로 쓸 수 없다",
+    "WD": "방향은 위험 크기가 아니다 — 정박 대상 아님"
+  },
+  "sentinels_removed": {
+    "TA": 1,
+    "HM": 12,
+    "WS": 27,
+    "TD": 10,
+    "SS": 2144,
+    "RN": 28883
+  },
+  "baseline": {
+    "WS_p50": 2.1,
+    "WS_p95": 4.9,
+    "WS_p99": 6.6,
+    "WS_max": 14.3,
+    "TA_p05": -0.6,
+    "TA_p50": 19.4,
+    "TA_p95": 30.8,
+    "HM_p50": 55.0,
+    "HM_p95": 93.0,
+    "RN_p95_conditional": 5.5,
+    "RN_valid_ratio": 0.0643
+  },
+  "negative_result": {
+    "extreme_weather_absent": "WS p95 4.9 m/s · p99 6.6 · max 14.3. 기상청 강풍주의보 기준 14 m/s 에 p99 도 못 미친다. 산악사고는 평범한 날씨에 일어난다.",
+    "no_type_gradient": "사고종별 TA p50 18.7~21.2℃ · WS p50 1.9~2.2 m/s — 기상 변수가 종별을 가르지 않는다. case-only 표본 안에서 위험 기울기를 추출하려는 시도는 실패했다.",
+    "implication": "E2 의 weather_risk_score 정점(0.78/0.92)과 WX_RISK_THRESHOLD 는 여전히 ERA5/AWS 극한기상 사례가 필요하다. 하단(base)만 이 데이터로 교체할 수 있다."
+  },
+  "_meta": {
+    "name": "weather",
+    "anchor_origin": "OUTCOME_PROXY",
+    "license": "소방청 산악사고 현황(공공데이터) — 재배포 조건 원출처 확인 필요",
+    "bias": "case-only: 사고가 발생한 시점만 관측된 표본. 대조군(사고 없는 시점)이 없으므로 '기상이 위험을 얼마나 올리는가' 는 산출할 수 없다. 관측된 것은 '사고 시점에 어떤 기상이었나' 의 분포다.",
+    "plausibility": [
+      {
+        "label": "좌표 범위 필터 후 모집단 = accident_cluster 와 동일",
+        "ok": true,
+        "detail": "31526건"
+      },
+      {
+        "label": "센티널 제거 후에도 실제 영하가 남아 있다 (음수 전량 제거 사고 방지)",
+        "ok": true,
+        "detail": "TA < 0 인 실측 1774건"
+      },
+      {
+        "label": "컬럼 밀림 행 제거로 풍속이 물리 범위",
+        "ok": true,
+        "detail": "WS max 14.3 m/s (필터 전 101.0)"
+      },
+      {
+        "label": "겨울이 여름보다 춥다 (계절 조건부가 물리와 맞다)",
+        "ok": true,
+        "detail": "겨울 중위 2.7℃ < 여름 27.0℃"
+      },
+      {
+        "label": "습도가 백분율 범위",
+        "ok": true,
+        "detail": "2~100%"
+      },
+      {
+        "label": "⚠️ 극한기상 부재 확인 — E2 정점은 이 데이터로 정박 불가",
+        "ok": true,
+        "detail": "WS p95 4.9 · p99 6.6 m/s < 강풍주의보 14 m/s (최대 14.3 로 단 1건만 기준에 닿는다)"
+      }
+    ],
+    "plausibility_passed": true
+  }
+}

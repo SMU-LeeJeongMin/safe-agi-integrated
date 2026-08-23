@@ -50,7 +50,7 @@ import kasi_sunset as KASI
 # ── 아키타입: 어느 시나리오를 발동시키는가 ────────────────
 ARCHETYPES = [
     # 이름,                비율,  발동 시나리오, A1 최근접 목표거리(m)
-    ("on_trail",           0.28, None,  None),
+    ("on_trail",           0.18, None,  None),
     ("viewpoint_peek",     0.15, "A1",  (34.0, 52.0)),
     ("off_trail_approach", 0.10, "A1",  (14.0, 28.0)),
     ("overload_course",    0.17, "F4",  None),
@@ -68,6 +68,11 @@ ARCHETYPES = [
     #      두 대역을 나눠 배치해야 하드룰과 연속 점수가 각각 검증된다(A1 2종 배치와 동일).
     ("cluster_edge",       0.10, "A5",  (120.0, 260.0)),  # 반경 내·핵심 밖
     ("cluster_core",       0.07, "A5",  (18.0, 42.0)),    # 핵심 반경 진입 → 하드룰
+    # E2 — 기상 급변 + 사용자 이상. 곱 게이트(joint=sqrt(user·weather))라 한 축만
+    #      올려도 발동하지 않는다 → 두 축을 함께 올린 대역을 2종으로 배치한다.
+    #      목표는 e2_params 컷오프에서 역산했다(0.50 경고 / 0.70 위험).
+    ("weather_deteriorating", 0.06, "E2", None),  # 경고 대역 (joint ≈ 0.50)
+    ("weather_critical",      0.04, "E2", None),  # 위험 대역 (joint ≈ 0.71)
 ]
 
 # 전 시나리오 신호 (엔진이 스펙 합집합으로 골라 쓴다)
@@ -81,7 +86,8 @@ DYN = ["hr_mean_bpm", "hr_ratio_maxhr", "hr_z_personal", "spo2_min_pct",
        "impact_g", "impact_peak_g", "impact_recency_min",
        "no_motion_dur_min", "no_response_dur_min",
        "min_to_sunset", "expected_descent_min", "descent_speed_mpm",
-       "sunset_margin_min", "dist_to_accident_cluster_m"]
+       "sunset_margin_min", "dist_to_accident_cluster_m",
+       "weather_risk_score", "weather_deterioration_dur_min", "lightning_flag"]
 CTX = ["cumulative_min", "heat_index", "accident_prior", "age_risk_weight",
        "fitness_level", "past_load",
        "sighting_recency_h", "animal_risk_grade", "hour_of_day",
@@ -92,8 +98,34 @@ META = ["session_id", "minute_idx", "persona_name", "age", "gender", "situation"
         "clock_min", "sunset_clock_min", "twilight_end_clock_min",
         "descent_dist_m"]
 
+def _merged_anchors(ctx):
+    """정적 ANCHORS + 런타임 anchor_origin 병합.
+
+    정적 표는 '의도한 정박 상태' 이고 런타임은 '이번 실행에서 실제로 붙은 것' 이다.
+    둘이 다르면 **런타임이 진실**이므로 표시에 반영한다. 조용히 넘기면 "정박점 없는
+    값을 조용히 만들지 않는다" 는 원칙이 meta 층에서 깨진다.
+    """
+    out = dict(ANCHORS)
+    rt = dict(ctx.get("anchor_origin") or {})
+    MAP = {"hazard_poi": "A1_hazard_poi", "accident": "A1_accident",
+           "age_risk": "A1_age_risk", "trail": "A1_trail",
+           "cluster": "A5_cluster_attr"}
+    for rk, rv in rt.items():
+        sk = MAP.get(rk, rk)
+        if str(rv).startswith(("PLACEHOLDER", "PENDING")):
+            base = out.get(sk, "")
+            out[sk] = (f"⚠️ 이번 실행은 폴백: {rv}"
+                       + (f" | 정적 선언: {base}" if base else ""))
+        else:
+            out.setdefault(sk, rv)
+    return out
+
+
 ANCHORS = {
-    "A1_hazard_poi": "PLACEHOLDER (청계산 POI CATE_CD 재검증 대기)",
+    "A1_hazard_poi": ("OUTCOME_PROXY (청계산 POI 539행 → 위험 지점 43개: 명시 위험 표기 5 "
+                      "+ 추락방지 시설 38. 지정로를 실측 지점으로 평행이동해 캘리브 66m "
+                      "보존. 10차: CATE_CD 재검증 완료 — 전량 공백 확인, 이름으로 대체. "
+                      "낙석은 미정박(이름 0건))"),
     "A1_accident": "PLACEHOLDER (사고데이터 33,053행 좌표 로딩 대기)",
     "A1_age_risk": "PLACEHOLDER (연령대별 실족·추락 비율 유도 대기)",
     "F4_slope": "PLACEHOLDER:DEM 대체 고도장 (Copernicus DEM 연결 시 교체)",
@@ -101,7 +133,13 @@ ANCHORS = {
     "F4_trail_difficulty": "PENDING (trail_links×trail_nodes×mountains 유도 대기)",
     "A2_sighting": "PENDING (야생동물 출몰 데이터 미확보 — 구조 검증용)",
     "A5_cluster_attr": "MEASURED (사고 31,526행 → 439 클러스터 density·severity 결합분포)",
-    "A5_cluster_coord": "PLACEHOLDER (좌표계 불일치 — 세션 궤적 기준 배치, 실좌표 매핑 별건)",
+    "A5_cluster_coord": ("MEASURED (439 클러스터 center_lat/lon 실좌표 — A5 세션 프레임을 "
+                         "해당 좌표로 강체 평행이동. 10차: 좌표계 불일치 해소)"),
+    "A5_cluster_radius": ("MEASURED (쌍상관 밀도표 — 핵심 50m=배경 19.8배, "
+                          "최외곽 300m=2.03배. out/a1_radius_evidence.csv)"),
+    "A5_terrain": ("MEASURED (클러스터 elev_mean 46~1,803m · slope_mean_deg 중위 19.2° "
+                   "주입. 능선 기복 파장 800m 은 [PROJECT_DERIVED] — 실측인 것은 "
+                   "국소 경사 진폭이고 파장은 구조 선택이다)"),
     "A2_animal_grade": "PENDING (동물 위험등급 safe_db 부재 — 외부 확보 필요)",
     "E1_impact": "PENDING (낙상 실측 없음, 공개 낙상 3종 상업 라이선스 제외)",
     "E1_no_response": "PENDING (앱 응답 로그 없음 — iNavi 필수)",
@@ -113,6 +151,11 @@ ANCHORS = {
                          "소요시간 FW_TM/BW_TM 확인 전 배수 미적용)"),
     "F3_descent_dist": "PROJECT_DERIVED (등산로 폴리라인 호장 기준 들머리 잔여거리)",
     "F2_stress": F2P.F2_ANCHOR_STATUS,
+    "E2_weather": ("부분 정박 — 하단 OUTCOME_PROXY (사고 31,526건의 사고 시점 기상 "
+                   "관측: WS p25~p75 / 강풍주의보 14m/s = 0.086~0.221) · "
+                   "정점 PLACEHOLDER (이 데이터에 극한기상 부재 — WS p99 6.6 m/s. "
+                   "ERA5/AWS 극한기상 사례 필요). environment_logs 는 여전히 0행"),
+    "E2_lightning": "PLACEHOLDER (WMO 95·96·99 규약만 확정 — 낙뢰 관측자료 대기)",
     "max_hr": ("OFFICIAL_DERIVED:Tanaka 208−0.7·age "
                "(정본 baseline_reference.MAX_HR_METHOD, Fox 롤백 가능)"),
 }
@@ -292,6 +335,62 @@ def _session_sighting(rng, lat, lon, active):
     return np.array([slat]), np.array([slon])
 
 
+# 정상 기상 대역 [OUTCOME_PROXY · 10차 정박]
+# 소방청 산악사고 31,526건의 **사고 시점 기상 관측** 에서 풍속 사분위를 기상청
+# 강풍주의보 기준(14 m/s)으로 나눈 값. WS p25 1.2 / p75 3.1 → 0.086 / 0.221.
+# 종전 발명값 (0.05, 0.20) 과 거의 겹쳤다 — 우연히 맞았던 것이고 이제 근거가 있다.
+# ⚠️ 정점(peak 0.78/0.92)은 여전히 PLACEHOLDER — 이 데이터에 극한기상이 없다
+#    (WS p99 6.6 m/s < 강풍주의보 14). e2_params 기상 축 주석의 음성 결과 참조.
+WX_BASE_RANGE = (0.086, 0.221)
+WX_BASE_ANCHOR = "OUTCOME_PROXY:accident_weather WS p25~p75 / 강풍주의보 14m/s"
+
+
+def _session_weather(rng_w, n_min, active, name):
+    """
+    E2 기상 신호 3종 방출. 하단은 실측 정박(WX_BASE_RANGE) · 정점은 PLACEHOLDER.
+
+      weather_risk_score              기온급강하율·강수·풍속의 상류 결합값 [0,1]
+      weather_deterioration_dur_min   risk ≥ WX_RISK_THRESHOLD 연속 지속(분)
+      lightning_flag                  WMO 95·96·99 → 1.0 (하드룰 전용)
+
+    지속시간을 상태기계가 아니라 **신호로 올린다** — E1 에서 확립하고 F3 가 계승한
+    원칙. 분단위 오라클이 상태 없이 그대로 표현한다.
+
+    lightning_flag 는 하드룰이 __max 를 참조하므로 dynamic 이어야 한다(E2 는 처음부터
+    required_dynamic 에 두었다 — 8차 F3 의 context 오분류 사고를 반복하지 않는다).
+
+    래치 규약: 임계 미달 분에서 지속을 0 으로 리셋한다. 누적만 하면 일시 악화가
+    영구히 남아 후반 전 구간이 위험으로 읽힌다.
+    """
+    base = np.clip(rng_w.uniform(*WX_BASE_RANGE) + rng_w.normal(0, 0.02, n_min),
+                   0.0, 1.0)
+    if active != "E2":
+        return base, np.zeros(n_min), np.zeros(n_min)
+
+    # 악화 개시 시점 — 세션 중반. 초반은 정상 대역이어야 등급 분포가 단조감소한다.
+    t0 = int(rng_w.integers(int(n_min * 0.35), int(n_min * 0.60)))
+    peak = 0.92 if name == "weather_critical" else 0.78
+    ramp = np.linspace(0.0, 1.0, max(n_min - t0, 1)) ** 0.7
+    risk = base.copy()
+    risk[t0:] = np.clip(base[t0:] + (peak - base[t0:]) * ramp, 0.0, 1.0)
+
+    # 지속 래치
+    import e2_params as _E2P
+    over = risk >= _E2P.WX_RISK_THRESHOLD
+    dur, run = np.zeros(n_min), 0.0
+    for i in range(n_min):
+        run = run + 1.0 if over[i] else 0.0
+        dur[i] = run
+
+    # 낙뢰는 위험 대역 세션의 후반 일부에만. 하드룰(level ≥ 2) 단독 검증용이라
+    # 연속 점수에는 넣지 않는다(이중 계산 방지).
+    lit = np.zeros(n_min)
+    if name == "weather_critical" and rng_w.random() < 0.5:
+        ls = int(rng_w.integers(max(n_min - 6, t0), n_min - 1))
+        lit[ls:ls + int(rng_w.integers(1, 4))] = 1.0
+    return risk, dur, lit
+
+
 def _fitness_level(rng, age, past_load):
     """
     ⚠️ PENDING 대체 유도: 국민체력100 체력분포 확인 전까지 연령 감쇠 + 개인차.
@@ -312,6 +411,12 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
     trail_lon0 = float(ctx["trail_lon"][0])
     tlat, tlon = ctx["trail_lat"], ctx["trail_lon"]
     trail_arc = _trail_arc_length(tlat, tlon)
+    # accident_density 정규화 상한 — **사고점 분포에서 유도한다.**
+    # 종전 상수 A1S.ACC_DENSITY_CAP(18.0)은 위험 POI 2개(사고점 66)에 맞춘 값인데,
+    # 10차에 실측 POI 43개(사고점 804)로 늘면서 원시 밀도 p99 가 89 까지 올라갔다.
+    # 상수를 그대로 두면 **전 분의 17%가 1.0 으로 포화**해 축이 구별력을 잃는다.
+    # 앵커가 바뀌면 자동으로 따라오게 로더가 유도한 값을 쓴다.
+    acc_cap = float(ctx.get("acc_density_cap") or A1S.ACC_DENSITY_CAP)
     focus = [f.upper() for f in (focus or [])]
     probs = np.array([a[1] for a in ARCHETYPES], float)
     if focus:
@@ -382,17 +487,59 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             # 클러스터 배치 목표거리로만 쓴다(A1 의 POI 접근 목표거리와 의미가 다르다).
             trk_target = None if active == "A5" else target_rng
             lat, lon = A1S.build_track(rng, ctx, (name, active, trk_target), n_min)
-            alt = A1S.altitude_field(lat, lon, ctx["hz_lat"], ctx["hz_lon"], trail_lon0)
+
+            # ── A5 실좌표 정박 (10차) ──
+            # A5 아키타입 세션은 **세션 로컬 프레임 전체**(궤적·지정로·위험 POI·사고점)를
+            # 실측 사고 클러스터 중심으로 강체 평행이동한다. 궤적만 옮기면 지정로·POI 가
+            # 청계산 대체 프레임에 남아 off_trail_dist_m·dist_to_hazard_m 가 수십 km 로
+            # 튄다. 반대로 클러스터만 실좌표로 두면 emit 되는 user_lat/user_lon 과
+            # dist_to_accident_cluster_m 이 서로 모순되는 값이 된다(프레임 불일치).
+            # 강체 이동이면 내부 상대 기하가 전부 보존되므로 A1 축의 실현값이 유지된다.
+            # 잔차: 위도 0.24° 이동(청계산 37.44° → 북한산 37.69°)으로 cos(lat) 이
+            #       0.4% 변해 동서 방향 거리에 0.4% 미만 오차가 남는다. 등급 컷 대비
+            #       무시 가능하며, 아래 회귀 테스트로 확인한다.
+            rng_a5 = np.random.default_rng((int(seed) * 1_000_003 + sid) ^ 0xA5A5)
+            f_hz_lat, f_hz_lon = ctx["hz_lat"], ctx["hz_lon"]
+            f_tr_lat, f_tr_lon = ctx["trail_lat"], ctx["trail_lon"]
+            f_ac_lat, f_ac_lon = ctx["acc_lat"], ctx["acc_lon"]
+            f_lon0 = trail_lon0
+            cl_real = (A1S.sample_cluster_full(rng_a5, ctx,
+                                               high_density=(name == "cluster_core"))
+                       if active == "A5" else None)
+            if cl_real is not None:
+                cl_d_attr, cl_s_attr, r_lat, r_lon, r_elev, r_slope, r_mtn = cl_real
+                cl_target = float(rng_a5.uniform(*target_rng))
+                lat_pre, lon_pre = lat, lon
+                lat, lon = A1S.shift_track_to(lat, lon, r_lat, r_lon, cl_target, rng_a5)
+                # 실제 적용된 이동량 = 평행이동이므로 어느 인덱스로 재도 같다.
+                shift_lat = float(lat[0]) - float(lat_pre[0])
+                shift_lon = float(lon[0]) - float(lon_pre[0])
+                f_hz_lat, f_hz_lon = f_hz_lat + shift_lat, f_hz_lon + shift_lon
+                f_tr_lat, f_tr_lon = f_tr_lat + shift_lat, f_tr_lon + shift_lon
+                f_ac_lat, f_ac_lon = f_ac_lat + shift_lat, f_ac_lon + shift_lon
+                f_lon0 = f_lon0 + shift_lon
+                cl_lat, cl_lon = r_lat, r_lon
+                # 실측 고도·경사 주입. 종단경사는 클러스터 slope_mean_deg 의 tan.
+                # 439 클러스터 실측 분포: 중위 19.2° · p75 25.0° · p90 29.2° · 최대 50.5°
+                # → a5_params SLOPE_LO=25(p75) / SLOPE_HI=50(관측 상한) 과 정합.
+                #   종전 대체값 ALT_GRADE=0.10(5.7°) 은 이 대역에 못 닿아 A5 경사축이
+                #   영구 미발동이었다(F2 altitude_m XFAIL 과 같은 유형의 사각).
+                f_base_alt, f_grade = r_elev, float(np.tan(np.radians(r_slope)))
+            else:
+                f_base_alt, f_grade = None, None
+
+            alt = A1S.altitude_field(lat, lon, f_hz_lat, f_hz_lon, f_lon0,
+                                     base_alt_m=f_base_alt, grade=f_grade)
 
             # ── A1 공간 신호 ──
-            dist, _, hztype = nearest_hazard(lat, lon, ctx["hz_lat"], ctx["hz_lon"],
+            dist, _, hztype = nearest_hazard(lat, lon, f_hz_lat, f_hz_lon,
                                              ctx["hz_type"])
-            off = point_to_polyline_dist_m(lat, lon, ctx["trail_lat"], ctx["trail_lon"])
+            off = point_to_polyline_dist_m(lat, lon, f_tr_lat, f_tr_lon)
             slope = slope_deg_from_track(lat, lon, alt)
             appr = approaching_flag_from_dist(dist)
-            dens = accident_density(lat, lon, ctx["acc_lat"], ctx["acc_lon"],
+            dens = accident_density(lat, lon, f_ac_lat, f_ac_lon,
                                     radius_m=A1S.ACC_RADIUS_M,
-                                    cap=A1S.ACC_DENSITY_CAP)
+                                    cap=acc_cap)
             agew = float(age_risk_weight(age, ctx["age_risk_table"])[0])
 
             # ── A5 공간 신호 ──
@@ -403,14 +550,18 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             #    신호(생체·일몰·부하)가 밀려서 **타 시나리오의 등급 분포가 바뀐다.**
             #    실제로 F3 단조감소가 깨졌다(지금 하산 1.08% < 즉시 하산 1.22%).
             #    세션별 독립 스트림을 파생해 기존 시나리오의 실현값을 보존한다.
-            rng_a5 = np.random.default_rng((int(seed) * 1_000_003 + sid) ^ 0xA5A5)
-            cl_target = (float(rng_a5.uniform(*target_rng)) if active == "A5"
-                         else float(rng_a5.uniform(*A1S.CLUSTER_FAR_RANGE_M)))
-            cl_lat, cl_lon = A1S.place_session_cluster(rng_a5, lat, lon, cl_target)
+            # rng_a5 는 위 실좌표 정박 블록에서 이미 파생했다(세션별 독립 스트림).
+            # cl_real 이 없는 경로(비-A5 세션 · 좌표 없는 구 앵커)는 9차 동작을 그대로
+            # 유지한다 — 합성 배치 + 속성 독립 추출. 추첨 순서를 보존해 기존 세션의
+            # 실현값이 바뀌지 않게 분기 안에 가둔다.
+            if cl_real is None:
+                cl_target = (float(rng_a5.uniform(*target_rng)) if active == "A5"
+                             else float(rng_a5.uniform(*A1S.CLUSTER_FAR_RANGE_M)))
+                cl_lat, cl_lon = A1S.place_session_cluster(rng_a5, lat, lon, cl_target)
+                cl_d_attr, cl_s_attr = A1S.sample_cluster_attrs(
+                    rng_a5, ctx, high_density=(name == "cluster_core"))
             cl_dist, _, _ = nearest_hazard(lat, lon,
                                            np.array([cl_lat]), np.array([cl_lon]))
-            cl_d_attr, cl_s_attr = A1S.sample_cluster_attrs(
-                rng_a5, ctx, high_density=(name == "cluster_core"))
             # ⚠️ density·severity 를 무조건 방출하면 A5 가 '근접' 없이 발동한다.
             #    검산: prox=0 이어도 0.25·1.000 + 0.10·0.893 = 0.339 > 주의컷 0.25.
             #    F2 결함 ⑩(단일 축 단독으로 상위 등급)과 같은 유형이다.
@@ -552,7 +703,15 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
 
             # ── F3 신호 (일몰 → 하산 권고) ──
             # ① 들머리까지 잔여거리: 최근접 등산로 노드의 호장 + 복귀(이탈) 거리
-            _, j_tv, _ = nearest_hazard(lat, lon, tlat, tlon)
+            # ⚠️ **반드시 f_tr_* (이동된 지정로)** 를 써야 한다. 10차에 A5 세션 프레임을
+            #    실좌표로 평행이동하면서 궤적(lat/lon)만 옮기고 여기서 tlat/tlon(미이동)
+            #    을 그대로 참조해 **F3 잔여거리가 전 세션 상수로 붕괴했다.**
+            #    설악산으로 옮긴 세션은 청계산 지정로 전 노드가 125km 등거리라
+            #    argmin 이 끝점에 고정되고, descent_dist 가 trail_arc[-1]=4,218m 로
+            #    박혀 expected_descent_min 이 2배로 부풀었다(42.6 → 81.5분).
+            #    F3 는 READY 이므로 오염된 피처가 학습에 그대로 들어갔다.
+            #    trail_arc 는 호장이므로 평행이동에 불변 — 인덱스만 바로잡으면 된다.
+            _, j_tv, _ = nearest_hazard(lat, lon, f_tr_lat, f_tr_lon)
             descent_dist = trail_arc[np.asarray(j_tv, int)] + off
             # ② 관측 하산 속도(최근 N분 평활) — 급감속 조기 포착용 보조 신호
             #    speed[0] 은 차분 구조상 무조건 0 이다(관측 없음 ≠ 정지) → 인공물 제거.
@@ -598,7 +757,50 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             min_to_sunset = dark_eff_clock - clock
             # 하드룰·오라클이 쓰는 정본 margin — 상류에서 1회만 정의한다
             sunset_margin = min_to_sunset - expected_descent
+            # 감사 기록 — 선언만 되어 있고 **쓰는 곳이 없었다**(10차 검토 지적).
+            # F3 하드룰과 같은 경계(margin ≤ 0 = 일몰 전 하산 불가)로, F3 가 아닌
+            # 아키타입에서 우발적으로 위험 대역에 든 건수를 센다. 이 값이 비어 있어서
+            # 'F3 즉시 하산의 대부분이 타 아키타입에서 나온다' 는 사실이 안 보였고,
+            # 실제로 A5 실좌표 정박 때 F3 잔여거리 붕괴를 놓치는 데 기여했다.
+            if active != "F3" and bool(np.any(sunset_margin <= 0.0)):
+                f3_incidental[name] = f3_incidental.get(name, 0) + 1
 
+
+            # ── E2 신호: 기상 급변 + 사용자 이상 ──
+            # 세션 전용 독립 스트림. 공용 rng 를 쓰면 기존 10 아키타입의 추첨이 밀린다
+            # (9차에 A5 추첨이 F3 분포를 깨뜨린 그 사고).
+            rng_e2 = np.random.default_rng([int(seed), 0xE2, sid])
+            wx_risk, wx_dur, lightning = _session_weather(rng_e2, n_min, active, name)
+            if active == "E2":
+                # 목표 joint 를 컷오프에서 역산해 생체 축을 배정한다(하드코딩 금지).
+                #   하산 권고 ← 기상 급변 O · 사용자 이상은 **임계 미달**(gate 1)
+                #              hr_z 2.5 < HR_Z_THRESHOLD 3.0, no_motion 2 < 3.0
+                #              → 하드룰 미발동, 컷오프로만 판정 = level 2 대역 확보
+                #   E-Call    ← 2축 동시(gate 2) → 하드룰 level ≥ 3
+                # ⚠️ 종전 hz_t=3.0 은 임계와 정확히 같아 deteriorating 이 전부 gate 2 로
+                #    올라갔고 level 2 가 통째로 비었다(E-Call 2.12% > 하산권고 0.00%).
+                crit = (name == "weather_critical")
+                hz_t, nm_t = (4.5, 5.0) if crit else (2.5, 2.0)
+                # 생체 이상은 기상 악화와 동시에 시작하지 않는다. 악화가 심해진 뒤
+                # 따라온다 — critical 은 악화 구간 후반 40% 에서만 2축 동시(gate 2)가
+                # 성립하게 두어 E-Call 공급을 줄인다. 종전에는 악화 전 구간이 gate 2 로
+                # 올라가 E-Call(1.01%)이 하산권고(0.19%)를 역전했다.
+                on = wx_dur > 0
+                if crit:
+                    thr = np.max(wx_dur) * 0.60
+                    on = wx_dur >= max(thr, 1.0)
+                # ⚠️ 잡음·상한을 **악화 구간에만** 건다. 전 구간에 걸면 E2 세션이
+                #    다른 아키타입과 구별되는 지문이 생긴다(10차 검토 지적).
+                #    종전 np.maximum(hr_z, where(on,hz_t,hr_z)+noise) 는 비악화 분에도
+                #    max(0, N(0,0.15)) ≈ +0.06 의 **양수 전용** 편향을 넣었고,
+                #    np.minimum(..., maxhr*0.58) 은 비악화 분까지 0.58 로 잘라
+                #    hr_ratio_maxhr ≤ 0.58 하나로 E2 세션이 100% 식별됐다.
+                _nz = rng_e2.normal(0, 0.15, n_min)          # draw 수 보존
+                hr_z = np.where(on, np.maximum(hr_z, hz_t + _nz), hr_z)
+                no_motion = np.maximum(no_motion, np.where(on, nm_t, 0.0))
+                # hr 은 과부하존(ratio 0.6) 아래로 유지 — F1 경고 대역에 들어가지 않게.
+                # 상한은 부스트가 걸린 분에만 적용한다(비악화 분은 정상 산행 심박).
+                hr = np.where(on, np.minimum(hr + 6.0, maxhr * 0.58), hr)
 
             for t in range(n_eff):
                 w.writerow({
@@ -642,6 +844,9 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                     "expected_descent_min": round(float(expected_descent[t]), 2),
                     "descent_speed_mpm": round(float(desc_speed[t]), 2),
                     "sunset_margin_min": round(float(sunset_margin[t]), 2),
+                    "weather_risk_score": round(float(wx_risk[t]), 4),
+                    "weather_deterioration_dur_min": round(float(wx_dur[t]), 1),
+                    "lightning_flag": float(lightning[t]),
                     "cumulative_min": t,
                     "heat_index": round(heat, 2),
                     "accident_prior": round(acc_prior, 4),
@@ -664,14 +869,28 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             "distribution_requirement": ("면제(보강셋 — 의도적 편향)" if focus
                                         else "등급 분포 단조감소 적용"),
             "a1_profile": AP.A1_PROFILE,
-            "label_origin": "SCENARIO_VIRTUAL", "anchor_origin": ANCHORS,
-            **_scenario_status(cols)}
+            "label_origin": "SCENARIO_VIRTUAL",
+            # ⚠️ 정적 ANCHORS 만 실으면 **앵커 파일이 없어도 meta 가 MEASURED 라고
+            #    말한다.** hazard_poi.json / accident_cluster_anchor.json 을 지우고
+            #    돌리면 A5 등급이 99.21/0/0.79/0 로 붕괴하는데 meta 는 그대로였다
+            #    (10차 검토 지적). 로더 런타임 상태를 병합해 폴백을 드러낸다.
+            "anchor_origin": _merged_anchors(ctx),
+            "anchor_runtime": dict(ctx.get("anchor_origin") or {}),
+            "anchor_fallback": sorted(
+                k for k, v in (ctx.get("anchor_origin") or {}).items()
+                if str(v).startswith(("PLACEHOLDER", "PENDING"))),
+            **_scenario_status(cols, ctx)}
     json.dump(meta, open(os.path.splitext(out_csv)[0] + "_meta.json", "w",
                          encoding="utf-8"), ensure_ascii=False, indent=2)
     return out_csv, meta
 
 
-def _scenario_status(emitted_cols):
+# 시나리오 → 그 시나리오의 판정을 좌우하는 런타임 앵커 키.
+# 이 앵커가 폴백이면 라벨의 근거가 사라지므로 READY 에서 내린다.
+ANCHOR_GATE = {"A5": ("accident_cluster",), "A1": ("hazard_poi",)}
+
+
+def _scenario_status(emitted_cols, geo_ctx=None):
     """시나리오 상태를 scenario_spec 에서 유도한다.
 
     [결함 수정] 이 목록은 8차부터 문자열 리터럴로 박혀 있었다. 그래서 A5 를 추가했을 때
@@ -694,10 +913,30 @@ def _scenario_status(emitted_cols):
             ready.append(sid)
         else:
             structural.append(sid)
+    # ── 앵커 게이트 (10차 검토 지적) ──
+    # 종전에는 READY 를 **방출된 컬럼**만 보고 정했다. 그래서 앵커 파일이 없어
+    # PLACEHOLDER 로 폴백한 실행에서도 A5 가 ready_for_training 에 남았고,
+    # 등급 분포가 99.21/0/0.79/0 로 붕괴한 학습셋이 '투입 가능' 으로 표시됐다.
+    # 컬럼이 나온다는 것과 근거가 있다는 것은 다르다 — 후자를 여기서 본다.
+    # ⚠️ 파라미터명이 geo_ctx 인 이유: 위 루프의 `dyn, ctx = spec.signals()` 가
+    #    같은 이름을 가려서, ctx 로 받으면 여기서 **신호 목록**을 읽는다(조용히 무동작).
+    rt = dict((geo_ctx or {}).get("anchor_origin") or {})
+    gated = {}
+    for sid, keys in ANCHOR_GATE.items():
+        if sid not in ready:
+            continue
+        bad = [k for k in keys
+               if str(rt.get(k, "")).startswith(("PLACEHOLDER", "PENDING"))]
+        if bad:
+            gated[sid] = [f"{k}={rt.get(k)}" for k in bad]
+    for sid in gated:
+        ready.remove(sid)
+        structural.append(sid)
     order = list(SS.REGISTRY)
     key = lambda v: order.index(v)
     return {"ready_for_training": sorted(ready, key=key),
             "structural_only": sorted(structural, key=key),
+            "anchor_gated": {k: gated[k] for k in sorted(gated, key=key)},
             "signals_not_emitted": {k: missing[k] for k in sorted(missing, key=key)}}
 
 

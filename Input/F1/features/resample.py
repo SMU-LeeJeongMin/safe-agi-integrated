@@ -6,15 +6,45 @@
 """
 from datetime import datetime, timedelta, timezone
 import math
+import os
 
 KST = timezone(timedelta(hours=9))
 UTC = timezone.utc
 
+# ── 원천 timestamp 시간대 ─────────────────────────────────────────
+# safe_db 는 timestamp without time zone 이라 저장 형태만으로는 판별되지 않는다.
+# env='real' 기준 시(hour) 분포로 역판정했다 — 산행이 주간 활동이라는 사실을 이용해
+# 겹치지 않는 두 대역(09~17 = KST 주간 / 00~08 = 그것을 UTC 로 적재한 경우)을 비교.
+#
+#   heart_rate_intervals.start_time   n=44,118    09~17시  2.2%   00~08시 81.5%  ← 결정적
+#   hiking_sessions.start_time        n=45,983    09~17시 21.9%   00~08시 40.3%
+#   session_gps_tracks.ts             n=89.4M     09~17시 10.5%   00~08시 46.3%
+#
+# 산행 심박이 새벽 0~8시에 81.5% 몰릴 수 없고, +9시간 하면 09~17시가 되어 정상
+# 산행 시간대가 된다. 세 축 모두 판정 방향이 일치한다. → **원천은 UTC**.
+#
+# 종전 코드는 naive 를 KST 로 단정했고(그것도 틀린 쪽으로), 결과적으로 모든 시각이
+# 9시간 앞당겨 해석됐다. 파급은 시각에 걸리는 축에 한정된다 —
+#   F3 min_to_sunset · A2 박명 판정 · E2 기상 시각  (F1·F2·F4 는 무영향)
+# 합성 세션은 clock_min 을 자체 생성하므로 이 버그를 타지 않았고, 실측을 붙이는
+# 순간 터지는 구조였다.
+#
+# 백엔드 확인 회신이 오면 SAFE_TS_TZ 값만 바꾼다. 코드 경로는 그대로 둔다.
+SAFE_TS_TZ = os.environ.get("SAFE_TS_TZ", "utc").strip().lower()   # "utc"(확정) | "kst"(롤백)
+_SRC_TZ = {"utc": UTC, "kst": KST}
+if SAFE_TS_TZ not in _SRC_TZ:
+    raise ValueError(f"SAFE_TS_TZ 는 {tuple(_SRC_TZ)} 중 하나여야 합니다: {SAFE_TS_TZ!r}")
+SOURCE_TZ = _SRC_TZ[SAFE_TS_TZ]
+
 
 def to_utc(dt):
-    """naive/KST datetime → UTC aware."""
+    """naive datetime → UTC aware. naive 는 SOURCE_TZ 로 해석한다(기본 UTC).
+
+    tz-aware 입력은 그대로 변환한다 — stg_dto2_raw 처럼 timestamptz 컬럼이
+    섞여 있으므로(적재 규약이 두 개) aware 를 재해석하면 안 된다.
+    """
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=KST)          # 원천은 KST(UTC+0900)
+        dt = dt.replace(tzinfo=SOURCE_TZ)
     return dt.astimezone(UTC)
 
 
