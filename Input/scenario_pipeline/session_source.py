@@ -310,8 +310,14 @@ class DbSessionSource(SessionSource):
             if not cells:
                 continue
             mn = str(gd.get("mountain"))
-            got[mn] = (np.array([c[0] for c in cells], float),
-                       np.array([c[1] for c in cells], float))
+            cen = gd.get("center") or [None, None]
+            got[mn] = {
+                "lat": np.array([c[0] for c in cells], float),
+                "lon": np.array([c[1] for c in cells], float),
+                # 격자가 유효한 범위. 이 원반 밖에서는 격자가 아무 말도 하지 않는다.
+                "center": (float(cen[0]), float(cen[1])) if cen[0] is not None else None,
+                "radius_m": float(gd.get("radius_km") or 6.0) * 1000.0,
+            }
             if gd.get("coverage_confidence") == "LOW":
                 low.append(f"{mn}(점잔존 {gd.get('pts_retained_pct')}%)")
         self._grid = got
@@ -328,7 +334,7 @@ class DbSessionSource(SessionSource):
         gd = self.trail_grid()
         if gd is None:
             return None
-        n = sum(len(v[0]) for v in gd.values())
+        n = sum(len(v["lat"]) for v in gd.values())
         s = (f"MEASURED:trail_grid_all.json ({n:,}칸 · {len(gd)}개 산 · "
              f"session_gps_tracks env=real 궤적 유도 — 고도 없음)")
         low = getattr(self, "_grid_low", None) or []
@@ -434,17 +440,41 @@ class DbSessionSource(SessionSource):
                 self._off_trail_summary[session_id] = {
                     "mountain": mtn, "status": "NO_GRID"}
             else:
-                ot = D.nearest_cell_dist_m(lat, lon, cells[0], cells[1])
+                ot = D.nearest_cell_dist_m(lat, lon, cells["lat"], cells["lon"])
+                # 🔴 프레임 밖은 NaN 이다 — '이탈' 이 아니다.
+                #    격자는 산 중심 반경 R 원반에 대해서만 만들어졌다. 그 밖에서는
+                #    격자가 아무 말도 하지 않는다. 그런데도 거리를 내면
+                #    실측 화왕산 세션처럼 **246km** 가 나오고, 그것이 '최대 이탈'
+                #    로 읽힌다. GPS 글리치거나 이동 구간이지 이탈이 아니다.
+                #    (세션 span 정책은 시간으로만 자르고 공간으로는 안 자른다)
+                #    윈도우 엔진이 원값으로 mean·std 를 내므로 한 점이 그 창의
+                #    통계를 통째로 망가뜨린다. 학습셋에 넣으면 안 된다.
+                n_out = 0
+                if cells["center"] is not None:
+                    dc = D.nearest_cell_dist_m(
+                        lat, lon, np.array([cells["center"][0]]),
+                        np.array([cells["center"][1]]))
+                    outside = dc > cells["radius_m"]
+                    n_out = int(outside.sum())
+                    if n_out:
+                        ot = np.where(outside, np.nan, ot)
                 spatial["off_trail_dist_m"] = ot
                 # 이 세션의 궤적이 실제로 격자 위에 있었는가 — 매 실행 기록.
-                self._off_trail_summary[session_id] = {
-                    "mountain": mtn,
-                    "p50_m": round(float(np.percentile(ot, 50)), 1),
-                    "p95_m": round(float(np.percentile(ot, 95)), 1),
-                    "max_m": round(float(ot.max()), 1),
-                    # 등산로 위로 볼 수 있는 폭(격자 10m + GPS 오차) 안에 든 비율
-                    "on_trail_pct": round(100.0 * float((ot <= 30.0).mean()), 1),
-                }
+                # 빌드 시점 점 잔존율은 세션 성능을 예측하지 못했다. 이쪽이 근거다.
+                ok = ot[~np.isnan(ot)]
+                rec = {"mountain": mtn, "n_min": int(len(ot)),
+                       "n_outside_frame": n_out}
+                if len(ok):
+                    rec.update({
+                        "p50_m": round(float(np.percentile(ok, 50)), 1),
+                        "p95_m": round(float(np.percentile(ok, 95)), 1),
+                        "max_m": round(float(ok.max()), 1),
+                        # 등산로 위로 볼 수 있는 폭(격자 10m + GPS 오차) 안에 든 비율
+                        "on_trail_pct": round(100.0 * float((ok <= 30.0).mean()), 1),
+                    })
+                else:
+                    rec["status"] = "ALL_OUTSIDE_FRAME"
+                self._off_trail_summary[session_id] = rec
         if g.get("accident_cluster"):
             nc = D.nearest_cluster(lat, lon, ctx.get("cl_geo"), ctx.get("cl_joint"),
                                    r_outer=A5P.R_CLUSTER_OUTER)

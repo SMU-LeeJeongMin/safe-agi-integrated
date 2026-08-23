@@ -381,6 +381,34 @@ def main():
         # (f) 빈 격자는 NaN 으로 (조용히 0 이 되지 않는다)
         e = _D.nearest_cell_dist_m(lat_t, lon_t, _np.array([]), _np.array([]))
         check(bool(_np.isnan(e).all()), "(f) 빈 격자 → NaN (0 아님)")
+
+        # (g) 🔴 프레임 밖은 NaN — '최대 이탈' 이 아니다
+        #     실측: 화왕산 세션에서 max 246,806m(246km) 가 나왔다. 세션 span
+        #     정책은 시간(720분)으로만 자르고 공간으로는 안 자르므로, GPS
+        #     글리치나 이동 구간이 그대로 들어온다. 격자는 산 중심 반경 R
+        #     원반에 대해서만 만들어졌고 그 밖에서는 아무 말도 하지 않는다.
+        #     윈도우 엔진이 원값으로 mean·std 를 내므로 한 점이 그 창의 통계를
+        #     통째로 망가뜨린다 — 학습셋에 들어가면 안 된다.
+        with open(os.path.join(d3, "trail_grid_all.json"), "w",
+                  encoding="utf-8") as f:
+            _j3.dump({"mountains": ["북한산"], "grids": [
+                {"mountain": "북한산", "center": [37.66, 126.98],
+                 "radius_km": 6.0, "cells": cells}]}, f, ensure_ascii=False)
+        fr = SS.DbSessionSource(engine=None, session_ids=["s"], data_dir=d3,
+                                session_mountain={"s": "북한산"})
+        f1g = _make_f1_rows(fr, at=(37.6605, 126.9803))
+        for r in f1g[-3:]:                       # 결함 주입 — 부산 좌표
+            r["user_lat"], r["user_lon"] = 35.18, 129.07
+        vg = [r["off_trail_dist_m"] for r in fr.rows_from_f1("s", f1g, meta3)]
+        check(all(x == "" for x in vg[-3:]),
+              "(g) 프레임 밖(246km) → 빈칸", f"마지막 3분 {vg[-3:]}")
+        check(all(isinstance(x, float) for x in vg[:-3]),
+              "(g) 프레임 안은 그대로 숫자 — 전부 버리지 않는다")
+        rec = fr._off_trail_summary["s"]
+        check(rec.get("n_outside_frame") == 3,
+              "(g) 프레임 밖 분 수를 보고에 남긴다", f"{rec.get('n_outside_frame')}건")
+        check(rec.get("max_m", 1e9) < 1000.0,
+              "(g) max_m 이 글리치에 오염되지 않는다", f"max {rec.get('max_m')}m")
     finally:
         _sh3.rmtree(tmp3, ignore_errors=True)
 
