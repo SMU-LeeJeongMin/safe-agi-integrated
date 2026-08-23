@@ -12,8 +12,20 @@ from components.panel_kit import (
     render_panel_banner,
     render_subsection,
 )
-from dto6 import profile, spec
+from dto6 import course_ref, profile, spec
 from dto6.panel_common import _difficulty_text
+
+
+def _difficulty_tooltip(course: dict) -> str:
+    """difficulty 필드 설명. 공단 등급제 매칭 코스에는 대조값을 덧붙임"""
+    base = "난이도 4 이상 구간이 코스 길이에서 차지하는 비중을 전체 코스 5분위로 나눈 값"
+    official = course_ref.official_of(course)
+    if official:
+        base += (
+            f". 국립공원공단 등급제 대조: 공식 점수 {official['official_score']:.2f}"
+            f" ({official['official_label']}), 선형 커버리지 {official['coverage']:.0%}"
+        )
+    return base
 
 # ── [6] DTO-6 Output Panel ────────────────────────────────
 
@@ -94,7 +106,7 @@ def render_output_panel(scored: list[dict], response: dict, user: profile.UserPr
                 ("distance_m", f"{int(course['distance_m']):,}"),
                 ("est_min", int(course["est_min"])),
                 ("difficulty", f"{int(course['difficulty'])} ({_difficulty_text(course)})",
-                 "난이도 4 이상 구간이 코스 길이에서 차지하는 비중을 전체 코스 5분위로 나눈 값"),
+                 _difficulty_tooltip(course), True),
             ],
             3,
         ))

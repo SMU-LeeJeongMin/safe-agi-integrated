@@ -132,3 +132,43 @@ def course_profile(course: dict[str, Any]) -> tuple[list[float], list[float]]:
         [float(v) for v in lines["cum_m"][start:end]],
         [float(v) for v in lines["alt"][start:end]],
     )
+
+
+# ── 국립공원공단 등급제 대조 (외부 준거) ──────────────────
+
+
+@st.cache_resource(show_spinner=False)
+def _load_official() -> dict[str, Any] | None:
+    """공단 등급제 대조표 적재 (tools/build_official_ref.py 산출물)
+
+    파일이 없으면 None. 화면은 값이 있을 때만 대조 표기를 붙이므로
+    공단 데이터 갱신 시 전처리 재실행만으로 표기가 따라감
+    """
+    import json
+
+    try:
+        with open(_COURSE_DIR / "official_knps.json", encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return None
+
+
+def official_meta() -> dict[str, Any]:
+    """공단 대조표 생성 정보 (출처, 매칭 건수, 상관)"""
+    data = _load_official()
+    return dict(data.get("meta") or {}) if data else {}
+
+
+def official_of(course: dict[str, Any]) -> dict[str, Any] | None:
+    """코스 1건의 공단 등급제 대조값. 매칭 성립 코스만 반환
+
+    반환 필드: coverage, rated_frac, official_score, official_grade,
+    official_label, knps_course_names, our_grade
+    """
+    data = _load_official()
+    if not data:
+        return None
+    item = (data.get("courses") or {}).get(str(course.get("course_id")))
+    if not item or not item.get("matched"):
+        return None
+    return dict(item)

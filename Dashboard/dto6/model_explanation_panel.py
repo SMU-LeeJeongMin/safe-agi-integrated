@@ -9,7 +9,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from components.panel_kit import render_panel_banner
-from dto6 import profile, spec
+from dto6 import course_ref, profile, spec
 from dto6.panel_common import RANK_COLORS_HEX, _subsection
 
 # ── [3] Model Explanation Panel ───────────────────────────
@@ -73,6 +73,47 @@ def render_model_panel(scored: list[dict], user: profile.UserProfile) -> None:
         "어느 정도 차이로 선정되었는지 확인합니다.",
     )
     _render_score_compare_bar(scored)
+    _render_official_check(scored)
+
+
+def _render_official_check(scored: list[dict]) -> None:
+    """코스 난이도의 외부 준거 대조 (국립공원공단 등급제)
+
+    tools/build_official_ref.py가 만든 대조표가 있고 이 산의 코스가 공단
+    탐방로와 선형 매칭된 경우에만 표기. 공원 권역 밖 산에서는 아무것도
+    그리지 않음 (값이 도착하면 코드 수정 없이 표기가 붙는 구조)
+    """
+    rows = []
+    for course in scored:
+        official = course_ref.official_of(course)
+        if official:
+            rows.append((course, official))
+    if not rows:
+        return
+    meta = course_ref.official_meta()
+    corr = meta.get("spearman_score_vs_hard4")
+    matched_count = meta.get("matched_count")
+    note = (
+        "국립공원공단 탐방로 등급제(경사도 0.286, 거리 0.196, 암릉 0.193, 노면 0.169, "
+        "소요시간 0.154 가중 합산) 공식 점수와 코스 선형을 25m 표본점으로 대조한 결과입니다. "
+        "코스명 없이 선형만으로 매칭하므로 아이나비 코스명 부재와 무관합니다."
+    )
+    if corr is not None and matched_count:
+        note += (
+            f" 매칭 전체 {matched_count}건 기준 공식 점수와 험한 구간 비중의 "
+            f"스피어만 상관 +{corr:.2f}."
+        )
+    _subsection("코스 난이도 외부 대조 (국립공원공단 등급제)", note)
+    cards = []
+    for course, official in rows:
+        our_grade = int(course.get("difficulty") or official.get("our_grade") or 0)
+        cards.append(_step_feat2_card(str(course.get("name", course["course_id"])), [
+            ("공단 공식 점수", f"{official['official_score']:.2f} ({official['official_label']})"),
+            ("우리 표기 난이도", f"{our_grade} ({spec.DIFFICULTY_LABELS.get(our_grade, '-')})"),
+            ("선형 커버리지", f"{official['coverage']:.0%}"),
+            ("공단 탐방로", ", ".join(official.get("knps_course_names") or []) or "-"),
+        ]))
+    st.markdown(f'<div class="feat2-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
 
 
 def _render_score_compare_bar(scored: list[dict]) -> None:
