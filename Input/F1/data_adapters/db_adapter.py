@@ -36,7 +36,7 @@ Phase 1 발견 → Phase 2 반영 사항
   개인 baseline      session_biometric_summary        hr_rest, hr_mean, hr_max
   세션 시간          hiking_sessions                  start_time, end_time
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 from sqlalchemy import create_engine, text
 from features.baseline_reference import get_baseline
 
@@ -58,6 +58,78 @@ def _as_dt(v):
         except ValueError:
             continue
     return None
+
+
+# ── 세션 길이 상한 (2026-08-23 db_probe3 발견) ────────────────────────────
+# 🔴 실측에 **7.9일짜리 세션**이 있다.
+#     917b927c…  심박 12,946건  2026-08-12 04:10 → 2026-08-20 02:07  span 11,397분
+#
+# 원인: hiking_sessions.end_time 이 실세션 전량 null 이라 아래 '마지막 ts' 폴백이
+#       **상시 경로**인데, 그 폴백은 신호가 끊긴 뒤 며칠 지나 다시 들어와도
+#       하나의 세션으로 묶는다. 세션 경계가 데이터에 없다.
+#
+# 그대로 두면: cumulative_min = 11,397 → rest_due_90min 이 126회 발동하고,
+#             hr_overload_5min·누적 축이 전부 무의미해진다. F1 판정이 붕괴한다.
+#
+# 처리 원칙 — **버리지 않고 자른다.**
+#   세션 앞부분은 정상적인 산행일 가능성이 높다. 통째로 버리면 귀한 실측이 사라지고,
+#   통째로 쓰면 판정이 깨진다. 그래서 **시작 시각부터 상한까지만** 취하고
+#   잘라냈다는 사실을 meta 에 남긴다(조용한 절단 금지).
+#
+# 상한 근거: 국내 당일 산행의 현실적 상한. 종주·백패킹은 이 파이프라인의 대상이
+#   아니며(F3 는 '당일 일몰 전 하산'을 전제한다), 실측 세션의 span 분포도
+#   34.5분 ~ 356.8분(5.9시간)이 정상 대역이고 11,397분이 유일한 이상치였다.
+#   ⚠️ 이 값은 [PROJECT_DERIVED] 다. 종주 세션을 다루게 되면 재검토 대상.
+SESSION_MAX_MIN = 720.0        # 12시간
+SESSION_MIN_MIN = 5.0          # 이보다 짧으면 1분 격자가 의미 없다
+
+
+def _truncate_series(series, t_end, key=lambda x: x[0]):
+    """t_end 이후 표본을 잘라낸다. 시간순 정렬 전제."""
+    if t_end is None:
+        return series
+    return [x for x in series if key(x) is not None and key(x) <= t_end]
+
+
+def apply_session_span_policy(hr, spo2, step, gps, meta):
+    """세션 길이 상한을 적용하고 결과를 meta 에 기록한다.
+
+    meta["span_policy"] 로 무슨 일이 있었는지 남긴다 — 조용히 자르면
+    '왜 이 세션만 짧지?' 를 나중에 추적할 수 없다.
+    """
+    t0, t1 = meta.get("start_time"), meta.get("end_time")
+    if t0 is None or t1 is None:
+        meta["span_policy"] = {"action": "none", "reason": "시각 미확정"}
+        return hr, spo2, step, gps, meta
+
+    span = (t1 - t0).total_seconds() / 60.0
+    meta["span_min_raw"] = round(span, 1)
+
+    if span > SESSION_MAX_MIN:
+        cut = t0 + timedelta(minutes=SESSION_MAX_MIN)
+        n_before = (len(hr), len(spo2), len(step), len(gps))
+        hr = _truncate_series(hr, cut)
+        spo2 = _truncate_series(spo2, cut)
+        step = _truncate_series(step, cut)
+        gps = _truncate_series(gps, cut)
+        meta["end_time"] = cut
+        meta["span_policy"] = {
+            "action": "truncated",
+            "reason": f"span {span:.0f}분 > 상한 {SESSION_MAX_MIN:.0f}분",
+            "cut_at": str(cut),
+            "dropped": {"hr": n_before[0] - len(hr), "spo2": n_before[1] - len(spo2),
+                        "step": n_before[2] - len(step), "gps": n_before[3] - len(gps)},
+            "note": "end_time null → '마지막 ts' 폴백이 여러 날을 한 세션으로 묶은 사례",
+        }
+    elif span < SESSION_MIN_MIN:
+        meta["span_policy"] = {
+            "action": "too_short",
+            "reason": f"span {span:.1f}분 < 하한 {SESSION_MIN_MIN:.0f}분",
+            "note": "1분 격자가 의미 없다. 호출부가 건너뛸지 판단한다(여기서 버리지 않는다).",
+        }
+    else:
+        meta["span_policy"] = {"action": "ok", "span_min": round(span, 1)}
+    return hr, spo2, step, gps, meta
 
 
 # ── 접속 (read-only 전용). 접속정보는 .env(환경변수)에서 로드. ──────────────
@@ -102,10 +174,18 @@ def load_session(engine, session_id):
         step = _load_step(conn, session_id)
         gps = _load_gps(conn, session_id)
         # end_time이 null이면 activity 마지막 ts로 세션 종료 시각 확정
+        # ⚠️ 실세션은 end_time 이 전량 null 이라 이 폴백이 상시 경로다.
+        #    폴백은 며칠 끊겼다 재개된 신호도 한 세션으로 묶으므로
+        #    바로 아래 상한 정책을 반드시 통과시킨다.
         if meta.get("end_time") is None and gps:
             meta["end_time"] = gps[-1][0]
+            meta["end_time_source"] = "fallback:gps_last_ts"
         elif meta.get("end_time") is None and hr:
             meta["end_time"] = hr[-1][0]
+            meta["end_time_source"] = "fallback:hr_last_ts"
+        else:
+            meta["end_time_source"] = "hiking_sessions.end_time"
+    hr, spo2, step, gps, meta = apply_session_span_policy(hr, spo2, step, gps, meta)
     return hr, spo2, step, gps, meta
 
 

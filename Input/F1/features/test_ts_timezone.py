@@ -21,7 +21,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-# ── 판정 근거 (safe_db env='real' 실측 시(hour) 분포) ──
+# ── 판정 근거 ① 기록 건수 분포 (safe_db env='real') ──
 #   산행이 주간 활동이라는 사실로 역판정. 겹치지 않는 두 대역을 비교한다.
 HOUR_EVIDENCE = [
     # 테이블,                       n,          09~17시, 00~08시
@@ -30,6 +30,27 @@ HOUR_EVIDENCE = [
     ("session_gps_tracks.ts",       89_357_095,   0.105,  0.463),
 ]
 DAY_BAND = range(9, 18)
+
+# ── 판정 근거 ② 걸음 **총량** 분포 (2026-08-23 db_probe3 · 독립 재확인) ──
+#   ①은 '기록이 몇 건 남았나'다. 기록 건수는 기기의 적재 주기·배치 전송에 흔들릴 수
+#   있으므로, **실제로 얼마나 걸었나**(value_steps 합계)로 따로 확인했다.
+#   두 신호가 같은 방향이면 적재 아티팩트가 아니라 실제 활동 일주기다.
+#
+#   step_intervals · env='real' · value_steps>0 · 총 1,350,253 걸음
+STEP_VOLUME_EVIDENCE = {
+    "active_band": (20, 10),        # 저장값 20시~익일 10시 (UTC 가정 시 KST 05~19시)
+    "active_share": 0.965,          # 이 대역에 걸음의 96.5%
+    "dead_share": 0.035,            # 나머지 11~19시(KST 20~04시)에 3.5%
+    "top_hours_stored": [23, 21, 22, 0, 1],      # → KST 08·06·07·09·10시
+    "bottom_hours_stored": [13, 12, 11],         # → KST 22·21·20시
+    "total_steps": 1_350_253,
+    "source": "db_probe3 [B1] 2026-08-23",
+}
+# ⚠️ 같은 조사에서 심박(B2)·긴급트리거(B3)도 봤으나 판정력이 없었다.
+#    심박: 24시간 착용이 아니라 **세션 구간만** 기록돼 수면 심박이 관측되지 않는다
+#          (전 시각 평균 110~135bpm = 전부 운동 구간). 시간대 판별에 쓸 수 없다.
+#    트리거: T-3 는 하루 종일 고르고 T-1(최다 33건)·T-2(최다 14건)는 표본이 작다.
+#    → **반증이 아니라 무정보다.** 근거는 ①②의 두 신호다.
 
 
 def _reload(tz_value: str):
@@ -89,6 +110,24 @@ def main() -> int:
     hr = HOUR_EVIDENCE[0]
     check("심박이 결정적 근거 — 새벽 대역 80% 초과", hr[3] > 0.80,
           f"{hr[3]:.1%} (기록된 실측)")
+
+    print("\n[1b] 독립 신호 — 걸음 총량도 같은 방향인가 (적재 아티팩트 배제)")
+    SV = STEP_VOLUME_EVIDENCE
+    check("걸음 총량이 활동 대역에 몰려 있다 (>90%)", SV["active_share"] > 0.90,
+          f"저장값 20~10시에 {SV['active_share']:.1%} · 총 {SV['total_steps']:,}걸음")
+    check("활동/사각 대역 비율이 두 자릿수 배", SV["active_share"] / SV["dead_share"] > 10,
+          f"{SV['active_share'] / SV['dead_share']:.1f}배")
+    # 최다 시각을 UTC 로 읽으면 아침 산행 대역(KST 05~11시)에 들어와야 한다.
+    top_kst = [(h + 9) % 24 for h in SV["top_hours_stored"]]
+    check("걸음 최다 시각을 UTC 로 읽으면 KST 아침 대역",
+          all(5 <= k <= 11 for k in top_kst), f"저장값 {SV['top_hours_stored']} → KST {top_kst}")
+    bot_kst = [(h + 9) % 24 for h in SV["bottom_hours_stored"]]
+    check("걸음 최소 시각을 UTC 로 읽으면 KST 야간 대역",
+          all(k >= 19 or k <= 4 for k in bot_kst), f"저장값 {SV['bottom_hours_stored']} → KST {bot_kst}")
+    # 두 근거가 같은 방향인지 — 엇갈리면 둘 중 하나가 아티팩트다
+    check("근거 ①②가 같은 방향 (기록 건수 · 걸음 총량)",
+          hr[3] > 0.5 and SV["active_share"] > 0.5,
+          "심박 기록 새벽 81.5% · 걸음 총량 활동대역 96.5%")
 
     print("\n[2] 기본값 — 원천을 UTC 로 해석 (naive 재해석 없음)")
     RD = _reload_default()
