@@ -834,7 +834,9 @@ def _a2_components(row: pd.Series) -> dict[str, float]:
     p = rulebook.params("A2")
     dist = to_float(row.get("dist_to_sighting_m"), default=float(p.R_SIGHT_OUTER))
     prox = _clip(1.0 - dist / p.R_SIGHT_OUTER)
-    recency = _clip(1.0 - to_float(row.get("sighting_recency_h"), default=float(p.RECENCY_REF_H)) / p.RECENCY_REF_H)
+    # 최근성은 근접에 곱함 — 파이프라인 갱신(멀면 최근성도 의미 없음, A1의
+    #   approaching_flag가 근접에 곱해지는 것과 같은 성격)과 동일식
+    recency = _clip(1.0 - to_float(row.get("sighting_recency_h"), default=float(p.RECENCY_REF_H)) / p.RECENCY_REF_H) * prox
     grade = _clip(to_float(row.get("animal_risk_grade")))
     night = _a2_night_weight(to_float(row.get("hour_of_day"), default=12.0))
     motion = _clip(to_float(row.get("motion_anomaly")) / p.MOTION_ANOMALY_REF)
@@ -886,9 +888,9 @@ def _a2_feature_cards(row: pd.Series) -> list[dict[str, str]]:
         {
             "feature": "recency",
             "title": "출몰 최근성",
-            "desc": f"{p.RECENCY_REF_H:.0f}시간 이상 지난 출몰은 가중 0",
-            "formula": f"1 − 경과 시간 ÷ {p.RECENCY_REF_H:.0f}h",
-            "calc": f"1 − {to_float(row.get('sighting_recency_h')):.1f} ÷ {p.RECENCY_REF_H:.0f}",
+            "desc": f"{p.RECENCY_REF_H:.0f}시간 이상 지난 출몰은 가중 0. 근접도에 곱해 멀리서는 반영되지 않음",
+            "formula": f"(1 − 경과 시간 ÷ {p.RECENCY_REF_H:.0f}h) × 근접도",
+            "calc": f"(1 − {to_float(row.get('sighting_recency_h')):.1f} ÷ {p.RECENCY_REF_H:.0f}) × {c['prox']:.3f}",
             "value": f"{c['recency']:.3f}",
         },
         {

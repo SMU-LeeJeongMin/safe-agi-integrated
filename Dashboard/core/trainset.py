@@ -48,6 +48,7 @@ SITUATION_LABELS = {
     "cluster_core": "사고 다발 핵심부 진입",
     "weather_deteriorating": "기상 악화 진행",
     "weather_critical": "기상 급변 위기",
+    "f1_critical": "급성 과부하 (즉시 중단)",
 }
 def pipeline_label_columns() -> dict[str, dict[str, Any]]:
     """시나리오별 정답 라벨 컬럼 규약 (scenario_spec에서 유도)
