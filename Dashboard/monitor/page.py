@@ -509,22 +509,35 @@ def _render_live_area(
             #   deck.gl 시점이 매번 다시 잡히고 화면이 튀어 보임 (깜빡임 원인)
             #   궤적 중심은 세션 안에서 변하지 않으므로 마커만 움직임
             map_center = _track_center(features) or (user_lat, user_lon)
+            # 클릭 연동(on_select) 지도는 자동 갱신 중에는 사용하지 않음
+            #   streamlit(1.45.1 확인)은 on_select가 켜진 pydeck의 요소 ID를
+            #   지도 JSON 전체 해시로 계산함. 자동 갱신마다 현재 위치와 궤적이
+            #   변해 JSON이 달라지고 ID가 매번 새로 생기므로, 프론트엔드가 지도를
+            #   통째로 재생성해 사라졌다 나타나는 깜빡임이 발생함
+            #   (key 인자를 줘도 해시에 spec이 함께 들어가 ID 고정이 안 됨)
+            #   따라서 클릭 연동은 자동 갱신이 없는 수동 모드에서만 활성화하고,
+            #   자동 갱신 중에는 key 고정 표시 전용 지도로 그리는 방식
+            map_clickable = bool(alert_points) and not in_fragment
             # 높이는 우측 컬럼(지표 카드 + 이벤트 주입)과 맞춘 값
             selected_minute = render_location_map(
                 points=points, zoom=13.5, legend=legend, height=500, paths=track_paths,
                 center=map_center,
                 select_key=(
-                    f"monitor_map_sel::{scenario_id}::{target}" if alert_points else None
+                    f"monitor_map_sel::{scenario_id}::{target}" if map_clickable else None
                 ),
                 stable_key=(
-                    None if alert_points
+                    None if map_clickable
                     else f"monitor_map::{scenario_id}::{target}"
                 ),
             )
             if alert_points:
                 st.markdown(
-                    '<div class="panel-description">지도의 알림 지점을 누르면 아래 알림 발송 로그에서 '
-                    '해당 기록이 선택</div>',
+                    (
+                        '<div class="panel-description">지도의 알림 지점을 누르면 아래 알림 발송 로그에서 '
+                        '해당 기록이 선택</div>'
+                        if map_clickable else
+                        '<div class="panel-description">알림 지점 클릭 연동은 자동 갱신을 수동으로 두면 활성화</div>'
+                    ),
                     unsafe_allow_html=True,
                 )
             if selected_minute is not None:
