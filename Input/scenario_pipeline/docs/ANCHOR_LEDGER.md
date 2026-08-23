@@ -62,6 +62,7 @@
 | `heat_index` | `MEASURED` | Open-Meteo archive 실측 (폭염일) | weather provider |
 | `accident_prior` | `MEASURED` | 사고 33,380건 여름·탈진 비율 0.31 | — |
 | `steps_1min` · `speed_mean_mpm` | `SCENARIO_VIRTUAL` | 시나리오 주입 — **판정 주축이 아님** | — |
+| `f1_critical` 아키타입 | `OUTCOME_PROXY` | **F1 위험 세션 생성.** 정점 ratio 0.96(156bpm) · SpO2 86. 10차까지 위험 0건이었다 — ARCHETYPES 에 F1 항목이 없어 다른 시나리오의 부산물로만 나왔다. 컷오프가 확정 전이라 점수가 아니라 **생리 상태**를 목표로 잡았고, 세 컷오프 안 모두에서 위험에 닿는다([2b-F1] 이 산술로 고정). 실측 위험 세션 0건 → 들어오면 교체 | `f1_params.py` |
 | 컷오프 0.50/0.65/0.85 | 규격 승계 | DTO 규격서 (승인 완료). 🔴 **11차 경고 — 실측 정상 산행 e1 0.47~0.52 가 주의컷 0.50 을 가로지른다.** `on_trail` 오경보 71.9%. 재역산안: `docs/F1컷오프_실측정렬_11차.md` (B 영역 결정) | `Model/f1_model.py` |
 
 ### A1 — 낭떠러지·낙석 접근 · `READY`

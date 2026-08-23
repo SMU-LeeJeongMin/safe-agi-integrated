@@ -38,9 +38,11 @@ from geo_engine import (haversine_m, slope_deg_from_track, nearest_hazard,
                         point_to_polyline_dist_m, approaching_flag_from_dist,
                         accident_density, age_risk_weight)
 import derive as D                      # 파생 신호 계산층 (합성·DB 공용)
+import hr_axis as HA
 import a1_session_synth as A1S
 import a1_params as AP
 import f4_params as FP
+import f1_params as F1P
 import a2_params as AP2
 import e1_params as EP
 import f3_params as F3P
@@ -52,6 +54,10 @@ import kasi_sunset as KASI
 ARCHETYPES = [
     # 이름,                비율,  발동 시나리오, A1 최근접 목표거리(m)
     ("on_trail",           0.18, None,  None),
+    # F1 — 급성 과부하·저산소. **점수가 아니라 생리 상태를 목표로 잡는다.**
+    #   F1 컷오프가 아직 확정 전(효준님 소관)이라 점수 역산이 불가능하다.
+    #   f1_params.F1_CRITICAL_* 참조 — 세 컷오프 안 모두에서 위험에 닿는다.
+    ("f1_critical",        0.06, "F1",  None),
     ("viewpoint_peek",     0.15, "A1",  (34.0, 52.0)),
     ("off_trail_approach", 0.10, "A1",  (14.0, 28.0)),
     ("overload_course",    0.17, "F4",  None),
@@ -243,6 +249,21 @@ def f2_load_for_score(target, tol=1e-4, **kw):
         if hi - lo < tol:
             break
     return (lo + hi) / 2
+
+
+def f1_critical_ramp(rng, n):
+    """F1 급성 과부하 궤적 — 0(정상 산행) → 1(정점). 회복 없음.
+
+    F2 는 '복합 위험 → 회복 산행' 서사라 정점 뒤 하강 구간을 남긴다. F1 위험은
+    **'즉시 중단'** 이므로 회복을 넣지 않는다. 등급이 내려가면 '즉시 중단' 이
+    저절로 풀린 것처럼 읽힌다.
+
+    형상은 고정하고 정점 도달 시점만 추첨한다(F2 와 같은 규약).
+    """
+    t = np.arange(n, dtype=float)
+    t_on = float(rng.uniform(0.25, 0.45)) * (n - 1)     # 악화 시작
+    span = max((n - 1) - t_on, 1.0)
+    return np.clip((t - t_on) / span, 0.0, 1.0) ** 0.85
 
 
 def f2_load_profile(rng_s, n, u_peak, recover_ratio=0.45, plateau=0.30):
@@ -626,6 +647,19 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             if active == "E1":
                 hr_z = hr_z + 3.2 * (no_motion > 0)
                 hr = np.minimum(hr + 18.0 * (no_motion > 0), maxhr * 0.99)
+            f1_crit = None
+            if active == "F1":
+                # 급성 과부하 — 정상 산행에서 시작해 정점까지 단조 상승.
+                # hr_z 는 **정본 식으로 심박에서 유도**한다(따로 주입하지 않는다).
+                # 종전 risk_synth 위험 프로파일의 hr_z_peak=14 는 정본 정의로
+                # 환산하면 261bpm 이라 쓸 수 없다 — 그 값도 옛 프레임이었다.
+                u = f1_critical_ramp(rng, n_min)
+                hr = np.minimum(
+                    maxhr * (F1P.F1_RATIO_BASE
+                             + u * (F1P.F1_RATIO_PEAK - F1P.F1_RATIO_BASE))
+                    + rng.normal(0, 1.6, n_min), maxhr * 0.995)
+                hr_z = (hr - HA.REST_REF) / HA.STD_REF   # 정본 — 따로 주입하지 않는다
+                f1_crit = u
 
             # ── F2 신호: 기기 산출 스트레스 점수(0~100) ──
             # 공용 rng 를 쓰지 않는다. 추첨 순서가 밀리면 기존 8아키타입의 모든 신호가
@@ -675,6 +709,13 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                 spo2 = np.clip(spo2 - rng.uniform(1.5, 4.5), 84, 100)
             if active == "F2":
                 spo2 = f2_spo2          # 피로도 축 목표 궤적(검증표 '피로도')
+            if f1_crit is not None:
+                # 저산소는 규격 F1 3요소의 하나다. 심박만 올리면 e1 이 위험에
+                # 못 닿는다 — 실측 대역에서 spo2_drop 이 0.3 가중을 다 쓴다.
+                spo2 = np.clip(
+                    F1P.F1_SPO2_BASE
+                    - f1_crit * (F1P.F1_SPO2_BASE - F1P.F1_SPO2_PEAK)
+                    + rng.normal(0, 0.4, n_min), 80.0, 100.0)
             speed = D.minute_speed_m(lat, lon)
             speed = np.where(no_motion > 0, 0.0, speed)
             steps = np.clip(speed * rng.uniform(1.5, 1.9) + rng.normal(0, 6, n_min), 0, None)

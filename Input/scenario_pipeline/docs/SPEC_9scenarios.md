@@ -30,7 +30,7 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 | 시나리오 | 이름 | 투입 | 등급 계단 | 실효 컷오프 | 하드룰 | 파라미터 버전 |
 |---|---|---|---|---|---|---|
-| `F1` | 피로 · 심박 이상 | **READY** | 4단 | 0.5 / 0.65 / 0.85 | — | — |
+| `F1` | 피로 · 심박 이상 | **READY** | 4단 | 0.5 / 0.65 / 0.85 | — | `f1-critical-v0.1-state-target-20260823` |
 | `A1` | 낭떠러지 · 낙석 접근 | **READY** | 4단 | 0.25 / 0.5 / 0.7 | 있음 | `a1-v1.0-timeline-calibrated-CONFIRMED-20260810` |
 | `F4` | 코스 난이도 · 재추천 | **READY** | 3단 | 0.4416 / 0.8664 | 있음 | `f4-v1-cutoff-backderived-20260820` |
 | `A2` | 야생동물 출몰 | 격리 | 4단 | 0.25 / 0.5 / 0.7 | 있음 | `a2-v0-structural-20260804` |
@@ -59,6 +59,7 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 | 하드룰 | — |
 | dynamic 신호 (6) | `hr_mean_bpm` · `hr_ratio_maxhr` · `hr_z_personal` · `spo2_min_pct` · `steps_1min` · `speed_mean_mpm` |
 | context 신호 (3) | `cumulative_min` · `heat_index` · `accident_prior` |
+| 파라미터 버전 | `f1-critical-v0.1-state-target-20260823` |
 
 **등급 계단** `y_risk_level` (rep 스윕 실측)
 
@@ -76,6 +77,10 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 | `0 ≤ rep < 0.65` | 정상 |
 | `0.65 ≤ rep < 0.85` | 휴식 권고 |
 | `0.85 ≤ rep ≤ 1` | 즉시 중단 |
+
+**정박점 상태**
+
+> OUTCOME_PROXY:규격 등급 경계(SpO2<90 위험 · MaxHR 과부하 대역) + 컷오프 도달 가능성 유도 (실측 위험 세션 0건 — 들어오면 교체)
 
 ---
 
