@@ -46,6 +46,7 @@ NULL·"null"·센서 0 값은 유효값으로 새면 안 되고, 특히 0 bpm �
 from __future__ import annotations
 
 import csv
+import json
 import os
 from typing import Callable, Iterable
 
@@ -190,6 +191,7 @@ class DbSessionSource(SessionSource):
         self.weather_hour = weather_hour
         self._ctx = None
         self._gates = None
+        self._hz = None
 
     # ── 정박점 상태 ────────────────────────────────────────
     def geo_context(self):
@@ -198,6 +200,44 @@ class DbSessionSource(SessionSource):
             import a1_session_synth as A1S
             self._ctx = A1S.load_geo_context(self.data_dir)
         return self._ctx
+
+    def hazard_set(self):
+        """위험 POI 좌표 집합. **전국 집합이 있으면 그쪽을 쓴다.**
+
+        합성 경로는 `hazard_poi.json`(한 산 프레임)을 쓴다 — 궤적·지정로·POI 가
+        한 산 안에서 정합해야 하기 때문이다. 하지만 실 DB 세션은 **전국에 흩어져
+        있다.** 실측 확인(16세션): 세션 좌표가 위도 33.36~37.59 · 경도 126.54~129.32
+        인데 청계산 43점만 있으니 `dist_to_hazard_m` 중위가 **25km**, 최대 **450km**
+        가 나왔다. R_OUTER=300m 로 정규화하면 전부 0 — A1 공간축이 죽는다.
+
+        `build_anchor_poi_db.py --all-mountains` 가 만든 `hazard_poi_all.json`
+        (121산 16,000점 중 위험 코드)이 있으면 그것을 쓴다.
+
+        반환: (lat배열, lon배열, type목록, 출처문자열) · 없으면 None
+        """
+        if self._hz is not None:
+            return self._hz or None
+        import numpy as np
+        p_all = os.path.join(self.data_dir, "hazard_poi_all.json")
+        if os.path.exists(p_all):
+            hp = json.load(open(p_all, encoding="utf-8"))
+            if hp:
+                mts = sorted({str(h.get("mountain", "")) for h in hp if h.get("mountain")})
+                self._hz = (np.array([h["lat"] for h in hp], float),
+                            np.array([h["lon"] for h in hp], float),
+                            [h.get("hazard_type", "cliff") for h in hp],
+                            f"MEASURED:hazard_poi_all.json ({len(hp)}점 · {len(mts)}개 산 "
+                            f"· cate_cd 실측 코드)")
+                return self._hz
+        ctx = self.geo_context()
+        if ctx.get("hz_lat") is not None and len(ctx["hz_lat"]):
+            self._hz = (ctx["hz_lat"], ctx["hz_lon"], ctx["hz_type"],
+                        str(ctx.get("anchor_origin", {}).get("hazard_poi"))
+                        + "  ⚠️ 단일 산 집합 — 전국 세션에는 맞지 않는다"
+                          " (hazard_poi_all.json 권장)")
+            return self._hz
+        self._hz = ()
+        return None
 
     @staticmethod
     def _anchor_ok(origin):
@@ -210,6 +250,8 @@ class DbSessionSource(SessionSource):
         if self._gates is None:
             ao = self.geo_context().get("anchor_origin", {})
             self._gates = {k: self._anchor_ok(ao.get(k)) for k in self._GATED}
+            # 위험 POI 는 전국 집합이 있으면 그쪽 상태를 따른다
+            self._gates["hazard_poi"] = self.hazard_set() is not None
         return self._gates
 
     def emitted_cols(self):
@@ -221,7 +263,10 @@ class DbSessionSource(SessionSource):
 
     def gate_report(self):
         """무엇을 왜 못 냈는지. meta 에 실어 조용한 누락을 막는다."""
-        ao = self.geo_context().get("anchor_origin", {})
+        ao = dict(self.geo_context().get("anchor_origin", {}))
+        hz = self.hazard_set()
+        if hz is not None:
+            ao["hazard_poi"] = hz[3]          # 실제로 쓴 집합의 출처
         return {k: {"emitted": bool(self.gates().get(k)),
                     "signals": v,
                     "anchor_origin": str(ao.get(k))}
@@ -248,9 +293,10 @@ class DbSessionSource(SessionSource):
         # 공간 신호 — 정박점이 있는 것만
         spatial = {}
         if g.get("hazard_poi"):
+            hz_lat, hz_lon, hz_type, _hz_src = self.hazard_set()
             a1 = D.a1_spatial(
                 lat, lon, np.zeros(len(lat)),          # 고도 없음 → slope 는 미방출
-                hz_lat=ctx["hz_lat"], hz_lon=ctx["hz_lon"], hz_type=ctx["hz_type"],
+                hz_lat=hz_lat, hz_lon=hz_lon, hz_type=hz_type,
                 trail_lat=ctx["trail_lat"], trail_lon=ctx["trail_lon"],
                 acc_lat=ctx["acc_lat"], acc_lon=ctx["acc_lon"],
                 age=0, age_risk_table=ctx.get("age_risk_table"),

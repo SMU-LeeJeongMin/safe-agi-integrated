@@ -159,6 +159,41 @@ def main():
     check("off_trail_dist_m" in a1_missing and "slope_deg" in a1_missing,
           "A1 강등 사유가 구체적", f"부족 {a1_missing}")
 
+    print("\n[7] 전국 위험 POI 집합을 우선한다 (단일 산 프레임 회피)")
+    # 실측 확인: 실 DB 세션은 전국에 흩어져 있다(위도 33.36~37.59 · 경도 126.54~129.32).
+    # 청계산 43점만 있으면 dist_to_hazard_m 중위가 25km · 최대 450km 가 나오고
+    # R_OUTER=300m 정규화에서 전부 0 이 된다 — A1 공간축이 죽는다.
+    # 전국 집합(hazard_poi_all.json)이 있으면 그쪽을 써야 한다.
+    src2 = SS.DbSessionSource(engine=None, session_ids=["x"])
+    before = src2.gate_report()["hazard_poi"]["anchor_origin"]
+    check("⚠️" in before and "단일 산" in before,
+          "전국 파일이 없으면 단일 산임을 경고한다", before[:58])
+
+    import json as _json, tempfile, shutil
+    tmp = tempfile.mkdtemp()
+    try:
+        shutil.copytree(os.path.join(_HERE, "data"), os.path.join(tmp, "data"),
+                        dirs_exist_ok=True)
+        # 서로 다른 산 3곳의 위험점을 심는다
+        fake = [{"lat": 37.66, "lon": 126.98, "hazard_type": "cliff",
+                 "evidence": "EXPLICIT", "mountain": "북한산"},
+                {"lat": 38.12, "lon": 128.47, "hazard_type": "rockfall",
+                 "evidence": "EXPLICIT", "mountain": "설악산"},
+                {"lat": 35.34, "lon": 127.73, "hazard_type": "ice",
+                 "evidence": "EXPLICIT", "mountain": "지리산"}]
+        with open(os.path.join(tmp, "data", "hazard_poi_all.json"), "w",
+                  encoding="utf-8") as f:
+            _json.dump(fake, f, ensure_ascii=False)
+        src3 = SS.DbSessionSource(engine=None, session_ids=["x"], data_dir=os.path.join(tmp, "data"))
+        origin = src3.gate_report()["hazard_poi"]["anchor_origin"]
+        check("hazard_poi_all.json" in origin, "전국 파일이 있으면 그쪽을 쓴다", origin[:62])
+        check("3개 산" in origin, "산 개수를 출처에 기록", origin[:62])
+        hz = src3.hazard_set()
+        check(hz is not None and len(hz[0]) == 3, "전국 좌표가 실제로 실렸다",
+              f"{len(hz[0])}점")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
     print("\n" + "=" * 62)
     print(f" 결과: {'전항 PASS' if not _fails else f'{len(_fails)}건 실패 — {_fails}'}")
     print("=" * 62)

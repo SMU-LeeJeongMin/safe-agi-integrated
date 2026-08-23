@@ -171,7 +171,7 @@ def main(argv=None):
     ap.add_argument("--mountain", default="북한산",
                     help="대상 산 이름 (기본 북한산 — POI 1,006점으로 최다)")
     ap.add_argument("--all-mountains", action="store_true",
-                    help="전 산에서 추출 (정박점 후보 조사용)")
+                    help="전 산에서 추출 → hazard_poi_all.json (DB 소스 전용)")
     ap.add_argument("--out", default=DATA_DIR)
     a = ap.parse_args(argv)
 
@@ -185,6 +185,15 @@ def main(argv=None):
 
     os.makedirs(a.out, exist_ok=True)
     scope = "전 산" if a.all_mountains else a.mountain
+
+    # 🔴 **파일명을 나눈다.** 전국 POI 를 hazard_poi.json 에 그대로 쓰면 합성 경로가
+    #    깨진다 — load_geo_context 가 그 파일의 산 이름으로 대상 산을 정하는데
+    #    121개가 들어오면 임의로 하나가 뽑히고, anchor_trail_to_hazard 는
+    #    위험점 수의 제곱으로 도는 루프라 16,000점에서 사실상 멈춘다.
+    #    합성은 **한 산 프레임**이 전제이고, 전국 집합은 DB 소스 전용이다.
+    suffix = "_all" if a.all_mountains else ""
+    hz_name = f"hazard_poi{suffix}.json"
+    sg_name = f"sighting_poi{suffix}.json"
 
     # ── 유형별 집계 (정박 성공/실패를 그대로 드러낸다) ──
     by_type = {}
@@ -206,6 +215,9 @@ def main(argv=None):
         "counts": {"hazard": len(hazard), "sighting": len(sighting)},
         "hazard_by_type": by_type,
         "sighting_by_species": by_species,
+        "scope_note": ("전국 집합 — DB 소스 전용. 합성 경로는 한 산 프레임이 전제라 "
+                       "이 파일을 쓰면 안 된다." if a.all_mountains
+                       else f"단일 산({a.mountain}) — 합성·DB 양쪽에서 쓸 수 있다."),
         "supersedes": (
             "build_hazard_poi.py (청계산 shapefile 이름 기반 43점 · "
             "CATE_CD 전량 공백으로 EXPLICIT 5 + PROXY 23 + WEAK_PROXY 15 대리). "
@@ -219,9 +231,9 @@ def main(argv=None):
         "generated_by": "build_anchor_poi_db.py",
     }
 
-    for name, obj in (("hazard_poi.json", hazard),
-                      ("sighting_poi.json", sighting),
-                      ("anchor_poi_db_meta.json", meta)):
+    for name, obj in ((hz_name, hazard),
+                      (sg_name, sighting),
+                      (f"anchor_poi_db_meta{suffix}.json", meta)):
         with open(os.path.join(a.out, name), "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False, indent=1)
 
@@ -235,7 +247,14 @@ def main(argv=None):
         print(f"  {s:10s} {n:4d}")
     if by_species.get("(종 미상)"):
         print(f"  ⚠️ 종 미상 {by_species['(종 미상)']}점 — 억지로 배정하지 않았다.")
-    print(f"\nwrote {a.out}/hazard_poi.json · sighting_poi.json · anchor_poi_db_meta.json")
+    print(f"\nwrote {a.out}/{hz_name} · {sg_name} · anchor_poi_db_meta{suffix}.json")
+    if a.all_mountains:
+        print("\n📌 전국 집합은 **DB 소스 전용**이다 (hazard_poi_all.json).")
+        print("   합성 경로가 쓰는 hazard_poi.json 은 건드리지 않았다 —")
+        print("   한 산 프레임이 전제라 전국 집합을 넣으면 깨진다.")
+    else:
+        print(f"\n📌 hazard_poi.json 을 덮어썼다 (대상 산 {a.mountain}).")
+        print("   되돌리려면 python build_hazard_poi.py (청계산 shapefile 판)")
     print("\n⚠️ A2 sighting_recency_h 는 여전히 PENDING (POI 는 상시 표지 · 시각 없음)")
     return 0
 
