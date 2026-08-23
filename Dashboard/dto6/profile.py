@@ -46,6 +46,8 @@ class UserProfile:
     """코스 추천 입력 개인 프로필
 
     load_capacity_km      소화 가능 환산 거리 (거리 km + 누적 상승 m / 100)
+    stairs_sensitive      계단 민감 여부. 무릎 부담 프리셋만 True이며
+                          공단 계단 좌표가 있는 코스에 한해 순위 감점에 반영
     pref_difficulty       선호 난이도 (규격 difficulty 1~5 척도)
     slope_tolerance       허용 평균 경사 (도)
     available_min         확보 가능 산행 시간 (분)
@@ -62,6 +64,7 @@ class UserProfile:
     available_min: int
     minutes_per_load_km: float
     experience: str = "-"
+    stairs_sensitive: bool = False
 
 
 # safe_db 실측 분위수 기반 프리셋 (무릎 부담만 조합 설정)
@@ -109,6 +112,7 @@ PRESETS: dict[str, UserProfile] = {
         available_min=120,
         minutes_per_load_km=15.5,
         experience="1년 이상 3년 미만",
+        stairs_sensitive=True,
     ),
 }
 

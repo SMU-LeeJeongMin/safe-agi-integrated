@@ -9,6 +9,34 @@ from datetime import datetime
 from .common import get_zip
 
 
+def _as_coord(v):
+    """좌표 1개를 float 로. 결측(None/문자열/NaN)이면 None."""
+    if v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if f != f else f          # NaN → None
+
+
+def _as_alt(v):
+    """고도를 float 로. 결측이면 None.
+
+    고도 0 은 결측으로 보지 않고 그대로 통과시킨다 — payload 에 해안 산
+    (변산반도·달마산·금산 등)이 실존해 진짜 저고도가 나올 수 있음.
+    이 취급은 [UNRESOLVED] 이며 아이나비 실측 수신 후 박사님 협의 사항.
+    test_missing_representation.py 가 현행 동작을 고정하고 있다.
+    """
+    if v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if f != f else f
+
+
 def load_session_gps(z, session_json_path):
     """세션 location JSON(전체 경로 또는 부분문자열) → [(datetime, lat, lon, alt)]."""
     for n in z.namelist():
@@ -20,12 +48,17 @@ def load_session_gps(z, session_json_path):
             for item in j:
                 if not isinstance(item, dict):
                     continue
-                lat = item.get("latitude"); lon = item.get("longitude")
+                # 결측은 None 뿐 아니라 문자열 "null"/""/"nan" 으로도 도착한다
+                # (JSON·CSV 직렬화 경유). 종전에는 None 만 검사한 뒤 곧바로
+                # float() 를 호출해 문자열 결측에서 ValueError 로 죽었고, 세션
+                # 하나 때문에 파이프라인 전체가 중단됐다. 해당 샘플만 버린다.
+                lat = _as_coord(item.get("latitude"))
+                lon = _as_coord(item.get("longitude"))
                 if lat is None or lon is None:
                     continue
                 ts = item.get("start_time")
                 dt = datetime.fromtimestamp(ts / 1000) if ts else None
-                out.append((dt, float(lat), float(lon), item.get("altitude")))
+                out.append((dt, lat, lon, _as_alt(item.get("altitude"))))
             out.sort(key=lambda x: (x[0] is None, x[0] or datetime.min))
             return out
     return []

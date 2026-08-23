@@ -112,7 +112,15 @@ class ScenarioSpec:
 # ══════════════════════════════════════════════════════════════════
 def _f1_scores(sig):
     hr_over   = _clipv(sig["hr_ratio_maxhr"])
-    spo2_drop = _clipv((SPO2_REF - sig["spo2_min_pct"]) / SPO2_FLOOR_RANGE)
+    # SpO2 미측정(NaN) → 기여 0. **f1_model.compute_e1_e2 의 기존 규약과 동일**
+    #   spo2_drop = ... if spo2 is not None else 0.0
+    # 실 DB 는 env='real' SpO2 가 0건이라 전 행이 미측정이다. 규약이 이미 있으므로
+    # 여기서 새 결정을 내리는 것이 아니라 같은 규약을 벡터 경로에 옮긴 것이다.
+    # 합성은 NaN 을 내지 않으므로 출력이 바뀌지 않는다.
+    _spo2 = np.asarray(sig["spo2_min_pct"], float)
+    spo2_drop = np.where(np.isnan(_spo2), 0.0,
+                         _clipv((SPO2_REF - np.nan_to_num(_spo2, nan=SPO2_REF))
+                                / SPO2_FLOOR_RANGE))
     hr_z      = _clipv(sig["hr_z_personal"] / K_PERSONAL_STD)
     e1 = _clipv(0.5 * hr_over + 0.3 * spo2_drop + 0.2 * hr_z)
     step_drop  = _clipv((STEP_BASELINE - sig["steps_1min"]) / STEP_BASELINE)
@@ -710,8 +718,10 @@ A5 = ScenarioSpec(
     grades=[("y_a5_level", _a5_level), ("y_a5_label", _a5_label)],
     required_dynamic=A5_DYNAMIC, required_context=A5_CONTEXT,
     override_fn=_a5_override, rep_col="y_a5_rep",
-    note=("사고 다발 클러스터 근접(A1 구조 계승). 33k 사고데이터 군집 앵커 — "
-          f"클러스터 산출 후 READY 전환 ({A5P.A5_PARAM_VERSION})."),
+    note=("사고 다발 클러스터 근접(A1 구조 계승). 소방청 31,526행 → 439 클러스터. "
+          "10차 READY 전환 — 근접·밀도·심각도·경사·고도 5축이 모두 실측 정박이고 "
+          "반경 2종은 쌍상관 밀도표에서 근거화, 컷오프는 역산 완료. "
+          f"({A5P.A5_PARAM_VERSION})"),
 )
 
 
@@ -826,6 +836,6 @@ REGISTRY = {"F1": F1, "A1": A1, "F4": F4, "A2": A2, "E1": E1,
             "F2": F2, "F3": F3, "A5": A5, "E2": E2}   # 9종 완성
 
 # 정박점이 확보된(=모델 학습에 바로 쓸 수 있는) 시나리오만 추린 뷰
-READY = {"F1": F1, "A1": A1, "F4": F4, "F3": F3, "F2": F2}
+READY = {"F1": F1, "A1": A1, "F4": F4, "F3": F3, "F2": F2, "A5": A5}
 # 구조 검증용(정박점/신호 미확보) — E2 는 기상 3종 신호 미방출로 여기.
-STRUCTURAL_ONLY = {"A2": A2, "E1": E1, "A5": A5, "E2": E2}
+STRUCTURAL_ONLY = {"A2": A2, "E1": E1, "E2": E2}

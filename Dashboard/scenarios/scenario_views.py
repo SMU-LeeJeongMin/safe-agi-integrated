@@ -431,8 +431,9 @@ A1_VIEW = ScenarioView(
         1: ("DTO-1 Input Panel", "사용자 위치, 워치 입력, 지형, 위험 POI가 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
         3: ("Model Explanation Panel", "공간 점수, 보정 점수, 대표값과 접근 위험 판정 근거를 보여주는 panel"),
     },
-    # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
-    map_target=MapTarget(label="위험 지점 (낙석, 낭떠러지)", radius_column="dist_to_hazard_m"),
+    # [6] 지도: 실측 위험 POI(hazard_poi.json)와 거리 대조로 실제 지점 표기, 실패 시 반경 원 대체
+    map_target=MapTarget(label="위험 지점 (낙석, 낭떠러지)", radius_column="dist_to_hazard_m",
+                         anchor_kind="hazard"),
 )
 
 
@@ -2629,9 +2630,10 @@ A5_VIEW = ScenarioView(
         1: ("DTO-1 Input Panel", "사고 클러스터, 지형, 환경 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
         3: ("Model Explanation Panel", "구역 점수와 종합 점수, 경고 판정 근거를 보여주는 panel"),
     },
-    # [6] 지도: 클러스터 좌표가 PLACEHOLDER라 거리 반경 원으로 표기
-    #     10차 Phase 3-6에서 좌표계가 통일되면 클러스터 중심 마커로 교체
-    map_target=MapTarget(label="과거 사고 다발 지점", radius_column="dist_to_accident_cluster_m"),
+    # [6] 지도: 실측 클러스터 중심(accident_cluster_anchor.json)과 거리 대조로 실제 지점 표기,
+    #     실패 시 반경 원 대체
+    map_target=MapTarget(label="과거 사고 다발 지점", radius_column="dist_to_accident_cluster_m",
+                         anchor_kind="cluster"),
 )
 
 

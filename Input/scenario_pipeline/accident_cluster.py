@@ -67,10 +67,18 @@ LABEL_TO_SEVERITY = {
     "기타 위치추적": "기타", "야생식물 섭취 중독": "기타",
 }
 # 실족/추락이 단일 라벨이라 분리 불가 → 상한 1.00 채택(위음성 우선 · window-max 원칙과 동일 방향).
-SEVERITY_WEIGHT = {"실족추락": 1.00, "조난": 0.70, "환경성": 0.55, "기타": 0.40}
-# [PENDING] 회의 확정 대기. 합 5,953행(18.9%)이라 클러스터 심각도를 흔든다.
-SEVERITY_PENDING = ("질환", "사고부상")
-SEVERITY_PENDING_BOUNDS = (0.40, 0.70)   # 민감도 검사용 경계 가정
+#
+# ⚠️ [단일 출처 통합] 가중값은 **a5_params.SEVERITY_WEIGHT 에서 가져온다.**
+#    종전에는 이 파일이 4키 사전을 따로 들고 있어서 a5_params 의 6키 사전과
+#    값이 갈렸다(a5_params 쪽은 참조 0건 사문화 상수였다). 상수는 *_params 가
+#    단일 출처라는 프로젝트 규약에 맞춘다.
+#    질환·사고부상은 박사님 지시("값을 지정하거나 잠정값으로 진행")에 따라
+#    잠정값이 부여됐다 — 근거는 a5_params 주석의 유형별 발생 고도 실측 참조.
+import a5_params as _A5P
+SEVERITY_WEIGHT = dict(_A5P.SEVERITY_WEIGHT)
+# 민감도 검사용 — 잠정값이 이 대역에서 움직일 때 클러스터 순위가 뒤집히는지 본다.
+SEVERITY_PENDING = tuple(_A5P.SEVERITY_PROVISIONAL)
+SEVERITY_PENDING_BOUNDS = tuple(_A5P.SEVERITY_PROVISIONAL_BOUNDS)
 
 # ── 확정 파라미터 (--sweep 2차 기준 전 항목 통과 = 유일) ──
 # 차선 eps=150/ms=10 은 ARI 0.684 로 ⑤만 미달(노이즈는 39.4% 로 더 낮음) → 롤백 경로로 보존.
@@ -117,8 +125,9 @@ def load_accidents(path: str | None = None) -> pd.DataFrame:
     return out.reset_index(drop=True)
 
 
-def _severity_value(key: str, pending: float) -> float:
-    if key in SEVERITY_PENDING:
+def _severity_value(key: str, pending: float | None) -> float:
+    """유형 키 → 심각도. pending 이 주어지면 잠정 키를 그 값으로 덮는다(민감도 스윕)."""
+    if pending is not None and key in SEVERITY_PENDING:
         return pending
     return SEVERITY_WEIGHT[key]
 
@@ -185,7 +194,10 @@ def build_clusters(df: pd.DataFrame, eps_m=EPS_M, min_samples=MIN_SAMPLES,
                    pending=None) -> pd.DataFrame:
     """클러스터별 중심·반경·밀도·심각도·계절/시간 분포."""
     if pending is None:
-        pending = SEVERITY_WEIGHT["기타"]
+        # 종전 기본값은 SEVERITY_WEIGHT["기타"](0.40) 였다 — 질환·사고부상
+        # 5,953행(18.9%)이 전부 '기타' 취급되던 경로다. 이제 a5_params 의
+        # 잠정값이 있으므로 그것을 쓰고, pending 인자는 민감도 스윕 전용이 된다.
+        pending = None      # _severity_value 가 SEVERITY_WEIGHT 를 직접 쓴다
     lab = dbscan_labels(df, eps_m, min_samples)
     d = df.assign(cid=lab)
     d = d[d.cid >= 0]
@@ -326,16 +338,31 @@ def write_synth_anchor(clusters: pd.DataFrame, norm: dict, path: str | None = No
     dens = np.clip((np.log1p(clusters.n.to_numpy(float)) - np.log1p(lo))
                    / (np.log1p(hi) - np.log1p(lo)), 0, 1)
     payload = {
-        "anchor_origin": "MEASURED:소방청 산악사고 31,526행 → DBSCAN 439 클러스터",
+        "anchor_origin": ("MEASURED:소방청 산악사고 31,526행 → DBSCAN 439 클러스터 "
+                          "(density·severity·center_lat/lon·elev·slope 결합)"),
         "n_clusters": int(len(clusters)),
         "density_norm": norm,
-        "joint": [                        # 결합 분포 — synth 가 이 행을 통째로 뽑는다
+        # 결합 분포 — synth 가 이 행을 통째로 뽑는다.
+        # 10차: center_lat/lon/elev/mountain 을 함께 실어 **실좌표 매핑**을 가능하게 했다.
+        #   종전에는 속성만 실측이고 좌표는 궤적 기준 합성이라 A5_cluster_coord 가
+        #   PLACEHOLDER 였다. 좌표를 같은 행에 두면 속성-위치 결합이 보존된다
+        #   (독립 추출하면 '북한산 708건 = 고밀도 + 특정 고도' 같은 상관이 사라진다).
+        "joint": [
             {"density": round(float(d), 4),
-             "severity": round(float(s), 4),
+             "severity": round(float(sv), 4),
              "fall_ratio": round(float(f), 4),
-             "radius_p95_m": round(float(r), 1)}
-            for d, s, f, r in zip(dens, clusters.severity_mean, clusters.fall_ratio,
-                                  clusters.radius_p95_m)
+             "radius_p95_m": round(float(r), 1),
+             "center_lat": round(float(la), 6),
+             "center_lon": round(float(ln), 6),
+             "elev_mean": round(float(el), 1),
+             "slope_mean_deg": round(float(sl), 2),
+             "mountain": str(mt)}
+            # ⚠️ 순회변수를 ln 으로 둔 이유: 바깥 스코프에 밀도 정규화 하한 lo 가 있다.
+            #    컴프리헨션 스코프라 실제로 덮이지는 않지만 같은 이름이 두 뜻을 갖는다.
+            for d, sv, f, r, la, ln, el, sl, mt in zip(
+                dens, clusters.severity_mean, clusters.fall_ratio,
+                clusters.radius_p95_m, clusters.center_lat, clusters.center_lon,
+                clusters.elev_mean, clusters.slope_mean_deg, clusters.mountain)
         ],
         "severity_pending": list(SEVERITY_PENDING),
         "note": ("severity 는 질환·사고부상 가중 [PENDING] 이 확정되면 절대값이 이동한다. "

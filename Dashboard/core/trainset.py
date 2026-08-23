@@ -26,12 +26,12 @@ PIPELINE_OUT_DIR = REPO_ROOT / "Input" / "scenario_pipeline" / "out"
 # Input이 시나리오를 추가하면 자동으로 인지된다
 #
 # 아래는 "지금 부착되어 있다고 알고 있는 집합"이며 대조용 기대값이다
-#   A5  9차 Phase 4~6(커밋 1f2b0fb)에서 신호 방출 완료. 다만 컷오프가 잠정값이고
-#       클러스터 좌표가 PLACEHOLDER이므로 READY는 아님 (10차 Phase 3에서 확정)
-#   E2  스펙에는 등록되어 있으나 필요 신호 3종(weather_risk_score,
-#       weather_deterioration_dur_min, lightning_flag)이 미방출이라 라벨이 생성되지 않음
-#       → 유도 후보에는 들어오지만 부착 판정에서 자동으로 빠진다
-EXPECTED_ATTACHED_SCENARIOS = ("A1", "F4", "A2", "E1", "F2", "F3", "A5")
+#   A5  9차 Phase 4~6에서 신호 방출 완료. Input 갱신(2026-08-23 수신)으로
+#       정박점이 accident_cluster.py 실측 클러스터로 교체됨
+#   E2  Input 갱신(2026-08-23 수신)으로 필요 신호가 방출되기 시작해 라벨
+#       (y_ee_*)이 생성됨 — 부착 판정이 자동으로 E2를 포함하는 것을 확인하고
+#       기대값에 추가함. weather_deteriorating, weather_critical archetype 신설
+EXPECTED_ATTACHED_SCENARIOS = ("A1", "F4", "A2", "E1", "F2", "F3", "A5", "E2")
 # 통합 세션의 archetype(situation) 화면 표기
 SITUATION_LABELS = {
     "on_trail": "정상 산행",
@@ -46,6 +46,8 @@ SITUATION_LABELS = {
     "f2_combined": "복합 부하 누적",
     "cluster_edge": "사고 다발 구간 인접",
     "cluster_core": "사고 다발 핵심부 진입",
+    "weather_deteriorating": "기상 악화 진행",
+    "weather_critical": "기상 급변 위기",
 }
 def pipeline_label_columns() -> dict[str, dict[str, Any]]:
     """시나리오별 정답 라벨 컬럼 규약 (scenario_spec에서 유도)

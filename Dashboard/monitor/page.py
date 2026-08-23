@@ -238,6 +238,29 @@ def _track_center(features: pd.DataFrame) -> tuple[float, float] | None:
     return ((min(lats) + max(lats)) / 2.0, (min(lons) + max(lons)) / 2.0)
 
 
+def _map_center_follow(
+    scenario_id: str, target: str, lat: float, lon: float, threshold_m: float = 1200.0,
+) -> tuple[float, float] | None:
+    """현재 위치를 따라가는 지도 중심 (임계 거리 초과 시에만 재중심하는 방식)
+
+    매 갱신마다 현재 위치를 중심으로 쓰면 시점이 계속 다시 잡혀 화면이 튀고,
+    궤적 경계 상자 중심으로 고정하면 이동 범위가 넓은 세션에서 현재 위치가
+    화면 밖으로 밀려나는 문제가 있음. 따라서 마지막으로 적용한 중심을 유지하다가
+    현재 위치가 임계 거리(기본 1.2km, zoom 13.5 화면 반경의 절반 수준) 이상
+    벗어난 때에만 현재 위치로 재중심하는 절충
+    """
+    if not lat or not lon:
+        return None
+    prev = _get_state(scenario_id, target, "map_center", None)
+    if (
+        isinstance(prev, (tuple, list)) and len(prev) == 2
+        and _step_m(float(prev[0]), float(prev[1]), lat, lon) < threshold_m
+    ):
+        return float(prev[0]), float(prev[1])
+    _set_state(scenario_id, target, "map_center", (lat, lon))
+    return lat, lon
+
+
 def _alert_map_points(payload, pos: int) -> list[dict]:
     """알림이 발송된 분의 좌표 목록 생성 (지도 표시용).
 
@@ -504,27 +527,43 @@ def _render_live_area(
                     }
                 )
                 legend.append(("dot-red", "추천 쉼터"))
-            # 지도 중심을 세션 궤적 중심으로 고정함
-            #   현재 위치를 중심으로 쓰면 자동 갱신마다 중심 좌표가 달라져
-            #   deck.gl 시점이 매번 다시 잡히고 화면이 튀어 보임 (깜빡임 원인)
-            #   궤적 중심은 세션 안에서 변하지 않으므로 마커만 움직임
-            map_center = _track_center(features) or (user_lat, user_lon)
+            # 지도 중심: 현재 위치 추종 (임계 거리 초과 시에만 재중심)
+            #   기존의 궤적 경계 상자 중심 고정 방식은 이동 범위가 넓은 세션에서
+            #   현재 위치가 화면 밖으로 밀려나 지도에 아무것도 안 보이는 문제가
+            #   있어 교체함. 좌표 부재 시 폴백은 기존 궤적 중심 유지
+            map_center = (
+                _map_center_follow(scenario_id, target, user_lat, user_lon)
+                or _track_center(features) or (user_lat, user_lon)
+            )
+            # 클릭 연동(on_select) 지도는 자동 갱신 중에는 사용하지 않음
+            #   streamlit(1.45.1 확인)은 on_select가 켜진 pydeck의 요소 ID를
+            #   지도 JSON 전체 해시로 계산함. 자동 갱신마다 현재 위치와 궤적이
+            #   변해 JSON이 달라지고 ID가 매번 새로 생기므로, 프론트엔드가 지도를
+            #   통째로 재생성해 사라졌다 나타나는 깜빡임이 발생함
+            #   (key 인자를 줘도 해시에 spec이 함께 들어가 ID 고정이 안 됨)
+            #   따라서 클릭 연동은 자동 갱신이 없는 수동 모드에서만 활성화하고,
+            #   자동 갱신 중에는 key 고정 표시 전용 지도로 그리는 방식
+            map_clickable = bool(alert_points) and not in_fragment
             # 높이는 우측 컬럼(지표 카드 + 이벤트 주입)과 맞춘 값
             selected_minute = render_location_map(
                 points=points, zoom=13.5, legend=legend, height=500, paths=track_paths,
                 center=map_center,
                 select_key=(
-                    f"monitor_map_sel::{scenario_id}::{target}" if alert_points else None
+                    f"monitor_map_sel::{scenario_id}::{target}" if map_clickable else None
                 ),
                 stable_key=(
-                    None if alert_points
+                    None if map_clickable
                     else f"monitor_map::{scenario_id}::{target}"
                 ),
             )
             if alert_points:
                 st.markdown(
-                    '<div class="panel-description">지도의 알림 지점을 누르면 아래 알림 발송 로그에서 '
-                    '해당 기록이 선택</div>',
+                    (
+                        '<div class="panel-description">지도의 알림 지점을 누르면 아래 알림 발송 로그에서 '
+                        '해당 기록이 선택</div>'
+                        if map_clickable else
+                        '<div class="panel-description">알림 지점 클릭 연동은 자동 갱신을 수동으로 두면 활성화</div>'
+                    ),
                     unsafe_allow_html=True,
                 )
             if selected_minute is not None:

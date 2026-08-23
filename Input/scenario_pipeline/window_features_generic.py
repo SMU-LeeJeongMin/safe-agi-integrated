@@ -80,21 +80,58 @@ def _check_columns(header, dyn, ctx, specs):
     )
 
 
+def _blank_to_nan(v):
+    """빈 문자열 → NaN. **채우지 않는다.**
+
+    합성 소스는 빈칸을 내지 않아 종전에는 float() 로 충분했다. 실 DB 소스는
+    낸다 — 예: spo2_min_pct 는 env='real' SpO2 가 **0건**이라 전 행이 빈칸이다
+    (2026-08-23 스키마 조사).
+
+    빈칸을 0 이나 기준값으로 채우면 '미측정'이 '측정했는데 그 값'으로 둔갑한다.
+    test_missing_representation 이 금지하는 형태다. NaN 으로 올려 하류가
+    결측임을 알게 한다 — 점수 함수는 f1_model 의 기존 규약(미측정 → 기여 0)을
+    따르고, X 피처는 NaN 으로 남아 학습기가 결측을 볼 수 있다.
+    """
+    if v is None:
+        return float("nan")
+    v = v.strip() if isinstance(v, str) else v
+    if v == "" or (isinstance(v, str) and v.lower() in ("null", "none", "nan")):
+        return float("nan")
+    return float(v)
+
+
 def _load_sessions(csv_path, dyn, ctx, specs):
     keys = list(dyn) + list(ctx)
     sessions, order, meta_of = {}, [], {}
+    blanks = {k: 0 for k in keys}
     with open(csv_path, encoding="utf-8") as fp:
         rd = csv.DictReader(fp)
         _check_columns(rd.fieldnames or [], dyn, ctx, specs)
         for r in rd:
-            sid = int(r["session_id"])
+            # session_id 는 **불투명 식별자**로 다룬다.
+            # 종전에는 int() 로 변환했다 — 합성이 range(n) 을 쓰기 때문이다.
+            # 실 safe_db 세션 id 는 32자 hex 문자열이라 그대로 죽었다
+            # (ValueError: invalid literal for int()). 실데이터를 붙이는 순간
+            # 드러난 결함이고, sid 는 dict 키와 출력 컬럼으로만 쓰이므로
+            # 문자열로 두어도 합성 출력은 바이트 동일하다("0" → "0").
+            sid = r["session_id"]
             if sid not in sessions:
                 sessions[sid] = {k: [] for k in keys}
                 sessions[sid]["_minute"] = []
                 order.append(sid); meta_of[sid] = r
             for k in keys:
-                sessions[sid][k].append(float(r[k]))
+                v = _blank_to_nan(r[k])
+                if v != v:                      # NaN
+                    blanks[k] += 1
+                sessions[sid][k].append(v)
             sessions[sid]["_minute"].append(int(r["minute_idx"]))
+    # 결측을 **조용히 넘기지 않는다.** 어느 신호가 얼마나 비었는지 알린다.
+    empty = {k: n for k, n in blanks.items() if n}
+    if empty:
+        total = sum(len(s["_minute"]) for s in sessions.values())
+        print("  ⚠️ 결측 신호 (NaN 으로 올림 · 채우지 않음):")
+        for k, n in sorted(empty.items(), key=lambda x: -x[1]):
+            print(f"       {k:28s} {n:>7,} / {total:,}  ({n/total:.1%})")
     return sessions, order, meta_of
 
 

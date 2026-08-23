@@ -1,6 +1,7 @@
-# DTO-6 [3] Model Explanation Panel
-# 적합도 산출 단계와 코스별 적합도 비교를 표기
+# DTO-6 [4] Model Explanation Panel
+# 상단 추천 결과 카드, 적합도 산출 단계, 코스별 적합도 비교를 표기
 # 가중치는 DTO-4 등반 이력 학습 전 규칙 기반 초기값이며 학습 대기 상태로 명시
+# 공단 등급제 대조는 [3] official_check_panel로 분리함
 
 from __future__ import annotations
 
@@ -9,62 +10,223 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from components.panel_kit import render_panel_banner
-from dto6 import profile, spec
+from dto6 import course_ref, profile, spec
 from dto6.panel_common import RANK_COLORS_HEX, _subsection
 
-# ── [3] Model Explanation Panel ───────────────────────────
+# ── [4] Model Explanation Panel ───────────────────────────
 
 
-def _step_feat2_card(title: str, rows: list[tuple[str, str]]) -> str:
-    """계산 단계 카드. feat2-grid 안에서 세로 길이가 서로 맞도록 feat2-col 사용"""
-    body = "".join(
-        f'<div class="feat2-sub">{escape(label)}</div><div class="feat2-text">{escape(value)}</div>'
-        for label, value in rows
+def _render_top_pick_cards(scored: list[dict]) -> None:
+    """추천 결과 요약 카드. 1순위는 진초록 강조, 2순위는 연초록
+
+    실시간 모니터링 위험 점수 카드(model3-card)와 동일 규격
+    """
+    picks = spec.top_courses(scored)
+    if not picks:
+        return
+    cards = []
+    for rank, course in enumerate(picks, start=1):
+        highlight = " highlight" if rank == 1 else ""
+        desc = (
+            f"적합도 {course['score']:.2f}, 거리 {int(course['distance_m']):,} m, "
+            f"예상 소요 {int(course['est_min'])}분, 난이도 {int(course['difficulty'])} "
+            f"({spec.DIFFICULTY_LABELS.get(int(course['difficulty']), '-')})"
+        )
+        cards.append(
+            f'<div class="model3-card{highlight}">'
+            f'<div class="model3-name">{rank}순위 추천</div>'
+            f'<div class="model3-value text">{escape(str(course["name"]))}</div>'
+            f'<div class="model3-desc">{escape(desc)}</div>'
+            '</div>'
+        )
+    _subsection(
+        "추천 결과",
+        f"이 산의 코스 {len(scored)}건 중 적합도 상위 {len(picks)}건입니다. "
+        "아래 단계가 이 순위를 만든 과정입니다.",
+        first=True,
     )
-    return (
-        '<div class="feat2-col model-step-card">'
-        f'<div class="feat2-head">{escape(title)}</div>'
-        f'<div class="feat2-body">{body}</div>'
-        '</div>'
+    st.markdown(
+        f'<div class="model3-grid" style="grid-template-columns: repeat({len(cards)}, minmax(0, 1fr));">'
+        + "".join(cards) + '</div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)
+
+
+# 열 머리글 i에 표기하는 계산식
+_ITEM_FORMULAS = {
+    "fit_load": (
+        f"exp(-(부하비율 - {spec.LOAD_TARGET_RATIO:.2f})² / (2 × {spec.LOAD_SIGMA:.2f}²)). "
+        "부하비율 = 코스 환산 부하 ÷ 소화 가능 부하"
+    ),
+    "fit_terrain": (
+        "0.5 × (1 - |코스 난이도 - 선호 난이도| / 4) + 0.5 × 경사 여유. "
+        "경사 여유 = 평균 경사가 허용 경사 이내면 1, 초과하면 초과분만큼 감점"
+    ),
+    "fit_time": (
+        "예상 소요가 확보 시간 이내면 0.55 + 0.45 × (예상 소요 ÷ 확보 시간), "
+        "초과하면 1 - 2 × 초과율"
+    ),
+    "popularity": "(코스 인기도 - 전체 p5) ÷ (전체 p95 - 전체 p5). 0~1로 절단",
+}
+
+_SCORE_FORMULA = " + ".join(
+    f"{spec.SCORE_WEIGHTS[key]:.2f} × {spec.SCORE_ITEM_LABELS[key]}"
+    for key in spec.SCORE_WEIGHTS
+)
+
+
+def _rank_reason(course: dict, user: profile.UserProfile,
+                 group_position: int, group_size: int) -> str:
+    """순위 사유 문장. 정렬 축(안전 여유, 선호 차, 그룹 내 종합 점수)의 판정값에서 생성"""
+    load_ratio = course["load_km"] / max(1.0, user.load_capacity_km)
+    time_ratio = course["est_min"] / max(1.0, user.available_min)
+    over = int(course["difficulty"]) - float(user.pref_difficulty)
+    gap = abs(over)
+
+    causes = []
+    if load_ratio > spec.SAFETY_LOAD_RATIO:
+        causes.append(f"코스 부하가 이 사용자가 감당해 온 수준의 {load_ratio:.1f}배")
+    if time_ratio > spec.SAFETY_TIME_RATIO:
+        causes.append(f"예상 소요가 확보한 시간의 {time_ratio:.1f}배")
+    if over >= spec.SAFETY_DIFF_GAP:
+        causes.append(f"난이도가 선호보다 {int(over)}등급 높은 급경사")
+
+    if causes:
+        head = f"{'이고 '.join(causes)}라서, 안전을 위해 추천 순위를 뒤로 내린 코스"
+    elif gap < 0.5:
+        head = "선호한 난이도와 꼭 맞는 코스"
+    else:
+        direction = "어려운" if over > 0 else "쉬운"
+        head = f"선호보다 {gap:.0f}등급 {direction} 코스"
+
+    parts = [head]
+    if group_size > 1:
+        parts.append(f"같은 조건의 후보 {group_size}개 중 종합 점수 {group_position + 1}위")
+    density = spec.stairs_per_km(course)
+    if getattr(user, "stairs_sensitive", False) and density > 0:
+        parts.append(f"계단 밀도 km당 {density:.1f}개소 감점 반영")
+    return ". ".join(parts)
+
+
+def _render_score_matrix(scored: list[dict], user: profile.UserProfile) -> None:
+    """코스 × 항목 점수 매트릭스와 순위 사유
+
+    Streamlit 기본 표 스타일(회색 테두리)을 피하려고 table 태그 대신
+    div 그리드로 그림. 머리글은 [3] 카드와 같은 연초록 알약, 몸통은
+    선 없는 카드 하나. 항목별 최고값 칸만 진초록으로 강조
+    """
+    def group_key(c: dict):
+        load_ratio = c["load_km"] / max(1.0, user.load_capacity_km)
+        time_ratio = c["est_min"] / max(1.0, user.available_min)
+        over = int(c["difficulty"]) - float(user.pref_difficulty)
+        unsafe = (load_ratio > spec.SAFETY_LOAD_RATIO
+                  or time_ratio > spec.SAFETY_TIME_RATIO
+                  or over >= spec.SAFETY_DIFF_GAP)
+        return (unsafe, abs(over))
+
+    positions: dict[str, tuple[int, int]] = {}
+    seen: dict[tuple, int] = {}
+    for c in scored:
+        key = group_key(c)
+        seen[key] = seen.get(key, 0) + 1
+        positions[str(c["course_id"])] = (seen[key] - 1, 0)
+    totals = dict(seen)
+    for c in scored:
+        pos, _ = positions[str(c["course_id"])]
+        positions[str(c["course_id"])] = (pos, totals[group_key(c)])
+
+    item_keys = list(spec.SCORE_WEIGHTS)
+    best_values = {key: max(round(c["items"][key], 2) for c in scored) for key in item_keys}
+
+    columns = "52px 1.35fr 64px 1fr 1fr 1fr 1fr 78px 2.7fr"
+
+    def tip_html(tooltip: str | None) -> str:
+        if not tooltip:
+            return ""
+        return (
+            ' <span class="dto1-tooltip" aria-label="설명 보기">i'
+            f'<span class="dto1-tooltip-text">{escape(tooltip)}</span></span>'
+        )
+
+    def head(label: str, tooltip: str | None = None, align: str = "center") -> str:
+        return (
+            f'<div style="color:#2e6b35;'
+            f'font-weight:800;padding:12px 10px;text-align:{align};'
+            f'display:flex;align-items:center;justify-content:'
+            f'{"flex-start" if align == "left" else "center"};gap:2px">'
+            f'{escape(label)}{tip_html(tooltip)}</div>'
+        )
+
+    header_cells = (
+        head("순위")
+        + head("코스", align="left")
+        + head("난이도")
+        + "".join(head(spec.SCORE_ITEM_LABELS[key], _ITEM_FORMULAS.get(key))
+                  for key in item_keys)
+        + head("score", _SCORE_FORMULA)
+        + head("순위 사유", "정렬 축(안전 여유, 선호 난이도 근접, 나머지 가중합)의 "
+                          "판정값에서 자동 생성되는 문장", align="left")
+    )
+
+    cell_base = "padding:14px 10px;display:flex;align-items:center;justify-content:center"
+    body_cells = ""
+    for rank, c in enumerate(scored, start=1):
+        pos, size = positions[str(c["course_id"])]
+        item_html = ""
+        for key in item_keys:
+            value = round(c["items"][key], 2)
+            if value >= best_values[key]:
+                inner = (f'<span style="display:inline-block;min-width:56px;padding:6px 0;'
+                         f'border-radius:9px;font-weight:800;text-align:center;'
+                         f'background:#2e6b35;color:#ffffff">{value:.2f}</span>')
+            else:
+                inner = f'<span style="font-weight:600">{value:.2f}</span>'
+            item_html += f'<div style="{cell_base}">{inner}</div>'
+        body_cells += (
+            f'<div style="{cell_base};font-weight:900;color:#2e6b35">{rank}</div>'
+            f'<div style="{cell_base};justify-content:flex-start;font-weight:700;'
+            f'white-space:nowrap">{escape(str(c["name"]))}</div>'
+            f'<div style="{cell_base}">{int(c["difficulty"])}</div>'
+            + item_html +
+            f'<div style="{cell_base};font-weight:900;color:#2e6b35">{c["score"]:.2f}</div>'
+            f'<div style="{cell_base};justify-content:flex-start;color:#1f2937;'
+            f'font-size:1rem;font-weight:700;line-height:1.5;text-align:left">'
+            f'{escape(_rank_reason(c, user, pos, size))}</div>'
+        )
+
+    st.markdown(
+        (
+            '<div style="background:#e9ecdf;border-radius:12px">'
+            f'<div style="display:grid;grid-template-columns:{columns};'
+            'column-gap:8px;align-items:stretch">'
+            f'{header_cells}</div></div>'
+            '<div style="background:#ffffff;border-radius:14px;margin-top:10px;'
+            'padding:6px 0">'
+            f'<div style="display:grid;grid-template-columns:{columns};'
+            f'column-gap:8px;align-items:stretch">{body_cells}</div>'
+            '</div>'
+        ),
+        unsafe_allow_html=True,
     )
 
 
 def render_model_panel(scored: list[dict], user: profile.UserProfile) -> None:
     render_panel_banner(
-        3,
+        4,
         "Model Explanation Panel",
         "코스 feature와 개인 프로필을 항목 점수로 바꾼 뒤 가중합으로 적합도와 순위가 어떻게 계산되는지 보여주는 panel",
     )
-    best = scored[0]
-    ratio = best["load_km"] / max(1.0, user.load_capacity_km)
+    _render_top_pick_cards(scored)
 
     _subsection(
         "적합도 계산 단계",
         "각 항목 점수는 0~1로 정규화되고, 가중치를 곱해 더한 값이 규격 score가 됩니다. "
-        "가중치 합은 1.00이며 DTO-4 이력 학습 전 규칙 기반 초기값입니다.",
-        first=True,
+        "순위는 안전 여유(부하, 시간, 강도 초과는 뒤로), 선호 난이도 근접, 난이도를 뺀 "
+        "나머지 가중합 순으로 정렬하며, 각 코스의 순위 사유를 함께 표기합니다. "
+        "진초록 칸은 항목별 최고 점수이며, 가중치는 쌍대비교 합의값으로 교체 예정입니다.",
     )
-    steps = [
-        _step_feat2_card("Step 1. 부하 환산", [
-            ("환산 부하 / 소화 가능 부하", f"{best['load_km']:.1f} / {user.load_capacity_km:.1f} km"),
-            ("부하 비율", f"{ratio:.2f}"),
-            ("목표 비율", f"{spec.LOAD_TARGET_RATIO:.2f}"),
-            ("곡선 폭", f"σ {spec.LOAD_SIGMA:.2f}"),
-        ]),
-        _step_feat2_card("Step 2. 항목 점수", [
-            (spec.SCORE_ITEM_LABELS[key], f"{best['items'][key]:.3f}")
-            for key in spec.SCORE_WEIGHTS
-        ]),
-        _step_feat2_card("Step 3. 가중합", [
-            (f"{spec.SCORE_ITEM_LABELS[key]} 가중치", f"{weight:.2f} × {best['items'][key]:.3f}")
-            for key, weight in spec.SCORE_WEIGHTS.items()
-        ] + [("score", f"{best['score']:.2f}")]),
-        _step_feat2_card(f"Step 4. 상위 {spec.RETURN_TOP_N}건 선정", [
-            (f"{rank}위", f"{course['name']} ({course['score']:.2f})")
-            for rank, course in enumerate(spec.top_courses(scored), start=1)
-        ] + [("반환 건수", f"{len(spec.top_courses(scored))} / {len(scored)}건")]),
-    ]
-    st.markdown(f'<div class="feat2-grid">{"".join(steps)}</div>', unsafe_allow_html=True)
+    _render_score_matrix(scored, user)
 
     st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)
     _subsection(
