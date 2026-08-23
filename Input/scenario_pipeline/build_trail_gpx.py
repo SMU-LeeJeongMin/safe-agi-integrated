@@ -286,6 +286,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="공식 GPX → 고도·경사 정박점")
     ap.add_argument("--src", required=True, help="GPX 파일이 있는 폴더(재귀 탐색)")
     ap.add_argument("--out", default=DATA_DIR)
+    ap.add_argument("--mountain", action="append",
+                    help="이 산만 적재한다 (여러 번 지정 가능). "
+                         "미지정이면 매칭된 산 전부.")
     ap.add_argument("--dry-run", action="store_true",
                     help="산 이름 매칭 결과만 출력하고 파일을 쓰지 않는다")
     ap.add_argument("--use-db", action="store_true",
@@ -359,6 +362,13 @@ def main(argv=None):
         return 0
 
     os.makedirs(a.out, exist_ok=True)
+    if a.mountain:
+        want = {nfc(m) for m in a.mountain}
+        skip = [m for m in by_mtn if nfc(m) not in want]
+        for m in skip:
+            by_mtn.pop(m)
+        print(f"\n--mountain 지정 → {len(by_mtn)}개 산만 적재 "
+              f"(제외 {len(skip)}개)")
     built = []
     print()
     for mtn in sorted(by_mtn):
@@ -410,11 +420,30 @@ def main(argv=None):
         print(f"           wrote {p}  ({os.path.getsize(p)/1024:.0f} KB)")
 
     if built:
+        # 통합 파일은 **색인만** 담는다. 산 하나가 1~2MB 라 101개를 한 파일에
+        # 넣으면 150MB 가 되고, 소비부가 필요 없는 산까지 메모리에 올린다.
+        # 세션이 있는 산만 골라 읽을 수 있도록 파일명을 색인에 적는다.
         allp = os.path.join(a.out, "trail_gpx_all.json")
+        idx = {"mountains": [b["mountain"] for b in built],
+               "index": {b["mountain"]: {
+                   "file": f"trail_gpx_{b['mountain']}.json",
+                   "n_nodes": b["n_nodes"], "n_links": b["n_links"],
+                   "nodes_with_altitude": b["nodes_with_altitude"],
+                   "links_with_slope": b["links_with_slope"],
+                   "total_length_km": b["total_length_km"],
+                   "altitude_range_m": b["altitude_range_m"],
+                   "n_breaks": b["n_breaks"],
+                   "tour_ids": b["tour_ids"],
+               } for b in built},
+               "note": ("색인이다. 실제 노드·링크는 산별 파일에 있다 — "
+                        "소비부는 필요한 산만 읽는다."),
+               "source": built[0]["source"]}
         with open(allp, "w", encoding="utf-8") as f:
-            json.dump({"mountains": [b["mountain"] for b in built],
-                       "tracks": built}, f, ensure_ascii=False, indent=1)
-        print(f"\nwrote {allp}  ({os.path.getsize(allp)/1024:.0f} KB)")
+            json.dump(idx, f, ensure_ascii=False, indent=1)
+        print(f"\nwrote {allp}  ({os.path.getsize(allp)/1024:.0f} KB · 색인)")
+        tot_km = sum(b["total_length_km"] for b in built)
+        tot_l = sum(b["n_links"] for b in built)
+        print(f"  합계 {len(built)}개 산 · 링크 {tot_l:,} · {tot_km:,.0f}km")
         no_ele = [b["mountain"] for b in built if not b["altitude_range_m"]]
         if no_ele:
             print(f"⚠️ 고도가 없는 산: {no_ele} — 이 산은 slope_deg 를 못 낸다")

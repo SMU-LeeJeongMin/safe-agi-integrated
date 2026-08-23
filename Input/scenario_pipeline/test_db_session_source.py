@@ -412,6 +412,109 @@ def main():
     finally:
         _sh3.rmtree(tmp3, ignore_errors=True)
 
+    print("\n[10] 고도·경사 — 공식 GPX 에서만 나온다  ← 핵심")
+    # session_gps_tracks 컬럼은 track_id·session_id·ts·lat·lon·env — 고도가 없다.
+    # 궤적으로는 altitude_m·slope_deg 를 얻을 수 없다. GPX 가 유일한 경로다.
+    import json as _j4, tempfile as _tf4, shutil as _sh4
+    import numpy as _np4
+    tmp4 = _tf4.mkdtemp()
+    try:
+        _sh4.copytree(os.path.join(_HERE, "data"), os.path.join(tmp4, "data"),
+                      dirs_exist_ok=True)
+        d4 = os.path.join(tmp4, "data")
+        with open(os.path.join(d4, "hazard_poi_all.json"), "w",
+                  encoding="utf-8") as f:
+            _j4.dump([{"lat": 37.66, "lon": 126.98, "hazard_type": "cliff",
+                       "evidence": "EXPLICIT", "mountain": "북한산"}],
+                     f, ensure_ascii=False)
+        meta4 = {"age_group": "60s", "span_policy": {"action": "ok"}}
+
+        # (a) GPX 가 없으면 미방출 — 궤적으로 대신하지 않는다
+        bare4 = SS.DbSessionSource(engine=None, session_ids=["s"],
+                                   data_dir=os.path.join(_HERE, "data"))
+        cols4 = bare4.emitted_cols()
+        check("altitude_m" not in cols4 and "slope_deg" not in cols4,
+              "(a) GPX 없으면 고도·경사 미방출")
+        og4 = bare4.gate_report()["elevation"]["anchor_origin"]
+        check(og4.startswith("PENDING:"),
+              "(a) 정박점 상태가 PENDING 으로 남는다 — 비워 두면 게이트가 샌다",
+              og4[:52])
+
+        # 남북 400m 능선 · 고도 400→480m (경사 일정)
+        nodes, links = [], []
+        for i in range(40):
+            la = 37.66 + i * 0.00009
+            nodes.append({"node_id": f"N{i}", "mountain_id": "북한산",
+                          "lat": round(la, 6), "lon": 126.98,
+                          "altitude_m": 400.0 + i * 2.0, "node_type": "1"})
+            if i:
+                links.append({
+                    "link_id": f"L{i}", "mountain_id": "북한산",
+                    "start_node_id": f"N{i-1}", "end_node_id": f"N{i}",
+                    "length_m": 10.0, "slope_deg": 11.3,
+                    "course_type": "1", "popular": None, "legal": "1",
+                    "surface": None, "difficulty": 2,
+                    "geometry": [{"lat": round(la - 0.00009, 6), "lon": 126.98},
+                                 {"lat": round(la, 6), "lon": 126.98}]})
+        with open(os.path.join(d4, "trail_gpx_북한산.json"), "w",
+                  encoding="utf-8") as f:
+            _j4.dump({"mountain": "북한산", "trail_nodes": nodes,
+                      "trail_links": links}, f, ensure_ascii=False)
+        with open(os.path.join(d4, "trail_gpx_all.json"), "w",
+                  encoding="utf-8") as f:
+            _j4.dump({"mountains": ["북한산"], "index": {"북한산": {
+                "file": "trail_gpx_북한산.json", "n_nodes": len(nodes),
+                "n_links": len(links), "links_with_slope": len(links),
+                "total_length_km": 0.4}}}, f, ensure_ascii=False)
+
+        # (b) GPX 가 있으면 방출 + MEASURED
+        on4 = SS.DbSessionSource(engine=None, session_ids=["s"], data_dir=d4,
+                                 session_mountain={"s": "북한산"})
+        check("altitude_m" in on4.emitted_cols() and "slope_deg" in on4.emitted_cols(),
+              "(b) GPX 있으면 고도·경사 방출")
+        check(on4.gate_report()["elevation"]["anchor_origin"].startswith("MEASURED:"),
+              "(b) 출처가 MEASURED")
+
+        # (c) 값이 실제 고도를 따라간다
+        f14 = _make_f1_rows(on4, at=(37.66, 126.98))
+        for k, r in enumerate(f14[:40]):
+            r["user_lat"], r["user_lon"] = 37.66 + k * 0.00009, 126.98
+        r4 = on4.rows_from_f1("s", f14[:40], meta4)
+        al = [x["altitude_m"] for x in r4]
+        check(al[0] < al[-1] and abs(al[-1] - al[0] - 78.0) < 4.0,
+              "(c) 고도가 능선을 따라 오른다", f"{al[0]:.0f} → {al[-1]:.0f} m")
+        sl4 = {round(x["slope_deg"], 1) for x in r4}
+        check(sl4 == {11.3}, "(c) 경사가 링크 값 그대로", f"{sorted(sl4)}")
+
+        # (d) 🔴 등산로에서 멀면 NaN — 남의 고도를 갖다 쓰지 않는다
+        far = _make_f1_rows(on4, at=(37.66, 126.98))
+        for r in far[:40]:
+            r["user_lat"], r["user_lon"] = 37.6600, 126.9900   # 동쪽 880m
+        r5 = on4.rows_from_f1("s", far[:40], meta4)
+        check(all(x["altitude_m"] == "" for x in r5),
+              f"(d) {SS.ELEV_MAX_SNAP_M:.0f}m 밖 → 빈칸",
+              f"고유값 {sorted({str(x['altitude_m']) for x in r5})[:2]}")
+        check(on4._elev_summary["s"]["n_too_far"] == 40,
+              "(d) 몇 분이 멀었는지 보고에 남긴다")
+        # 결함 주입: 프레임 검사를 끄면 무엇이 나오는가
+        gx4 = on4.trail_gpx("북한산")
+        i_far = _D.nearest_cell_dist_m(_np4.array([37.6600]), _np4.array([126.9900]),
+                                       gx4["node_lat"], gx4["node_lon"])[0]
+        check(i_far > SS.ELEV_MAX_SNAP_M,
+              "(d) 🔴 끄면 880m 밖 노드의 고도가 이 사람 고도가 된다 (결함 재현)",
+              f"최근접 노드까지 {i_far:.0f}m — 산에서 이 거리는 수십 m 고도차다")
+
+        # (e) 격자에 없는 산은 GPX 도 없다 → NaN (두 축이 따로 논다)
+        off4 = SS.DbSessionSource(engine=None, session_ids=["s"], data_dir=d4,
+                                  session_mountain={"s": "광교산"})
+        r6 = off4.rows_from_f1("s", _make_f1_rows(on4, at=(37.33, 127.04))[:20], meta4)
+        check(all(x["altitude_m"] == "" for x in r6),
+              "(e) GPX 없는 산(광교산)은 빈칸 — 100대명산 목록에 없다")
+        check(off4._elev_summary["s"].get("status") == "NO_GPX",
+              "(e) 사유를 보고에 남긴다")
+    finally:
+        _sh4.rmtree(tmp4, ignore_errors=True)
+
     print("\n" + "=" * 62)
     print(f" 결과: {'전항 PASS' if not _fails else f'{len(_fails)}건 실패 — {_fails}'}")
     print("=" * 62)

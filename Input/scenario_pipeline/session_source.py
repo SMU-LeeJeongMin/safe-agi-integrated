@@ -123,6 +123,27 @@ class SynthSessionSource(SessionSource):
         return SYNTH.build_sessions(out_csv=out_csv, **self.kw)
 
 
+# 등산로에서 이만큼 넘게 떨어지면 최근접 노드의 고도를 쓰지 않는다.
+# 100m 밖 노드의 고도는 **남의 고도**다 — 산에서 100m 는 수십 m 고도차다.
+# (격자 off_trail 이 30m 를 '등산로 위' 로 보는 것보다 느슨하게 잡는다.
+#  고도는 등산로에 정확히 붙어 있지 않아도 대역이 맞으면 쓸 만하기 때문이다)
+ELEV_MAX_SNAP_M = 100.0
+
+
+def _argmin_to(lat, lon, tlat, tlon, chunk=4096):
+    """각 점에서 가장 가까운 대상의 **인덱스**. derive.nearest_cell_dist_m 의 짝."""
+    import numpy as np
+    from geo_engine import haversine_m
+    lat = np.asarray(lat, float); lon = np.asarray(lon, float)
+    out = np.empty(len(lat), dtype=int)
+    for i in range(0, len(lat), chunk):
+        sl = slice(i, i + chunk)
+        d = haversine_m(lat[sl][:, None], lon[sl][:, None],
+                        tlat[None, :], tlon[None, :])
+        out[sl] = d.argmin(axis=1)
+    return out
+
+
 class DbSessionSource(SessionSource):
     """safe_db 실측 세션 → 57컬럼 중 **산출 가능한 것만** 방출한다.
 
@@ -178,6 +199,7 @@ class DbSessionSource(SessionSource):
         "accident_cluster": ["dist_to_accident_cluster_m",
                              "accident_cluster_density", "accident_severity"],
         "trail": ["off_trail_dist_m"],
+        "elevation": ["slope_deg", "altitude_m"],
         "accident": ["accident_density"],
         "age_risk": ["age_risk_weight"],
     }
@@ -192,7 +214,10 @@ class DbSessionSource(SessionSource):
         self._hz_mtn = None                 # hazard_mountains() 캐시
         self._grid = None                   # trail_grid() 캐시
         self._grid_low = []                 # 표본 얇은 산
+        self._gpx = {}                      # trail_gpx() 산별 캐시
+        self._gpx_idx = None                # 색인
         self._off_trail_summary = {}        # 세션별 실측 off_trail 요약
+        self._elev_summary = {}             # 세션별 고도·경사 스냅 요약
         self.data_dir = data_dir
         self.heatwave_date = heatwave_date
         self.weather_hour = weather_hour
@@ -324,6 +349,88 @@ class DbSessionSource(SessionSource):
         self._grid_low = low
         return got or None
 
+    def gpx_index(self):
+        """공식 GPX 색인. 실제 노드·링크는 산별 파일에 있다.
+
+        `build_trail_gpx.py` 가 101개 산을 적재하면 합계 150MB 다. 통합 파일에
+        다 넣으면 소비부가 필요 없는 산까지 메모리에 올린다. 색인만 읽고
+        **세션이 있는 산만** 뒤에서 연다.
+        """
+        if self._gpx_idx is not None:
+            return self._gpx_idx or None
+        p = os.path.join(self.data_dir, "trail_gpx_all.json")
+        if not os.path.exists(p):
+            self._gpx_idx = {}
+            return None
+        try:
+            with open(p, encoding="utf-8") as f:
+                self._gpx_idx = json.load(f).get("index") or {}
+        except Exception:
+            self._gpx_idx = {}
+        return self._gpx_idx or None
+
+    def trail_gpx(self, mountain):
+        """산 하나의 GPX 고도·경사. 필요할 때 파일을 연다(지연 로딩).
+
+        반환: dict(node_lat, node_lon, node_alt, link_lat, link_lon, link_slope,
+                   center, radius_m) · 없으면 None
+
+        경사는 **링크 중점**에서 찾는다. 링크는 두 노드를 잇는 구간이고,
+        궤적의 한 점이 어느 구간 위에 있는지가 그 점의 경사다.
+
+        ⚠️ 고도·경사가 None 인 노드·링크는 **배열에서 뺀다.** 0 으로 채우면
+           '해발 0m' 와 '평지' 가 되고, 그건 모른다는 뜻이 아니다.
+        """
+        mn = str(mountain or "")
+        if mn in self._gpx:
+            return self._gpx[mn]
+        idx = self.gpx_index() or {}
+        ent = idx.get(mn)
+        if not ent:
+            self._gpx[mn] = None
+            return None
+        import numpy as np
+        p = os.path.join(self.data_dir, ent.get("file") or f"trail_gpx_{mn}.json")
+        if not os.path.exists(p):
+            self._gpx[mn] = None
+            return None
+        try:
+            with open(p, encoding="utf-8") as f:
+                obj = json.load(f)
+        except Exception:
+            self._gpx[mn] = None
+            return None
+        nd = [n for n in obj.get("trail_nodes", []) if n.get("altitude_m") is not None]
+        lk = [l for l in obj.get("trail_links", []) if l.get("slope_deg") is not None]
+        if not nd:
+            self._gpx[mn] = None
+            return None
+        nlat = np.array([n["lat"] for n in nd], float)
+        nlon = np.array([n["lon"] for n in nd], float)
+        got = {
+            "node_lat": nlat, "node_lon": nlon,
+            "node_alt": np.array([n["altitude_m"] for n in nd], float),
+            "link_lat": np.array([(l["geometry"][0]["lat"]
+                                   + l["geometry"][-1]["lat"]) / 2 for l in lk], float),
+            "link_lon": np.array([(l["geometry"][0]["lon"]
+                                   + l["geometry"][-1]["lon"]) / 2 for l in lk], float),
+            "link_slope": np.array([l["slope_deg"] for l in lk], float),
+            # 프레임 — 노드가 실제로 덮는 범위. 그 밖에서는 아무 말도 하지 않는다.
+            "center": (float(nlat.mean()), float(nlon.mean())),
+        }
+        self._gpx[mn] = got
+        return got
+
+    def gpx_origin(self):
+        """GPX 정박점 출처. 없으면 None."""
+        idx = self.gpx_index()
+        if not idx:
+            return None
+        n_l = sum(int(v.get("links_with_slope") or 0) for v in idx.values())
+        km = sum(float(v.get("total_length_km") or 0) for v in idx.values())
+        return (f"MEASURED:trail_gpx_all.json ({len(idx)}개 산 · 링크 {n_l:,} · "
+                f"{km:,.0f}km · 한국등산·트레킹지원센터 공식 GPX — 고도 포함)")
+
     def trail_grid_origin(self):
         """격자 출처 문자열. 없으면 종전 합성 능선 상태를 그대로 돌려준다.
 
@@ -359,6 +466,8 @@ class DbSessionSource(SessionSource):
             # 실 세션 좌표와 프레임이 다르므로 그것으로는 통과시키지 않는다.
             if self.trail_grid() is not None:
                 self._gates["trail"] = True
+            # 고도·경사는 공식 GPX 가 있을 때만. 궤적은 고도를 주지 못한다.
+            self._gates["elevation"] = self.gpx_index() is not None
         return self._gates
 
     def emitted_cols(self):
@@ -377,6 +486,11 @@ class DbSessionSource(SessionSource):
         tg = self.trail_grid_origin()
         if tg:
             ao["trail"] = tg
+        # 고도는 궤적이 못 준다. GPX 가 없으면 그 사실을 정박점 상태로 적는다 —
+        # 비워 두면 게이트 판정이 '폴백이 아님' 으로 새어 통과한다.
+        ao["elevation"] = self.gpx_origin() or (
+            "PENDING:trail_gpx_all.json 부재 — session_gps_tracks 에 고도 컬럼이 "
+            "없어 궤적으로는 못 얻는다. build_trail_gpx.py 로 공식 GPX 적재 필요")
         return {k: {"emitted": bool(self.gates().get(k)),
                     "signals": v,
                     "anchor_origin": str(ao.get(k))}
@@ -475,6 +589,42 @@ class DbSessionSource(SessionSource):
                 else:
                     rec["status"] = "ALL_OUTSIDE_FRAME"
                 self._off_trail_summary[session_id] = rec
+        # 고도·경사 — 공식 GPX 에서만 나온다. 궤적은 고도를 주지 못한다.
+        if g.get("elevation"):
+            gx = self.trail_gpx(mtn) if mtn else None
+            if gx is None:
+                spatial["altitude_m"] = np.full(len(lat), np.nan)
+                spatial["slope_deg"] = np.full(len(lat), np.nan)
+                self._elev_summary[session_id] = {"mountain": mtn,
+                                                  "status": "NO_GPX"}
+            else:
+                # 가장 가까운 노드의 고도 · 가장 가까운 링크의 경사.
+                # 등산로에서 멀면 그 값은 이 사람의 것이 아니다 → 프레임 검사.
+                dn = D.nearest_cell_dist_m(lat, lon, gx["node_lat"], gx["node_lon"])
+                i_n = _argmin_to(lat, lon, gx["node_lat"], gx["node_lon"])
+                alt = gx["node_alt"][i_n]
+                if len(gx["link_slope"]):
+                    i_l = _argmin_to(lat, lon, gx["link_lat"], gx["link_lon"])
+                    slp = gx["link_slope"][i_l]
+                else:
+                    slp = np.full(len(lat), np.nan)
+                # 등산로에서 ELEV_MAX_SNAP_M 넘게 떨어지면 NaN.
+                # 그 거리에서 최근접 노드의 고도를 갖다 쓰면 남의 고도다.
+                far = dn > ELEV_MAX_SNAP_M
+                alt = np.where(far, np.nan, alt)
+                slp = np.where(far, np.nan, slp)
+                spatial["altitude_m"] = alt
+                spatial["slope_deg"] = slp
+                ok_a = alt[~np.isnan(alt)]
+                self._elev_summary[session_id] = {
+                    "mountain": mtn, "n_min": int(len(alt)),
+                    "n_too_far": int(far.sum()),
+                    "alt_p50_m": round(float(np.percentile(ok_a, 50)), 1) if len(ok_a) else None,
+                    "alt_range_m": [round(float(ok_a.min()), 1),
+                                    round(float(ok_a.max()), 1)] if len(ok_a) else None,
+                    "snap_p50_m": round(float(np.percentile(dn, 50)), 1),
+                }
+
         if g.get("accident_cluster"):
             nc = D.nearest_cluster(lat, lon, ctx.get("cl_geo"), ctx.get("cl_joint"),
                                    r_outer=A5P.R_CLUSTER_OUTER)
@@ -580,6 +730,13 @@ class DbSessionSource(SessionSource):
             "sessions": done, "skipped": skipped,
             "emitted_cols": self.emitted_cols(),
             "anchor_gates": self.gate_report(),
+            "elevation_coverage": {
+                "per_session": self._elev_summary,
+                "mountains_with_gpx": sorted(self.gpx_index() or {}),
+                "note": ("고도·경사는 공식 GPX 에서만 나온다. 궤적은 주지 못한다. "
+                         f"등산로에서 {ELEV_MAX_SNAP_M:.0f}m 넘게 떨어진 분은 "
+                         "NaN 이다 — 남의 고도를 갖다 쓰지 않는다."),
+            },
             "trail_coverage": {
                 # 🔴 세션별 실측 off_trail 분포가 **진짜 신뢰도**다.
                 #    빌드 시점의 점 잔존율은 세션 성능을 예측하지 못했다 —
