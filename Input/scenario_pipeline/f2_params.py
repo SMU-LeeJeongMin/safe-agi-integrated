@@ -42,6 +42,8 @@ stress_index 정의 [결정 9차 Phase 2 · 2026-08-12]
      심리 스트레스와 구별되지 않음). iNavi 실측 수령 시 stress_index ↔ hr_ratio_maxhr
      상관을 먼저 측정하고, 상관이 과도하면 가중(0.20)을 재조정한다.
 """
+
+import hr_axis as HA
 F2_PARAM_VERSION = "f2-v0.4-proposal-20260812"
 
 # 정박점 상태 — 학습셋 성격 판정용(A2/E1/F3 와 동일 규약)
@@ -50,10 +52,22 @@ F2_ANCHOR_STATUS = ("PLACEHOLDER:stress_index (기기 산출 지표 — safe_db 
                     "운동 혼입 미검증) + PENDING:fitness_level(국민체력100)")
 
 # ── f2_1 (생체·심리) ──────────────────────────────────────
-# [CONFIRMED] 규격 과부하 임계 준수(F1·F4와 동일 스케일).
-HR_OVER_LO = 0.60
-HR_OVER_HI = 0.85
-Z_MAX = 8.0                 # hr_z_personal 정규화(F1 K_PERSONAL_STD 동일)
+# [11차 재정박] 종전 0.60/0.85 는 규격 과부하 임계(MaxHR x 0.6~0.8) 승계값이다.
+#   그런데 **정상 산행이 이미 그 대역 안**이다 — safe_db 실측 산행 하단 117bpm 을
+#   실측 경로 최대심박(163)으로 나누면 0.718 이다. 0.60 을 부하 시작점으로 두면
+#   정상 산행이 hr_over 0.47 을 받는다.
+#   대역을 실측 산행 하단 ~ 개인 최대심박으로 옮긴다. hr_axis 가 정본이다.
+#   구값은 되돌림용으로 보존한다 (F1·F4 와 스케일을 다시 맞출 때 참조).
+HR_OVER_V0_SPEC_INHERITED = (0.60, 0.85)
+HR_OVER_LO = round(HA.RATIO_HIKE_FLOOR, 3)     # 0.718
+HR_OVER_HI = HA.RATIO_CEILING                  # 1.0
+# [11차] 생체 z 축을 hr_axis 로 이관. 종전 8.0 은 F1 K_PERSONAL_STD 승계값이나,
+# 정본 hr_z 는 '산행 중' 오프셋 ~4.5 를 포함하므로 기준점 없이는 정상 산행이
+# 그대로 위험 기여가 된다(11차 F2 정상 77%→18%). 심박비율 축은 F2 가 이미
+# HR_OVER_LO/HI 로 같은 처리를 하고 있었다 — z 축만 빠져 있었다.
+Z_MAX_V0_F1_INHERITED = 8.0
+Z_BASE = HA.Z_BASE          # 3.99 — 정상 산행 하단(safe_db 실측 117bpm)
+Z_MAX = HA.Z_MAX            # 7.32 — 정상 강도 상한(PAMAP2 165bpm)
 # 스트레스 정규화 — 기기 규격 0~100 밴드 경계. HR_OVER_LO/HI 와 동일 패턴.
 #   [제안] STRESS_LO = 안정 상한(25) → 이하 기여 0
 #   [제안] STRESS_HI = 높음 하한(75) → 이상 기여 1 포화
@@ -105,9 +119,26 @@ W_F2_2 = {"bio": 0.60, "heat": 0.22, "alt": 0.18}
 #   F1 승계값(아래 롤백 경로)은 수용 5종 중 2종만 통과했고 위험 등급 도달 불가였다.
 #   ⚠️ 세 요건을 동시에 만족해야 한다 — 수용 시나리오 전량 · 등급 분포 단조감소 ·
 #      CUT_CAUTION > 환경 보조항 단독(heat 0.275) · CUT_WARNING > 단일 축 단독(0.300).
+# [11차 재역산] 생체 두 축을 실측 대역으로 재정박하면서 수용 시나리오 점수가
+#   이동했다. 아래 괄호가 각 컷의 **허용 구간**이고, 값은 그 안에서 골랐다.
+#
+#     수용 시나리오 rep   정상 0.1020 · 정상 0.2274 · 주의 0.3263
+#                        경고 0.5306 · 위험 0.6964
+#
+#   CUT_CAUTION  (0.2274, 0.3263]  ∩  > 환경 보조항 단독 0.275   → 0.29 유지
+#       중점 0.2769 는 0.275 와 여유가 0.002 뿐이라 쓰지 않는다. 0.29 는
+#       heat 단독을 0.015 로 넘기고 정상 상단과도 0.06 떨어진다.
+#   CUT_WARNING  (0.3263, 0.5306]  ∩  > 단일 축 단독 0.300       → 0.38 유지
+#   CUT_DANGER   (0.5306, 0.6964]  ∩  ≤ 부하 상한 0.6111 − 여유 0.02 = 0.5911
+#       🔴 구값 0.52 는 '복합 부하 누적'(0.5306)까지 위험으로 올려 수용 시나리오를
+#          깼다. 허용 구간 (0.5306, 0.5911] 의 중점 0.5609 → 0.56.
+#       상한이 0.5911 인 이유: 아키타입 역산이 CUT_DANGER + 여유 를 목표로 잡는데,
+#       생체축을 부분 부하(share 0.55/0.40)로만 밀기 때문에 u=1 에서도 rep 이
+#       0.6111 이다. 그 위를 목표로 잡으면 세션 생성이 실패한다.
 CUT_CAUTION = 0.29
 CUT_WARNING = 0.38
-CUT_DANGER = 0.52
+CUT_DANGER = 0.56
+CUT_V0_11CHA = {"caution": 0.29, "warning": 0.38, "danger": 0.52}   # 11차 이전
 # 롤백 경로 — F1 승계값. 되돌릴 때 이 값을 위에 대입한다(수용 2/5·위험 미도달 상태).
 CUT_V0_INHERITED_F1 = {"caution": 0.50, "warning": 0.65, "danger": 0.85}
 
@@ -116,20 +147,37 @@ CUT_V0_INHERITED_F1 = {"caution": 0.50, "warning": 0.65, "danger": 0.85}
 #    이 표를 재현하도록 역산한다. F3 의 수용 시나리오와 같은 위치의 자산이다.
 #    전 시나리오가 F2 고유 영역(생체를 F1 경고까지 밀지 않음) 안에 있어야 한다.
 #    (신호, 기대등급) — hr_ratio, hr_z, stress, heat, cumulative_min, fitness
+# [11차] 심박을 **bpm 으로 적고** hr_ratio·hr_z 를 거기서 유도한다.
+#   종전 표는 hr_ratio 0.620~0.735 · hr_z 0.8~3.2 를 따로 적었다. 두 열이
+#   서로도, 실측과도 맞지 않았다 — 0.620 x 163 = 101bpm 은 '정상 능선 산행' 이
+#   아니라 산행 대역(117~) 아래다. 설계 의도(정상·정상·주의·경고·위험)는 그대로
+#   두고 심박만 실측 프레임으로 옮긴다.
+#     124 = safe_db 산행 분 단위 중위 · 165 = 정상 강도 상한(hr_axis)
+BPM_SCENARIOS = [
+    # (이름, 심박bpm, stress, spo2, heat, cumulative_min, fitness, 기대등급)
+    ("정상 능선 산행",          124.0, 28.0, 97.8, 26.0, 10, 0.75, "정상"),
+    ("더위 속 완만 산행",        127.0, 45.0, 97.5, 33.5, 20, 0.70, "정상"),
+    ("각 축 경미 상승",          134.0, 45.0, 96.5, 31.0, 30, 0.55, "주의"),
+    ("복합 부하 누적",           145.0, 55.0, 95.0, 33.0, 44, 0.35, "경고"),
+    ("저체력·고령 복합 한계",     155.0, 62.0, 93.5, 34.0, 44, 0.16, "위험"),
+]
 ACCEPT_SCENARIOS = [
-    # (이름, hr_ratio, hr_z, stress, spo2, heat, cumulative_min, fitness, 기대등급)
-    ("정상 능선 산행",          0.620, 0.8, 28.0, 97.8, 26.0, 10, 0.75, "정상"),
-    ("더위 속 완만 산행",        0.640, 1.0, 45.0, 97.5, 33.5, 20, 0.70, "정상"),
-    ("각 축 경미 상승",          0.680, 2.0, 45.0, 96.5, 31.0, 30, 0.55, "주의"),
-    ("복합 부하 누적",           0.720, 2.8, 55.0, 95.0, 33.0, 44, 0.35, "경고"),
-    ("저체력·고령 복합 한계",     0.735, 3.2, 62.0, 93.5, 34.0, 44, 0.16, "위험"),
+    (name, round(bpm / HA.MAXHR_REF, 4), round((bpm - HA.REST_REF) / HA.STD_REF, 4),
+     stress, spo2, heat, cum, fit, grade)
+    for name, bpm, stress, spo2, heat, cum, fit, grade in BPM_SCENARIOS
 ]
 # 완료 기준의 "동시 상승 스윕" 픽스처 — 단점이 기재돼 있지 않아 재현 불가였으므로
 # 여기서 고정한다(9차 Phase 3). 고도는 국내 저산에서 기여 0 이므로 제외.
-SWEEP_FIXTURE = {"hr_ratio_maxhr": (0.60, 0.7375), "hr_z_personal": (0.0, 3.2),
+# [11차] 스윕 단점도 실측 프레임으로. 하단 = 산행 하단, 상단 = 최고 부하 시나리오.
+SWEEP_FIXTURE = {"hr_ratio_maxhr": (HR_OVER_LO, round(155.0 / HA.MAXHR_REF, 4)),
+                 "hr_z_personal": (HA.Z_BASE, round((155.0 - HA.REST_REF) / HA.STD_REF, 4)),
                  "stress_index": (25.0, 62.0), "spo2_min_pct": (98.0, 93.4),
                  "heat_index": (26.0, 34.0), "cumulative_min": (0.0, 44.0),
-                 "fitness_level": (0.75, 0.16), "n": 6}
+                 "fitness_level": (0.75, 0.16), "n": 21}
+# [11차] n 6 → 21. 주의 대역(CUT_CAUTION 0.29 ~ CUT_WARNING 0.38)의 폭이 0.09 인데
+#   6점 격자는 한 칸이 그보다 넓어 대역을 건너뛴다 — 등급 [0,2,3]. E2 스윕에서
+#   같은 일이 있었고(10차) 거기서도 컷을 격자에 맞추지 않고 격자를 촘촘히 했다.
+#   재는 것은 '오라클이 4등급을 다 지나는가' 이지 '격자 해상도' 가 아니다.
 LEVEL_LABEL = {0: "정상", 1: "주의", 2: "경고", 3: "위험"}
 # 임계 초과(주의 이상) → 회복 산행 안내. y_f2_advice 로 방출한다(9차 Phase 2 연결).
 RECOVERY_ADVISE_LEVEL = 1
@@ -151,7 +199,7 @@ TARGET_SCORE_AT_CUT = {
 # (매직넘버 금지). u=0 은 각 축 기여 0, u=1 은 각 축 포화 지점.
 LOAD_AXES = {
     "hr_ratio_maxhr": (HR_OVER_LO, HR_OVER_HI),
-    "hr_z_personal":  (0.0, Z_MAX),
+    "hr_z_personal":  (Z_BASE, Z_MAX),
     "stress_index":   (STRESS_LO, STRESS_HI),
     "spo2_min_pct":   (98.0, 90.0),      # 감소 방향 축(SPO2_REF → REF−FLOOR_RANGE)
     "heat_index":     (HEAT_BASE, HEAT_BASE + HEAT_RANGE),

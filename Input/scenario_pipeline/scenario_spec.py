@@ -39,6 +39,7 @@ for _p in (_HERE, _PARENT):
 # rule_ref (단일 출처 f1_model 의 검산 사본) 재사용
 from rule_ref import compute_e1_e2, W, K_PERSONAL_STD, STEP_BASELINE, \
     SPEED_BASELINE, SPO2_REF, SPO2_FLOOR_RANGE, ACCU_REF_MIN, HEAT_BASE, HEAT_RANGE
+import hr_axis as HA
 import a1_params as AP
 import f4_params as FP
 import a2_params as AP2
@@ -188,7 +189,7 @@ def _a1_scores(sig):
                 + w["density"] * dens + w["age"] * agew)
     a1 = _clipv(gate * core)
 
-    bio = _clipv(sig["hr_z_personal"] / AP.Z_MAX)
+    bio = HA.bio_axis(sig["hr_z_personal"])         # 정상 산행 대역은 0
     env = _clipv((sig["heat_index"] - AP.HEAT_BASE) / AP.HEAT_RANGE)
     a2 = _clipv(AP.W_A2["a1"] * a1 + AP.W_A2["bio_confirm"] * bio
                 + AP.W_A2["env"] * env)
@@ -363,7 +364,7 @@ def _a2_scores(sig):
     a2_1 = _clipv(w1["proximity"] * prox + w1["recency"] * recency
                   + w1["grade"] * grade + w1["night"] * night)
     motion = _clipv(sig["motion_anomaly"] / AP2.MOTION_ANOMALY_REF)
-    bio = _clipv(sig["hr_z_personal"] / AP2.Z_MAX)
+    bio = HA.bio_axis(sig["hr_z_personal"])         # 정상 산행 대역은 0
     w2 = AP2.W_A2_2
     a2_2 = _clipv(w2["a2_1"] * a2_1 + w2["motion"] * motion + w2["bio"] * bio)
     return {"y_a2_zone": _rnd4(a2_1), "y_a2_combined": _rnd4(a2_2)}
@@ -426,7 +427,7 @@ def _e1_scores(sig):
     # 래치된 충격 크기 — 순간 g 를 그대로 쓰면 다음 분에 조건이 풀린다
     impact = _clipv(sig["impact_peak_g"] / EP.IMPACT_G_REF)
     nomot = _clipv(sig["no_motion_dur_min"] / EP.NO_MOTION_REF_MIN)
-    hr = _clipv(sig["hr_z_personal"] / EP.Z_MAX)
+    hr = HA.bio_axis(sig["hr_z_personal"])          # 정상 산행 대역은 0
     w1 = EP.W_ER1
     er1 = _clipv(w1["impact"] * impact + w1["no_motion"] * nomot + w1["hr"] * hr)
     noresp = _clipv(sig["no_response_dur_min"] / EP.T3_NO_RESPONSE_MIN)
@@ -513,7 +514,7 @@ F2_CONTEXT = ["heat_index", "altitude_m", "fitness_level", "cumulative_min"]
 def _f2_scores(sig):
     hr_over = _clipv((sig["hr_ratio_maxhr"] - F2P.HR_OVER_LO)
                      / (F2P.HR_OVER_HI - F2P.HR_OVER_LO))
-    hr_z = _clipv(sig["hr_z_personal"] / F2P.Z_MAX)
+    hr_z = HA.bio_axis(sig["hr_z_personal"])        # 정상 산행 대역은 0
     # 기기 규격 0~100 → 안정 상한(LO) 이하 0, 높음 하한(HI) 이상 1 포화
     stress = _clipv((sig["stress_index"] - F2P.STRESS_LO)
                     / (F2P.STRESS_HI - F2P.STRESS_LO))
@@ -744,7 +745,7 @@ E2_CONTEXT = ["hour_of_day"]
 
 def _e2_scores(sig):
     # 사용자 이상 축 — 원신호에서 다시 계산한다. F1 의 y_e1 컬럼을 읽지 않는다(순환참조).
-    hr = _clipv(sig["hr_z_personal"] / EP.Z_MAX)
+    hr = HA.bio_axis(sig["hr_z_personal"])          # 정상 산행 대역은 0
     nomot = _clipv(sig["no_motion_dur_min"] / EP.NO_MOTION_REF_MIN)
     wu = E2P.W_E2_USER
     user = _clipv(wu["hr"] * hr + wu["no_motion"] * nomot)

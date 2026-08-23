@@ -94,51 +94,57 @@ def test_hr_std_source_is_measured_standard_deviation():
     )
 
 
-def test_z_max_divergence_is_intentional_and_documented():
-    """Z_MAX 스케일 분기가 의도된 상태인지 확인.
+def test_bio_axis_is_shared_and_only_f1_diverges():
+    """생체축 스케일 분기가 **한 곳으로 좁혀졌는지** 확인한다.
 
-    2026-08 판정 후 스케일이 둘로 갈라졌다.
+    ## 11차 이전
 
-      A1 / A2 / E1        Z_MAX = 3.0   z-score 상한 3σ (수정 적용)
-      F1 rule_ref         K_PERSONAL_STD = 8.0   승인 컷오프 보유 → 동결
-      F2                  Z_MAX = 8.0   역산 컷오프 + 수용 스위트 통과 → 동결
+        A1 / A2 / E1        Z_MAX = 3.0     z-score 상한 3σ
+        F1 rule_ref         K_PERSONAL_STD = 8.0
+        F2                  Z_MAX = 8.0
 
-    F1 은 검증 완료·컷오프 승인 상태이고, F2 는 Phase 3 에서 컷오프를
-    역산하고 수용 기준 스위트를 통과시킨 상태다. 두 곳을 함께 바꾸면
-    승인 근거가 무효화되므로 의도적으로 8.0 에 남겼다.
+    세 갈래였고, 3.0 의 근거는 **정본이 아닌 식**으로 만들어진 합성 분포였다.
 
-    이 테스트는 '분기가 있다'는 사실 자체가 아니라 **분기가 예상된 값에
-    머물러 있는지**를 확인한다. 누가 일부만 또 바꾸면 알린다.
+    ## 11차 이후
 
-    ⚠️ 11차 주석 — 이 분기의 근거가 무너졌다.
-       A1·A2·E1 의 3.0 은 종전 합성 분포(p50 0.588 · p95 2.867)에서 유도했다.
-       그 분포는 **정본이 아닌 식**으로 만들어진 것이었다. 정본 정렬 후 분포는
-       p50 4.56 · p95 6.09 이므로 3.0 에서는 중위부터 포화한다(bio=1.0).
-       다만 3.0 → 8.0 통일도 요건 (ii) 를 만족하지 못한다
-       (test_bio_axis_cannot_satisfy_both_old_criteria 참조).
-       스케일 조정이 아니라 기준점 도입이 필요하고, 그것은 F1 공식(B 영역)과
-       함께 결정할 사항이다. 값은 그대로 두고 근거만 갱신한다.
+        A1 / A2 / E1 / E2 / F2   hr_axis.bio_axis()  기준점 3.99 · 상한 7.32
+        F1 rule_ref               K_PERSONAL_STD = 8.0  ← 유일한 분기
+
+    `hr_axis` 는 정상 산행 대역(safe_db 실측 117bpm ~ PAMAP2 165bpm)을
+    기준점·상한으로 잡는다. 정상 산행은 0, 그 위만 위험 기여다.
+
+    F1 이 남은 이유는 근거가 아니라 **소관**이다 — 공식과 임계가
+    `Model/f1_model.py`(B 영역)에 있다. F1 도 같은 문제를 갖고 있고
+    (정상 산행 e1 0.47~0.52 vs 주의컷 0.50), 근거는
+    docs/F1컷오프_실측정렬_11차.md 에 정리돼 있다.
+
+    이 테스트는 **분기가 다시 벌어지면** 알린다.
     """
     import a1_params, a2_params, e1_params, f2_params  # noqa: E402
+    import hr_axis
     import rule_ref  # noqa: E402
 
-    corrected = {
-        "a1_params.Z_MAX": a1_params.Z_MAX,
-        "a2_params.Z_MAX": a2_params.Z_MAX,
-        "e1_params.Z_MAX": e1_params.Z_MAX,
+    shared = {
+        "a1_params": (a1_params.Z_BASE, a1_params.Z_MAX),
+        "a2_params": (a2_params.Z_BASE, a2_params.Z_MAX),
+        "e1_params": (e1_params.Z_BASE, e1_params.Z_MAX),
+        "f2_params": (f2_params.Z_BASE, f2_params.Z_MAX),
     }
-    assert set(corrected.values()) == {3.0}, (
-        f"수정 적용군 스케일이 어긋났음: {corrected}. A1·A2·E1 은 3.0 이어야 한다."
+    want = (hr_axis.Z_BASE, hr_axis.Z_MAX)
+    off = {k: v for k, v in shared.items() if v != want}
+    assert not off, (
+        f"hr_axis 를 안 쓰는 곳이 생겼다: {off} (기대 {want}). "
+        "생체축은 한 곳에서만 정의한다 — 갈라지면 같은 hr_z 가 시나리오마다 "
+        "다르게 해석된다."
     )
-
-    frozen = {
-        "rule_ref.K_PERSONAL_STD": float(rule_ref.K_PERSONAL_STD),
-        "f2_params.Z_MAX": float(f2_params.Z_MAX),
-    }
-    assert set(frozen.values()) == {8.0}, (
-        f"동결군이 변경됐음: {frozen}. F1·F2 는 승인·역산 근거를 갖고 있어 "
-        "8.0 에 고정한다. 변경하려면 컷오프 재유도와 승인이 선행되어야 한다."
+    assert float(rule_ref.K_PERSONAL_STD) == 8.0, (
+        "F1 이 바뀌었다. Model/f1_model.py 와 함께 움직여야 하고, 그 결정은 "
+        "B 영역이다. docs/F1컷오프_실측정렬_11차.md 를 갱신할 것."
     )
+    # 기준점이 실제로 정상 산행을 0 으로 만드는지 — 값이 아니라 성질을 본다
+    assert float(hr_axis.bpm_to_bio(124.6)) < 0.25, "실측 산행 중위가 위험 기여를 낸다"
+    assert float(hr_axis.bpm_to_bio(110.0)) == 0.0, "산행 대역 아래가 0 이 아니다"
+    assert float(hr_axis.bpm_to_bio(165.0)) == 1.0, "정상 강도 상한에서 포화하지 않는다"
 
 
 def test_synth_hr_z_matches_canonical_definition():

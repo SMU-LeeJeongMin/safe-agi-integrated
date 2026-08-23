@@ -765,14 +765,31 @@ def max_hr_from_age(age, method=None):
 # ══════════════════════════════════════════════════════════
 #  산행 강도 심박 정박점  (PAMAP2)
 # ══════════════════════════════════════════════════════════
-# ANCHOR_LEDGER: "PAMAP2 — 6활동 (등산 근사 110~130bpm)".
-# 추출 경로: F1/research/extract_pamap2_hr.py (walking · nordic_walking ·
+# 출발점: ANCHOR_LEDGER "PAMAP2 — 6활동 (등산 근사 110~130bpm)".
+#   추출 경로 F1/research/extract_pamap2_hr.py (walking · nordic_walking ·
 #   ascending/descending_stairs). 노르딕워킹이 등산 근사 최상.
+#   종전 합성은 walk = rest + U(28,42) = 90~104bpm 으로 정박점이 없었다.
 #
-# 종전 합성은 walk = rest + U(28,42) = 90~104bpm 이었다. 정박점 없이 정한
-# 폭이고, 실측(safe_db 산행 세션)·PAMAP2 양쪽보다 20bpm 낮다.
-HIKE_HR_LO, HIKE_HR_HI = 110.0, 130.0
-HIKE_HR_ANCHOR = "EXTERNAL_ANCHORED:PAMAP2 등산근사 6활동 110~130bpm"
+# ── 하단 정정 (11차 · safe_db 실측) ─────────────────────────────
+# hrband2 측정: near-POI 500m 산행 필터 통과 **9세션 · 2,467분**의
+# 세션별 중위심박 (부트스트랩 20,000회).
+#
+#     p25  118.2  95%CI [117.0, 138.2]
+#     p50  128.0  95%CI [118.0, 142.1]
+#     p75  141.9  95%CI [121.2, 161.2]
+#     전체 분 단위 p50 = 124.6
+#
+#   · **하단 110 은 기각된다** — p25 의 95%CI 밖이고, 9세션 중 세션 중위의
+#     최솟값이 117.0(광교산 76분)이다. 실측 산행은 110 까지 내려오지 않는다.
+#   · **상단은 판정하지 않는다** — p75 의 CI 가 [121, 161] 이라 9세션으로는
+#     어떤 값도 배제할 수 없다. 측정값 141.9 를 그대로 쓰면 표본 잡음을
+#     정박점으로 승격시키는 것이다. PAMAP2 130 을 유지한다.
+#
+# 결과 밴드 중점 123.5 vs 실측 분 단위 중위 124.6 — 정합.
+# 표본이 늘면(산행 세션 30건 이상) 상단을 다시 잰다: hrband2.py.
+HIKE_HR_LO, HIKE_HR_HI = 117.0, 130.0
+HIKE_HR_ANCHOR = ("MEASURED:safe_db 산행 9세션 하단 117 "
+                  "+ EXTERNAL_ANCHORED:PAMAP2 상단 130 (표본 부족 · 미판정)")
 
 
 def age_band_of(age):
