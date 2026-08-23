@@ -357,7 +357,7 @@ python test_scenario_specs.py out/all_sessions.csv
 | `data/hazard_poi.json` · `_meta.json` | `python build_hazard_poi.py` ← **A1 전에 필수** |
 | `data/accident_points.json` · `hazard_poi.json` · `trail_network.json` · `age_risk_table.json` | 원본 재배포 방지로 각자 로컬 보관 |
 | `../F1/data_raw/dist_samples_*.csv` | 부트스트랩용 원본값(국건영 10MB). 요약표 `dist_summary_*.csv` 는 커밋됨 |
-| `*.tif` (`slope_sudogwon.tif`) | `python compute_dem_slope.py` |
+| `*.tif` (`slope_sudogwon.tif`) | `python ../A1/research/compute_dem_slope.py` |
 | `.env` | `.env.example` 복사 후 각자 채운다 |
 
 > ⚠️ **`accident_cluster_anchor.json` 이 없으면 A5 가 PLACEHOLDER 로 폴백하고
