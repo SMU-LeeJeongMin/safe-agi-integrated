@@ -121,6 +121,41 @@ def a1_spatial(lat, lon, alt, *, hz_lat, hz_lon, hz_type,
             "age_risk_weight": agew}
 
 
+def nearest_cell_dist_m(lat, lon, cell_lat, cell_lon, *, chunk=4096):
+    """궤적 각 점 → 가장 가까운 **등산로 격자 칸**까지의 거리(m).
+
+    `point_to_polyline_dist_m` 과 무엇이 다른가:
+
+        폴리라인   연속한 두 점을 **선분**으로 보고 선분까지의 거리를 잰다.
+                   점 순서가 경로 순서여야 한다.
+        격자       순서 없는 **점 집합**까지의 최근접 거리를 잰다.
+
+    실측 GPS 궤적에서 유도한 등산로는 순서가 없다 — 수백 세션이 겹쳐 만든
+    '지나간 자리' 의 집합이다. 임의 순서를 붙여 선분으로 이으면 산을
+    가로지르는 가짜 선분이 생긴다. 그래서 점 집합으로 다룬다.
+
+    격자 간격(기본 10m)이 거리 해상도의 하한이다. 칸 중심까지의 거리이므로
+    실제보다 최대 격자/2 만큼 크게 나올 수 있고, 반대로 GPS 오차가 격자를
+    번지게 해 전체적으로는 **안전측(작게)** 으로 치우친다.
+
+    메모리: 격자가 1~2만 칸이고 궤적이 수백 분이면 곱이 커진다. chunk 로
+    나눠 계산해 (N x M) 배열을 한 번에 만들지 않는다.
+    """
+    lat = np.asarray(lat, dtype=float)
+    lon = np.asarray(lon, dtype=float)
+    cl = np.asarray(cell_lat, dtype=float)
+    co = np.asarray(cell_lon, dtype=float)
+    if cl.size == 0:
+        return np.full(lat.shape, np.nan)
+    out = np.empty(lat.shape, dtype=float)
+    for i in range(0, len(lat), chunk):
+        sl = slice(i, i + chunk)
+        d = haversine_m(lat[sl][:, None], lon[sl][:, None],
+                        cl[None, :], co[None, :])
+        out[sl] = d.min(axis=1)
+    return out
+
+
 # ══════════════════════════════════════════════════════════════
 #  A5 · 사고 클러스터 신호
 # ══════════════════════════════════════════════════════════════

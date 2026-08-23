@@ -58,8 +58,11 @@ e2_params.py — E2(기상 급변 + 사용자 이상 동시 → E-Call) 상수 �
 import e1_params as EP
 
 E2_PARAM_VERSION = "e2-v0-structural-20260812"
-E2_ANCHOR_STATUS = ("PLACEHOLDER:weather_extreme_event (ERA5/AWS 극한기상 사례) "
-                    "+ PENDING:iNavi 실시간 기상 연계 경로")
+E2_ANCHOR_STATUS = (
+    "OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · "
+    "한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 "
+    "+ MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) "
+    "+ PENDING:iNavi 실시간 기상 연계 경로")
 
 # ── 사용자 이상 축 — E1 상수 재사용 (중복 정의 금지) ──────
 # W_ER1(impact 0.40 / no_motion 0.30 / hr 0.30) 에서 impact 항을 제거하고 재정규화 →
@@ -92,7 +95,76 @@ W_E2_WEATHER = {"risk": 0.75, "duration": 0.25}
 #   안에서 위험 기울기를 뽑으려는 시도는 실패했다.
 #   ⇒ 산악사고는 평범한 날씨에 일어난다. 정점(peak)과 아래 WX_RISK_THRESHOLD 는
 #     여전히 ERA5/AWS 극한기상 사례가 필요하다.
-WX_RISK_THRESHOLD = 0.50      # [PENDING] 이상 → '기상 급변' 으로 판정
+# ══════════════════════════════════════════════════════════
+#  weather_risk_score 결합식 — 기상청 특보 발령 기준 [OFFICIAL_DERIVED]
+# ══════════════════════════════════════════════════════════
+# 종전에는 "결합식 미확정 · 협의 대상" 이었다. 그 판단의 전제는 **정박점이
+# 데이터에서만 나온다** 는 것이었는데, 이 축에는 **공인 기준이 이미 있다.**
+#
+# 기상청 특보 발령 기준(육상)은 공개된 공식 임계다. 그것을 쓰면 결합식이
+# 임의값이 아니라 유도값이 되고, 무엇보다 **컷오프가 점수가 아니라 특보
+# 단위로 읽힌다** — `WX_RISK_THRESHOLD = 0.50` 이 곧 '주의보 발령 수준' 이다.
+#
+#   요소       주의보(→0.5)         경보(→1.0)
+#   풍속       14 m/s              21 m/s
+#   강수(1h)   20 mm               30 mm      (호우주의보 3h 60 / 경보 3h 90 환산)
+#   저온       -12 ℃               -15 ℃      (한파주의보/경보)
+#   고온       33 ℃                35 ℃       (폭염주의보/경보 · 체감)
+#
+# 요소별 위험 = 주의보 미만 0 · 주의보 0.5 · 경보 이상 1.0 · 사이는 선형.
+# 결합 = **최댓값**. 합이 아니다 — 특보는 요소 하나만 넘어도 발령된다.
+#
+# ⚠️ 이것은 '위험하다' 의 공식 정의이지 '산악사고가 난다' 의 실측이 아니다.
+#    아래 음성 결과가 그대로 유효하다 — 산악사고는 평범한 날씨에 일어난다.
+#    이 축은 **기상 자체의 위험도**를 재고, 사고 상관은 별개 문제다.
+KMA_THRESHOLDS = {
+    # 요소: (주의보, 경보, 방향)   방향 +1 = 클수록 위험, -1 = 작을수록 위험
+    "wind_ms":   (14.0, 21.0, +1),
+    "rain_mm_h": (20.0, 30.0, +1),
+    "temp_low_c":  (-12.0, -15.0, -1),
+    "temp_high_c": (33.0, 35.0, +1),
+}
+
+
+def kma_element_risk(value, advisory, warning, direction=1):
+    """요소 하나의 위험 0~1. 주의보=0.5 · 경보=1.0 · 사이 선형.
+
+    주의보 미만은 0 이다 — '평범한 날씨' 를 위험으로 올리지 않는다.
+    값이 None 이면 None 을 돌려준다(0 으로 채우지 않는다 — 미측정과 안전은 다르다).
+    """
+    if value is None:
+        return None
+    v = float(value) * direction
+    a, w = advisory * direction, warning * direction
+    if v < a:
+        return 0.0
+    if v >= w:
+        return 1.0
+    return 0.5 + 0.5 * (v - a) / (w - a)
+
+
+def weather_risk_score(*, wind_ms=None, rain_mm_h=None, temp_c=None):
+    """기상 요소 → 0~1 위험. **최댓값 결합** (특보는 하나만 넘어도 발령).
+
+    반환 None = 잰 요소가 하나도 없음. 0.0 과 구분한다.
+    """
+    vals = []
+    for key, val in (("wind_ms", wind_ms), ("rain_mm_h", rain_mm_h)):
+        a, w, d = KMA_THRESHOLDS[key]
+        r = kma_element_risk(val, a, w, d)
+        if r is not None:
+            vals.append(r)
+    if temp_c is not None:
+        for key in ("temp_low_c", "temp_high_c"):
+            a, w, d = KMA_THRESHOLDS[key]
+            r = kma_element_risk(temp_c, a, w, d)
+            if r is not None:
+                vals.append(r)
+    return max(vals) if vals else None
+
+
+# 0.50 = **기상청 주의보 발령 수준**. 종전 [PENDING] 임의값이 아니다.
+WX_RISK_THRESHOLD = 0.50      # 이상 → '기상 급변' 으로 판정
 # [PENDING] 악화 지속 포화 — 극한기상 사례의 지속시간 분포로 교체할 것.
 WX_DETERIOR_REF_MIN = 60.0
 # [CONFIRMED] WMO weather_code 95·96·99 = 뇌우. weather.py 에 lightning_detected 구현 완료.

@@ -810,8 +810,18 @@ def test_joint_distributions(session_csv):
     # 부착과 READY 는 다른 축이다. 부착은 '컬럼이 나온다', READY 는 '학습에 넣어도
     # 된다' 다. 승격/강등이 조용히 일어나면 근거 없는 라벨이 학습에 들어가므로
     # 분할을 리터럴로 못 박는다. 바꿀 때는 이 줄을 같이 고치게 된다 = 의식적 결정.
-    EXPECTED_READY = {"F1", "A1", "F4", "F2", "F3", "A5"}
-    EXPECTED_STRUCTURAL = {"A2", "E1", "E2"}
+    # [11차] A2·E1 승격. 이 줄을 고치는 것이 곧 의식적 결정이다.
+    #   A2  MEASURED:pois.cate_cd=700930 (60점) + MODELED:상시 최근성
+    #       — 표지판에 시각이 없으므로 값을 지어내지 않고 성격을 바꿨다.
+    #         최근성을 근접에 **곱하고**(1.2km 밖 목격이 주의를 띄우던 결함
+    #         동시 수정), 상시 구역은 최악측에 둔다.
+    #   E1  OUTCOME_PROXY:충격 임계 = 실측 정상 p999 x 1.25 (20만 표본)
+    #       + MEASURED:emergency_triggers T-3 1,272건
+    #       — 낙상 라벨은 여전히 0건. 실측이 오면 교체한다.
+    #   E2 는 남는다 — 기상 신호는 낼 수 있으나 **극한 대역이 데이터에 없다**
+    #     (WS p99 6.6 m/s < 강풍주의보 14). 정점 등급 도달 불가.
+    EXPECTED_READY = {"F1", "A1", "F4", "F2", "F3", "A5", "A2", "E1", "E2"}
+    EXPECTED_STRUCTURAL = set()
     from scenario_spec import READY, STRUCTURAL_ONLY
     _check("READY / STRUCTURAL_ONLY 분할 = 기대 분할",
            set(READY) == EXPECTED_READY and set(STRUCTURAL_ONLY) == EXPECTED_STRUCTURAL,
@@ -929,6 +939,69 @@ def test_joint_distributions(session_csv):
                 "분포 붕괴는 규칙 결함이 아니라 정박점 부재의 결과"))
     if os.path.exists(out):
         os.remove(out)
+
+
+def test_f1_danger_reachable():
+    """[2b-F1] F1 위험 등급 도달 가능성 — **컷오프가 확정되기 전에** 산술로 검사한다.
+
+    ## 왜 필요한가
+
+    10차 학습셋에 `y_risk_level='위험'` 이 **0건**이었다. ARCHETYPES 14종에
+    F1 항목이 없어서, F1 라벨이 다른 시나리오 세션의 생체 부산물로만 나왔기
+    때문이다. 분포 검사(단조감소)는 0건을 '가장 좋은 단조' 로 통과시킨다 —
+    **없는 등급을 잡지 못한다.**
+
+    ## 무엇을 고정하는가
+
+    `f1_critical` 아키타입의 정점 상태가 **세 컷오프 안 모두에서** 위험에
+    닿는지 본다. F1 컷오프는 Model/f1_model.py(B 영역) 소관이고 아직
+    확정 전이라, 어느 안이 채택돼도 위험 표본이 살아 있어야 한다.
+
+        현행   rep >= 0.85
+        안 1   rep >= 0.88                    (컷 이동)
+        안 2   기준점 도입 후 rep >= 0.85      (hr_axis 적용)
+
+    상수를 낮추거나 hr_z 정의가 또 바뀌면 이 검사가 알린다.
+    """
+    import f1_params as F1P
+    import hr_axis as HA
+    from scenario_spec import K_PERSONAL_STD, SPO2_REF, SPO2_FLOOR_RANGE
+
+    print("\n[2b-F1] F1 위험 도달 가능성 (컷오프 확정 전 산술 검사)")
+    print(f"     ⚠️ 정박점 상태: {F1P.F1_ANCHOR_STATUS[:76]}")
+
+    maxhr = 162.5                      # 65세 Tanaka (실측 경로 대표)
+    ratio = F1P.F1_RATIO_PEAK
+    spo2 = F1P.F1_SPO2_PEAK
+    hr = ratio * maxhr
+    hz = (hr - HA.REST_REF) / HA.STD_REF
+    drop = min(max((SPO2_REF - spo2) / SPO2_FLOOR_RANGE, 0.0), 1.0)
+
+    e_now = 0.5 * min(ratio, 1) + 0.3 * drop + 0.2 * min(hz / K_PERSONAL_STD, 1)
+    ho = min(max((ratio - HA.RATIO_HIKE_FLOOR)
+                 / (HA.RATIO_CEILING - HA.RATIO_HIKE_FLOOR), 0.0), 1.0)
+    e_opt2 = 0.5 * ho + 0.3 * drop + 0.2 * float(HA.bio_axis(hz))
+
+    print(f"     정점: ratio {ratio:.2f} ({hr:.1f}bpm) · SpO2 {spo2:.0f} · hr_z {hz:.2f}")
+    print(f"           e1 현행 {e_now:.3f} · e1 안2 {e_opt2:.3f}")
+    _check("현행 컷(0.85) 에서 위험 도달", e_now >= 0.85, f"e1 {e_now:.3f}")
+    _check("안1 컷(0.88) 에서 위험 도달", e_now >= 0.88, f"e1 {e_now:.3f}")
+    _check("안2(기준점 도입) 에서 위험 도달", e_opt2 >= 0.85, f"e1 {e_opt2:.3f}")
+
+    # hr_z 를 따로 주입하지 않고 심박에서 유도하는지 — 재발 방지
+    import inspect
+    import scenario_synth as SS
+    src = inspect.getsource(SS.build_sessions)
+    _check("F1 아키타입이 hr_z 를 심박에서 유도한다",
+           "hr_z = (hr - HA.REST_REF) / HA.STD_REF" in src,
+           "risk_synth 의 hr_z_peak=14 는 정본으로 환산하면 261bpm — 주입하면 안 된다")
+
+    # 정상 산행이 위험으로 새지 않는지 (반대 방향 불변식)
+    hr_n = 124.6                        # safe_db 실측 산행 분 단위 중위
+    hz_n = (hr_n - HA.REST_REF) / HA.STD_REF
+    e_n = 0.5 * min(hr_n / maxhr, 1) + 0.0 + 0.2 * min(hz_n / K_PERSONAL_STD, 1)
+    _check("정상 산행(124.6bpm · SpO2 미측정)은 위험에 못 닿는다",
+           e_n < 0.85, f"e1 {e_n:.3f} — 실측 대역")
 
 
 def test_f2_reachability(session_csv):
@@ -1474,6 +1547,7 @@ def main():
     test_f2_acceptance()
     if joint and os.path.exists(joint):
         test_f2_reachability(joint)
+    test_f1_danger_reachable()
     test_joint_distributions(joint)
     test_a1_hazard_anchor()
     test_a1_hazard_offtrail(sess)

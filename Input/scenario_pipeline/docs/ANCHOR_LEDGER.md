@@ -53,6 +53,7 @@
 
 | 축 | 등급 | 근거 / 사유 | 교체 지점 |
 |---|---|---|---|
+| `off_trail_dist_m` (A1) | `MEASURED` (격자 적재 시) | 실측 GPS 궤적 유도 등산로 격자. `session_gps_tracks` env=real 89,520,895점 · 46,132세션. 임계는 **서로 다른 세션 수** — 한 사람의 이탈(1세션)과 여럿이 다닌 길을 가른다. 격자 파일이 없으면 종전대로 미방출(합성 능선으로는 통과시키지 않는다) | `build_trail_grid.py` · `session_source.trail_grid()` |
 | `hr_mean_bpm` 산행 대역 | `MEASURED` 하단 / `EXTERNAL_ANCHORED` 상단 | **117~130bpm**. 하단 117 = safe_db 산행 9세션 세션중위 최솟값 (PAMAP2 110 은 부트스트랩 p25 CI [117.0, 138.2] 밖 → 기각). 상단 130 = PAMAP2 유지 — p75 CI 가 [121, 161] 이라 9세션으로는 판정 불가. 종전 합성 90~104 는 정박점 없음 | `a1_session_synth.HIKE_HR_LO/HI` · `hrband2.py` |
 | `hr_z_personal` | `EXTERNAL_ANCHORED` | KNHANES 안정심박 평균·표준편차. **정본 식 `(hr − hr_rest)/hr_std`** — 11차에 합성을 정본에 맞췄다 (종전: 걷는 중 대비 ÷8.0) | `baseline_reference.py` |
 | `hr_ratio_maxhr` 분모 | `OFFICIAL_DERIVED` | **Tanaka 208−0.7·age** (Fox 220−age 에서 전환 — 고연령 오경보 51%→24%) | `baseline_reference.MAX_HR_METHOD` |
@@ -61,6 +62,7 @@
 | `heat_index` | `MEASURED` | Open-Meteo archive 실측 (폭염일) | weather provider |
 | `accident_prior` | `MEASURED` | 사고 33,380건 여름·탈진 비율 0.31 | — |
 | `steps_1min` · `speed_mean_mpm` | `SCENARIO_VIRTUAL` | 시나리오 주입 — **판정 주축이 아님** | — |
+| `f1_critical` 아키타입 | `OUTCOME_PROXY` | **F1 위험 세션 생성.** 정점 ratio 0.96(156bpm) · SpO2 86. 10차까지 위험 0건이었다 — ARCHETYPES 에 F1 항목이 없어 다른 시나리오의 부산물로만 나왔다. 컷오프가 확정 전이라 점수가 아니라 **생리 상태**를 목표로 잡았고, 세 컷오프 안 모두에서 위험에 닿는다([2b-F1] 이 산술로 고정). 실측 위험 세션 0건 → 들어오면 교체 | `f1_params.py` |
 | 컷오프 0.50/0.65/0.85 | 규격 승계 | DTO 규격서 (승인 완료). 🔴 **11차 경고 — 실측 정상 산행 e1 0.47~0.52 가 주의컷 0.50 을 가로지른다.** `on_trail` 오경보 71.9%. 재역산안: `docs/F1컷오프_실측정렬_11차.md` (B 영역 결정) | `Model/f1_model.py` |
 
 ### A1 — 낭떠러지·낙석 접근 · `READY`
