@@ -173,6 +173,53 @@ def _apply_mountain(spec):
     ALT_GRADE = spec.alt_grade
 
 
+def _resolve_mountain_from_hazard(data_dir):
+    """위험 POI 가 **어느 산 것인지 먼저 읽고** 모듈 산 파라미터를 맞춘다.
+
+    🔴 이 함수는 지정로 생성보다 **먼저** 불려야 한다.
+
+    종전에는 대체 지정로를 레지스트리 기본 산(북한산) 좌표로 만든 뒤,
+    아래에서 위험 POI 산(청계산)으로 갈아탔다. 그래서 **첫 호출만**
+    '북한산 지정로 + 청계산 POI' 라는 혼합 프레임이 나왔다 — 2회째부터는
+    전역이 이미 바뀌어 정상이 된다. CLI 는 항상 1회 호출이므로 지금까지의
+    학습셋 전량이 그 혼합 프레임 경로에서 나왔다.
+
+    실측 영향 (400세션, seed 20260804):
+      accident_density 가 0 인 분   53.07% → 26.62%
+      descent_dist_m 중위          2,972m → 1,960m
+      expected_descent_min 중위     62.6분 → 41.8분  (F3 는 READY)
+      altitude_m 중위               658m  →   569m
+
+    혼합 프레임을 막으려고 넣은 코드가 순서 때문에 혼합 프레임을 만든 것이다.
+    10차에 잡은 'A5 궤적만 옮기고 지정로는 안 옮김' 과 같은 유형.
+
+    판정 기준은 **레지스트리 기본값**이다. 현재 전역 TARGET_MOUNTAIN 을 보면
+    이 함수 자신이 바꾼 값을 다시 읽어 2회째부터 전환 기록이 사라진다.
+
+    반환: 전환 기록 dict / 미등록 산이면 {"mismatch": [...]} / 전환 없으면 None
+    """
+    p = os.path.join(data_dir, "hazard_poi.json")
+    if not os.path.exists(p):
+        return None
+    try:
+        hp = json.load(open(p, encoding="utf-8"))
+    except Exception:
+        return None
+    names = sorted({str(h.get("mountain", "")) for h in hp if h.get("mountain")})
+    base = _MR.get_mountain().name          # 레지스트리 기본 (전역 아님)
+    if not names or base in names:
+        return None
+    for cand in names:
+        try:
+            spec = _MR.get_mountain(cand)
+        except Exception:
+            continue
+        _apply_mountain(spec)
+        return {"from": base, "to": spec.name,
+                "reason": "위험 POI 가 있는 산으로 전환(혼합 프레임 방지)"}
+    return {"mismatch": names}
+
+
 def _hazard_trail_indices(trail_lat, trail_lon, hz_lat, hz_lon, max_m=250.0):
     """지정로에서 max_m 안에 위험점이 있는 지정로 인덱스 목록(중복 제거·정렬)."""
     out = set()
@@ -253,6 +300,9 @@ def anchor_trail_to_hazard(trail_lat, trail_lon, hz_lat, hz_lon, hz_evidence=Non
 def load_geo_context(data_dir="data"):
     ctx = {"anchor_origin": {}}
 
+    # ── 대상 산 선결정 — 지정로 생성보다 먼저 (사유는 헬퍼 docstring) ──
+    _mt_switch = _resolve_mountain_from_hazard(data_dir)
+
     # 등산로 폴리라인
     p = os.path.join(data_dir, "trail_network.json")
     if os.path.exists(p):
@@ -281,33 +331,21 @@ def load_geo_context(data_dir="data"):
         _hm = {str(h.get("mountain", "")) for h in hp if h.get("mountain")}
         ctx["hz_mountain"] = sorted(_hm)
         ctx["target_mountain"] = TARGET_MOUNTAIN
-        if _hm and TARGET_MOUNTAIN not in _hm:
-            # **데이터가 이긴다.** 대상 산의 POI 가 없는데 다른 산 POI 로 좌표를
-            # 정박하면 '북한산 고도에 청계산 좌표' 라는 혼합 프레임이 된다
-            # (A5 에서 고친 것과 같은 부류). 메타에 표기만 하고 넘어가면 그게
-            # 바로 '조용한 폴백' 이므로, POI 가 있는 산으로 **파라미터를 갈아탄다.**
-            # poi_1787(북한산)이 들어오면 기본값 북한산이 그대로 맞아 이 경로는
-            # 자동으로 비활성된다.
-            _poi_mt = None
-            for _cand in _hm:
-                try:
-                    _poi_mt = _MR.get_mountain(_cand)
-                    break
-                except Exception:
-                    continue
-            if _poi_mt is not None:
-                ctx["target_mountain"] = _poi_mt.name
-                ctx["mountain_override"] = {
-                    "from": TARGET_MOUNTAIN, "to": _poi_mt.name,
-                    "reason": "위험 POI 가 있는 산으로 전환(혼합 프레임 방지)"}
-                ctx["anchor_origin"]["mountain"] = (
-                    f"MEASURED:위험 POI 유래 대상 산 {_poi_mt.name} "
-                    f"(레지스트리 기본 {TARGET_MOUNTAIN} 를 데이터가 재정의)")
-                _apply_mountain(_poi_mt)
-            else:
-                ctx["anchor_origin"]["mountain_mismatch"] = (
-                    f"PLACEHOLDER:대상 산 {TARGET_MOUNTAIN} ≠ 위험 POI 산 "
-                    f"{sorted(_hm)} 이고 POI 산이 레지스트리에 없다 — 혼합 프레임")
+        # **데이터가 이긴다.** 대상 산의 POI 가 없는데 다른 산 POI 로 좌표를
+        # 정박하면 '북한산 고도에 청계산 좌표' 라는 혼합 프레임이 된다.
+        # 전환 자체는 위 _resolve_mountain_from_hazard 가 **지정로 생성 전에**
+        # 끝냈다(여기서 하면 지정로가 이미 옛 산 좌표로 만들어진 뒤다).
+        # 여기서는 그 결과를 메타에 기록만 한다.
+        if _mt_switch and "to" in _mt_switch:
+            ctx["target_mountain"] = _mt_switch["to"]
+            ctx["mountain_override"] = dict(_mt_switch)
+            ctx["anchor_origin"]["mountain"] = (
+                f"MEASURED:위험 POI 유래 대상 산 {_mt_switch['to']} "
+                f"(레지스트리 기본 {_mt_switch['from']} 를 데이터가 재정의)")
+        elif _mt_switch and "mismatch" in _mt_switch:
+            ctx["anchor_origin"]["mountain_mismatch"] = (
+                f"PLACEHOLDER:대상 산 {TARGET_MOUNTAIN} ≠ 위험 POI 산 "
+                f"{_mt_switch['mismatch']} 이고 POI 산이 레지스트리에 없다 — 혼합 프레임")
         ctx["anchor_origin"]["hazard_poi"] = "MEASURED:hazard_poi.json"
         # 지정로가 합성(대체)일 때만 옮긴다. 실측 trail_network.json 이 있으면
         # 그건 실제 등산로이므로 움직이면 안 된다 — 둘 다 실측이면 관계도 실측이다.

@@ -37,6 +37,7 @@ sys.path.insert(0, _HERE)
 from geo_engine import (haversine_m, slope_deg_from_track, nearest_hazard,
                         point_to_polyline_dist_m, approaching_flag_from_dist,
                         accident_density, age_risk_weight)
+import derive as D                      # 파생 신호 계산층 (합성·DB 공용)
 import a1_session_synth as A1S
 import a1_params as AP
 import f4_params as FP
@@ -161,34 +162,10 @@ ANCHORS = {
 }
 
 
-def _rolling_mean(a, w):
-    """관측 하산 속도 평활. 앞쪽은 첫 값으로 패딩(창 길이 유지)."""
-    if w <= 1:
-        return np.asarray(a, float).copy()
-    a = np.asarray(a, float)
-    pad = np.concatenate([np.full(w - 1, a[0]), a])
-    return np.convolve(pad, np.ones(w) / w, mode="valid")
-
-
-def _causal_speed_estimate(sp, min_samples):
-    """시점 t 까지의 관측만으로 개인 이동속도를 추정(확장 중위). 길이 n 배열 반환.
-
-    비인과 추정(세션 전체 중위)을 쓰면 학습셋에 미래 정보가 새고 실서비스에서
-    재현되지 않는다. 표본이 min_samples 미만인 초반은 관측 평균으로 대체한다.
-    """
-    sp = np.asarray(sp, float)
-    out = np.empty(len(sp))
-    for t in range(len(sp)):
-        seen = sp[:t + 1]
-        pos = seen[seen > 0]
-        if pos.size >= min_samples:
-            out[t] = float(np.median(pos))
-        elif pos.size:
-            out[t] = float(pos.mean())
-        else:
-            # 아직 이동 관측 없음 → 실측 기준 보행속도로 대체(매직넘버 금지)
-            out[t] = F3P.GIS_FLINK_WALK_SPEED_MPM
-    return out
+# ⚠️ _rolling_mean · _causal_speed_estimate 는 derive.py 로 이관했다.
+#    두 함수는 좌표·속도만 받는 순수 계산이라 DB 세션 소스도 그대로 쓴다.
+#    여기 사본을 남기면 두 벌이 되고, 한쪽만 고치는 사고가 시작된다.
+_rolling_mean = D.rolling_mean          # 구 이름 보존(내부 호출부 호환)
 
 
 def _stress_index(rng_s, hr_ratio, psycho=None):
@@ -401,11 +378,16 @@ def _fitness_level(rng, age, past_load):
 
 
 def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
-                   data_dir="data", seed=20260804, focus=None, focus_boost=4.0):
+                   data_dir="data", seed=20260804, focus=None, focus_boost=4.0,
+                   sink=None):
     """focus: 발동 시나리오 id 목록(예: ["F3"]). 해당 아키타입 비율을 focus_boost 배로
     올려 **시나리오별 보강 학습셋**을 만든다. 상위 등급 표본이 얇은 문제(F3 즉시 하산
     0.66%)를 클래스 밸런싱으로 풀기 위한 것 — 균형 세션셋과 별도로 생성해 쓴다.
-    ⚠️ 보강셋은 등급 분포 단조감소 요건 대상이 아니다(의도적 편향). meta 에 기록된다."""
+    ⚠️ 보강셋은 등급 분포 단조감소 요건 대상이 아니다(의도적 편향). meta 에 기록된다.
+
+    sink: 행 단위 소비자 callable(dict). 주면 CSV 를 쓰지 않고 sink 로 흘린다.
+      SessionSource 가 행 스트림을 받기 위한 이음매다. None 이면 종전과 동일하게
+      out_csv 에 쓴다 — 기본 경로의 바이트 출력은 변하지 않는다."""
     rng = np.random.default_rng(seed)
     ctx = A1S.load_geo_context(data_dir)
     trail_lon0 = float(ctx["trail_lon"][0])
@@ -468,8 +450,15 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
           f"{F3P.F3_PARAM_VERSION}|{F2P.F2_PARAM_VERSION}|"
           f"{A5P.A5_PARAM_VERSION}")
 
-    with open(out_csv, "w", newline="", encoding="utf-8") as fp:
-        w = csv.DictWriter(fp, fieldnames=cols); w.writeheader()
+    # sink 가 있으면 파일을 열지 않는다. emit 한 곳만 갈아끼우므로 아래 생성 루프는
+    # 두 경로에서 완전히 동일하게 돈다 — 합성/DB 가 같은 행 규격을 내는 근거.
+    _fp = open(out_csv, "w", newline="", encoding="utf-8") if sink is None else None
+    try:
+        if _fp is not None:
+            _w = csv.DictWriter(_fp, fieldnames=cols); _w.writeheader()
+            emit = _w.writerow
+        else:
+            emit = sink
         for sid in range(n_sessions):
             arch = ARCHETYPES[int(plan[sid])]
             name, _, active, target_rng = arch
@@ -532,15 +521,17 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                                      base_alt_m=f_base_alt, grade=f_grade)
 
             # ── A1 공간 신호 ──
-            dist, _, hztype = nearest_hazard(lat, lon, f_hz_lat, f_hz_lon,
-                                             ctx["hz_type"])
-            off = point_to_polyline_dist_m(lat, lon, f_tr_lat, f_tr_lon)
-            slope = slope_deg_from_track(lat, lon, alt)
-            appr = approaching_flag_from_dist(dist)
-            dens = accident_density(lat, lon, f_ac_lat, f_ac_lon,
-                                    radius_m=A1S.ACC_RADIUS_M,
-                                    cap=acc_cap)
-            agew = float(age_risk_weight(age, ctx["age_risk_table"])[0])
+            _a1 = D.a1_spatial(
+                lat, lon, alt,
+                hz_lat=f_hz_lat, hz_lon=f_hz_lon, hz_type=ctx["hz_type"],
+                trail_lat=f_tr_lat, trail_lon=f_tr_lon,
+                acc_lat=f_ac_lat, acc_lon=f_ac_lon,
+                age=age, age_risk_table=ctx["age_risk_table"],
+                acc_radius_m=A1S.ACC_RADIUS_M, acc_density_cap=acc_cap)
+            dist, hztype = _a1["dist_to_hazard_m"], _a1["hazard_type"]
+            off, slope = _a1["off_trail_dist_m"], _a1["slope_deg"]
+            appr, dens = _a1["approaching_flag"], _a1["accident_density"]
+            agew = _a1["age_risk_weight"]
 
             # ── A5 공간 신호 ──
             # 클러스터를 궤적 기준으로 배치한다(이탈 없음 — A5 는 지정로가 다발 구간을
@@ -560,16 +551,12 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                 cl_lat, cl_lon = A1S.place_session_cluster(rng_a5, lat, lon, cl_target)
                 cl_d_attr, cl_s_attr = A1S.sample_cluster_attrs(
                     rng_a5, ctx, high_density=(name == "cluster_core"))
-            cl_dist, _, _ = nearest_hazard(lat, lon,
-                                           np.array([cl_lat]), np.array([cl_lon]))
-            # ⚠️ density·severity 를 무조건 방출하면 A5 가 '근접' 없이 발동한다.
-            #    검산: prox=0 이어도 0.25·1.000 + 0.10·0.893 = 0.339 > 주의컷 0.25.
-            #    F2 결함 ⑩(단일 축 단독으로 상위 등급)과 같은 유형이다.
-            #    두 신호는 '근접한 클러스터의 속성' 이므로 반경 밖에서는 정의되지 않는다
-            #    → R_CLUSTER_OUTER 밖에서 0 으로 게이팅한다(스펙 수식은 건드리지 않음).
-            in_range = cl_dist <= A5P.R_CLUSTER_OUTER
-            cl_dens = np.where(in_range, cl_d_attr, 0.0)
-            cl_sev = np.where(in_range, cl_s_attr, 0.0)
+            # 반경 밖 속성 0 게이팅은 derive.a5_cluster 안에 있다(사유 동봉).
+            _a5 = D.a5_cluster(lat, lon, cl_lat, cl_lon, cl_d_attr, cl_s_attr,
+                               r_outer=A5P.R_CLUSTER_OUTER)
+            cl_dist = _a5["dist_to_accident_cluster_m"]
+            cl_dens = _a5["accident_cluster_density"]
+            cl_sev = _a5["accident_severity"]
 
             # ── F4 신호 ──
             past_load = float(np.clip(rng.beta(2, 4) + (0.25 if active == "F4" else 0), 0, 1))
@@ -578,9 +565,7 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                 fitness = float(np.clip(fitness * rng.uniform(0.35, 0.60), 0.05, 1.0))
             # 잔여거리: 코스 총연장에서 진행분을 뺀다
             total = float(rng.uniform(3200, 6500)) * (1.25 if active == "F4" else 1.0)
-            prog = np.concatenate([[0.0], np.cumsum(
-                haversine_m(lat[:-1], lon[:-1], lat[1:], lon[1:]))])
-            remaining = np.clip(total - prog, 0, None)
+            prog, remaining = D.track_progress(lat, lon, total)
             base_diff = rng.uniform(0.20, 0.55)
             if active == "F4":
                 base_diff = rng.uniform(0.65, 0.95)
@@ -626,14 +611,9 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                     no_motion[t0:t0 + int(rng.integers(1, 3))] = rng.uniform(1, 2.5)
 
             # 충격 래치 — 순간 g 를 유효창 동안 유지 (규칙이 아니라 신호로 지속성 표현)
-            impact_peak = np.zeros(n_min)
-            impact_recency = np.full(n_min, 999.0)
-            hit = np.where(impact >= EP.IMPACT_G_THRESHOLD)[0]
-            for h in hit:
-                span = slice(h, min(n_min, h + int(EP.IMPACT_LATCH_MIN) + 1))
-                impact_peak[span] = np.maximum(impact_peak[span], impact[h])
-                impact_recency[span] = np.minimum(
-                    impact_recency[span], np.arange(span.stop - h, dtype=float))
+            impact_peak, impact_recency = D.impact_latch(
+                impact, threshold_g=EP.IMPACT_G_THRESHOLD,
+                latch_min=EP.IMPACT_LATCH_MIN)
 
             # ── 생체 (접근·부하·낙상 반응 통합) ──
             hr, hr_z, maxhr = A1S.build_biometrics(rng, age, dist, off, n_min)
@@ -695,8 +675,7 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                 spo2 = np.clip(spo2 - rng.uniform(1.5, 4.5), 84, 100)
             if active == "F2":
                 spo2 = f2_spo2          # 피로도 축 목표 궤적(검증표 '피로도')
-            speed = np.concatenate([[0.0], haversine_m(lat[:-1], lon[:-1],
-                                                       lat[1:], lon[1:])])
+            speed = D.minute_speed_m(lat, lon)
             speed = np.where(no_motion > 0, 0.0, speed)
             steps = np.clip(speed * rng.uniform(1.5, 1.9) + rng.normal(0, 6, n_min), 0, None)
             acc_prior = float(np.clip(dens.mean() * 1.2, 0, 1))
@@ -711,24 +690,24 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             #    박혀 expected_descent_min 이 2배로 부풀었다(42.6 → 81.5분).
             #    F3 는 READY 이므로 오염된 피처가 학습에 그대로 들어갔다.
             #    trail_arc 는 호장이므로 평행이동에 불변 — 인덱스만 바로잡으면 된다.
-            _, j_tv, _ = nearest_hazard(lat, lon, f_tr_lat, f_tr_lon)
-            descent_dist = trail_arc[np.asarray(j_tv, int)] + off
+            descent_dist = D.descent_distance(lat, lon, f_tr_lat, f_tr_lon,
+                                              trail_arc, off)
             # ② 관측 하산 속도(최근 N분 평활) — 급감속 조기 포착용 보조 신호
             #    speed[0] 은 차분 구조상 무조건 0 이다(관측 없음 ≠ 정지) → 인공물 제거.
             #    no_motion 으로 인한 진짜 0 은 그대로 남긴다.
-            sp_obs = speed.copy()
-            if n_min > 1:
-                sp_obs[0] = sp_obs[1]
-            desc_speed = _rolling_mean(sp_obs, F3P.DESCENT_SPEED_WINDOW_MIN)
+            desc_speed, sp_obs = D.observed_descent_speed(
+                speed, window_min=F3P.DESCENT_SPEED_WINDOW_MIN)
             if active == "F3" and name == "sunset_critical":
                 # 심각 아키타입: 후반 지연(주저앉음) — expected_descent 를 밀어올린다
                 t_slow = int(rng.integers(n_min // 3, max(n_min - 6, n_min // 3 + 1)))
                 desc_speed[t_slow:] *= rng.uniform(0.35, 0.70)
             # ③ 개인 하산 속도 추정 — **인과적**(시점 t 까지만 본다). × FACTOR(=1.0)
-            pers_speed = _causal_speed_estimate(sp_obs, F3P.DESCENT_SPEED_MIN_SAMPLES)
-            pers_speed = np.maximum(pers_speed * F3P.DESCENT_SPEED_FACTOR,
-                                    F3P.DESCENT_SPEED_FLOOR_MPM)
-            expected_descent = descent_dist / pers_speed
+            expected_descent, pers_speed = D.expected_descent_min(
+                descent_dist, sp_obs,
+                min_samples=F3P.DESCENT_SPEED_MIN_SAMPLES,
+                factor=F3P.DESCENT_SPEED_FACTOR,
+                floor_mpm=F3P.DESCENT_SPEED_FLOOR_MPM,
+                no_obs_fallback_mpm=F3P.GIS_FLINK_WALK_SPEED_MPM)
             # ④ 일몰 정박점 — 공급자 경유(KASI 연결 시 ACTIVE_PROVIDER 만 교체).
             #    아키타입과 무관하게 **현실 범위에서** 뽑는다. 시각은 공유축이므로
             #    여기를 조작해 격리하면 일몰이 정오로 오는 비현실 데이터가 된다.
@@ -754,9 +733,9 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             else:
                 start_clock = hour * 60.0 + float(rng.integers(0, 60))
             clock = start_clock + np.arange(n_min, dtype=float)
-            min_to_sunset = dark_eff_clock - clock
-            # 하드룰·오라클이 쓰는 정본 margin — 상류에서 1회만 정의한다
-            sunset_margin = min_to_sunset - expected_descent
+            # 정본 margin 정의는 derive.sunset_signals 안에 있다(상류 1회 정의).
+            min_to_sunset, sunset_margin = D.sunset_signals(
+                clock, dark_eff_clock, expected_descent)
             # 감사 기록 — 선언만 되어 있고 **쓰는 곳이 없었다**(10차 검토 지적).
             # F3 하드룰과 같은 경계(margin ≤ 0 = 일몰 전 하산 불가)로, F3 가 아닌
             # 아키타입에서 우발적으로 위험 대역에 든 건수를 센다. 이 값이 비어 있어서
@@ -803,7 +782,7 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                 hr = np.where(on, np.minimum(hr + 6.0, maxhr * 0.58), hr)
 
             for t in range(n_eff):
-                w.writerow({
+                emit({
                     "session_id": sid, "minute_idx": t,
                     "persona_name": f"s_{sid:04d}", "age": age, "gender": gender,
                     "situation": name, "active_scenario": (active or "none"),
@@ -857,6 +836,9 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                     "animal_risk_grade": round(grade, 4),
                     "hour_of_day": hour,
                 })
+    finally:
+        if _fp is not None:
+            _fp.close()
 
     meta = {"n_sessions": n_sessions, "n_min": n_min, "seed": seed,
             "max_hr_method": A1S.MAX_HR_METHOD,
