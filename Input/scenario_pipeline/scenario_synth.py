@@ -616,7 +616,7 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                 latch_min=EP.IMPACT_LATCH_MIN)
 
             # ── 생체 (접근·부하·낙상 반응 통합) ──
-            hr, hr_z, maxhr = A1S.build_biometrics(rng, age, dist, off, n_min)
+            hr, hr_z, maxhr = A1S.build_biometrics(rng, age, gender, dist, off, n_min)
             if active == "F4":
                 hr = np.minimum(hr + 14.0 * np.clip(trail_diff, 0, 1), maxhr * 0.98)
                 hr_z = hr_z + 1.4 * np.clip(trail_diff, 0, 1)
