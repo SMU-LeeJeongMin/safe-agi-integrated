@@ -1,0 +1,129 @@
+{
+  "manifest_version": 1,
+  "note": "정박점 파일(data/*.json)은 .gitignore 대상이라 환경마다 다르다. anchors.synth_md5 가 다르면 행 수·등급 분포 비교는 무효다.",
+  "anchors": {
+    "synth": {
+      "trail_network.json": {
+        "present": false,
+        "md5": null,
+        "bytes": 0,
+        "n": null,
+        "origin": null
+      },
+      "hazard_poi.json": {
+        "present": true,
+        "md5": "8269c002d09edff7ba06970075b5cc83",
+        "content_md5": "d22ff726aacc7692c7d4fdf8cc68d9b1",
+        "bytes": 9966,
+        "n": 43,
+        "origin": "OUTCOME_PROXY:청계산 POI 539행 → 이름 기반 위험 지점 43개 (명시 위험 표기 + 추락방지 시설). CATE_CD 전량 공백으로 코드 추출 불가 · dbf 좌표 뒤바뀜으로 shp geometry 사용"
+      },
+      "accident_points.json": {
+        "present": false,
+        "md5": null,
+        "bytes": 0,
+        "n": null,
+        "origin": null
+      },
+      "accident_cluster_anchor.json": {
+        "present": true,
+        "md5": "45d6e79c9945ccf5db41f9f7440ce7ff",
+        "content_md5": "76c2286366113c17d1d8b1005178ee48",
+        "bytes": 118260,
+        "n": 6,
+        "origin": null
+      },
+      "age_risk_table.json": {
+        "present": false,
+        "md5": null,
+        "bytes": 0,
+        "n": null,
+        "origin": null
+      }
+    },
+    "synth_md5": "39cb4613f688f391f4db27bfc0b9a6c8",
+    "synth_content_md5": "03441239f28f1e65eb1e27dc017d1ec4",
+    "db": {
+      "hazard_poi_all.json": {
+        "present": false,
+        "md5": null,
+        "bytes": 0,
+        "n": null,
+        "origin": null
+      },
+      "trail_grid_all.json": {
+        "present": false,
+        "md5": null,
+        "bytes": 0,
+        "n": null,
+        "origin": null
+      },
+      "trail_gpx_all.json": {
+        "present": false,
+        "md5": null,
+        "bytes": 0,
+        "n": null,
+        "origin": null
+      }
+    },
+    "db_groups": {
+      "trail_grid_*.json": {
+        "n_files": 0,
+        "group_md5": null,
+        "per_file": {}
+      },
+      "trail_gpx_*.json": {
+        "n_files": 0,
+        "group_md5": null,
+        "per_file": {}
+      }
+    }
+  },
+  "outputs": {
+    "all_sessions.csv": {
+      "present": true,
+      "rows": 21443,
+      "cols": 57,
+      "x_cols": 57,
+      "y_cols": 0,
+      "md5": "cbbccf82b6f6f59fc21e70656a4a19b9"
+    },
+    "train_ready.csv": {
+      "present": true,
+      "rows": 94147,
+      "cols": 203,
+      "x_cols": 152,
+      "y_cols": 51,
+      "md5": "9fe4ec92afed3ef841dd4fa2f501b4cc",
+      "label_dist": {
+        "주의": 55570,
+        "경고": 28963,
+        "정상": 7523,
+        "위험": 2091
+      }
+    }
+  },
+  "build": {
+    "n_sessions": 484,
+    "n_min": 45,
+    "seed": 20260804,
+    "param_versions": "a1-v1.0-timeline-calibrated-CONFIRMED-20260810|f4-v1-cutoff-backderived-20260820|a2-v0-structural-20260804|e1-v0-structural-20260804|f3-v0.2-proposal-20260811|f2-v0.4-proposal-20260812|a5-v1-cutoff-backderived-20260820",
+    "ready_for_training": [
+      "F1",
+      "A1",
+      "F4",
+      "A2",
+      "E1",
+      "F2",
+      "F3",
+      "A5",
+      "E2"
+    ],
+    "structural_only": [],
+    "anchor_fallback": [
+      "accident",
+      "age_risk",
+      "trail"
+    ]
+  }
+}

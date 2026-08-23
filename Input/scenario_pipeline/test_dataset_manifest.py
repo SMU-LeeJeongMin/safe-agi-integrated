@@ -123,3 +123,61 @@ def test_real_manifest_declares_fallbacks():
         absent = [n for n, e in man["anchors"]["synth"].items() if not e["present"]]
         assert absent, ("meta 는 폴백이 있다는데 매니페스트의 정박점은 전부 존재합니다 "
                         f"— 둘 중 하나가 거짓말입니다. fallback={fb}")
+
+
+# ── 내용 지문 (11차 2차 발견: 43점·origin 동일인데 바이트만 달랐다) ──────
+
+def test_content_digest_ignores_order_and_float_noise(tmp_path):
+    """점 집합의 순서와 소수 표기는 정박점의 차이가 아니다."""
+    d = tmp_path / "d"
+    d.mkdir()
+    p = d / "hazard_poi.json"
+    p.write_text(json.dumps([{"lat": 37.403946, "lon": 126.993433, "t": "a"},
+                             {"lat": 37.414742, "lon": 127.015520, "t": "b"}]),
+                 encoding="utf-8")
+    one = DM._content_md5(str(p))
+    # 순서를 뒤집고 · 소수 끝에 1e-9 를 얹고 · 키 순서를 바꾼다
+    p.write_text(json.dumps([{"t": "b", "lon": 127.0155200000001, "lat": 37.414742},
+                             {"t": "a", "lon": 126.993433, "lat": 37.4039460000000001}]),
+                 encoding="utf-8")
+    assert DM._content_md5(str(p)) == one, (
+        "순서·표기만 다른데 내용 지문이 움직였습니다 — "
+        "'직렬화 차이'를 '다른 데이터'로 오인하게 됩니다.")
+
+
+def test_content_digest_catches_real_coordinate_change(tmp_path):
+    """결함 주입 — 좌표가 1cm 넘게 움직이면 반드시 잡아야 한다."""
+    d = tmp_path / "d"
+    d.mkdir()
+    p = d / "hazard_poi.json"
+    p.write_text(json.dumps([{"lat": 37.403946, "lon": 126.993433}]), encoding="utf-8")
+    one = DM._content_md5(str(p))
+    p.write_text(json.dumps([{"lat": 37.403956, "lon": 126.993433}]), encoding="utf-8")
+    assert DM._content_md5(str(p)) != one, (
+        "좌표가 1m 움직였는데 같다고 합니다 — 정규화가 너무 느슨합니다.")
+
+
+def test_scalar_lists_keep_their_order(tmp_path):
+    """⚠️ 폴리라인은 순서가 곧 뜻이다 — 섞어서 정규화하면 다른 등산로가 같아진다."""
+    a = DM._canon({"lat": [1.0, 2.0, 3.0], "lon": [1.0, 2.0, 3.0]})
+    b = DM._canon({"lat": [3.0, 2.0, 1.0], "lon": [1.0, 2.0, 3.0]})
+    assert a != b, ("스칼라 리스트를 정렬해 버렸습니다. "
+                    "trail_network 의 다른 폴리라인이 같다고 보고됩니다.")
+
+
+def _man2(byte_md5, content_md5, rows, out_md5):
+    m = _man(byte_md5, rows, out_md5)
+    m["anchors"]["synth_content_md5"] = content_md5
+    for e in m["anchors"]["synth"].values():
+        e["content_md5"] = None
+    return m
+
+
+def test_verify_separates_serialization_from_data(capsys):
+    """2(다른 데이터)와 3(직렬화)은 조치가 정반대다 — 한 코드로 덮으면 안 된다."""
+    mine = _man2("A", "C", 94147, "m1")
+    assert DM.verify(mine, _man2("A", "C", 94147, "m1")) == 0
+    assert DM.verify(mine, _man2("B", "C", 94007, "m2")) == 3   # 내용 같음 = 직렬화
+    assert DM.verify(mine, _man2("B", "D", 94007, "m2")) == 2   # 내용부터 다름
+    out = capsys.readouterr().out
+    assert "직렬화" in out and "내용이 다릅니다" in out

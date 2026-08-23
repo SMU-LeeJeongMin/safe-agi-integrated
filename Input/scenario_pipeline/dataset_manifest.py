@@ -83,6 +83,47 @@ def _md5_text(s: str) -> str:
     return hashlib.md5(s.encode("utf-8")).hexdigest()
 
 
+# ── 내용 지문 ────────────────────────────────────────────────────
+# 왜 바이트 md5 만으로 부족한가 (11차 2차 발견)
+#   두 환경의 hazard_poi.json 이 **둘 다 43점 · origin 문자열까지 동일**한데
+#   바이트 md5 는 달랐다. 이 상태에서 매니페스트가 할 수 있는 말은
+#   "다르다" 뿐인데, 그건 두 가지 전혀 다른 사실을 한 단어로 덮는다 —
+#     (a) 좌표가 실제로 다르다        → 정박점이 다른 것. 재생성해야 한다.
+#     (b) 정렬 순서·소수 표기만 다르다 → 같은 정박점. 생성기를 고치면 된다.
+#   (b)를 (a)로 오인하면 멀쩡한 환경을 계속 의심하게 되고,
+#   (a)를 (b)로 오인하면 다른 데이터로 학습한 걸 못 잡는다. 그래서 가른다.
+CANON_NDIGITS = 7   # 위경도 7자리 ≈ 1cm. 이보다 작은 차이는 좌표의 차이가 아니다.
+
+
+def _canon(obj, nd: int = CANON_NDIGITS):
+    """순서·부동소수점 표기에 둔감한 정규형.
+
+    ⚠️ **딕셔너리의 리스트만 정렬한다.** 점 집합(POI·클러스터)은 순서가 뜻을
+       담지 않지만, 스칼라 리스트는 순서가 곧 뜻이다(trail_network 의 lat/lon
+       은 폴리라인이라 순서를 섞으면 다른 등산로가 된다). 섞어서 정규화하면
+       '다른 등산로'가 '같다'고 보고된다."""
+    if isinstance(obj, float):
+        v = round(obj, nd)
+        return 0.0 if v == 0 else v
+    if isinstance(obj, dict):
+        return {k: _canon(obj[k], nd) for k in sorted(obj)}
+    if isinstance(obj, (list, tuple)):
+        items = [_canon(v, nd) for v in obj]
+        if items and all(isinstance(v, dict) for v in items):
+            items.sort(key=lambda v: json.dumps(v, sort_keys=True, ensure_ascii=False))
+        return items
+    return obj
+
+
+def _content_md5(path: str):
+    """JSON 이 아니거나 못 읽으면 None — '못 쟀다'와 '같다'를 구별한다."""
+    try:
+        obj = json.load(open(path, encoding="utf-8"))
+    except Exception:
+        return None
+    return _md5_text(json.dumps(_canon(obj), sort_keys=True, ensure_ascii=False))
+
+
 def _origin_of(data_dir: str, name: str):
     """같은 이름의 _meta.json 이 있으면 anchor_origin 을 읽어 온다.
 
@@ -115,8 +156,8 @@ def _file_entry(data_dir: str, name: str):
             n = len(obj)
     except Exception:
         pass
-    return {"present": True, "md5": _md5_file(p), "bytes": os.path.getsize(p),
-            "n": n, "origin": _origin_of(data_dir, name)}
+    return {"present": True, "md5": _md5_file(p), "content_md5": _content_md5(p),
+            "bytes": os.path.getsize(p), "n": n, "origin": _origin_of(data_dir, name)}
 
 
 def _group_entry(data_dir: str, pattern: str):
@@ -164,6 +205,9 @@ def build_manifest(data_dir: str = "data", out_dir: str = "out",
     synth = {n: _file_entry(data_dir, n) for n in SYNTH_ANCHORS}
     # 세션 CSV 재현성을 좌우하는 유일한 지문 — 이 값이 같아야 행 수 비교가 성립한다.
     synth_md5 = _md5_text("\n".join(f"{k}:{v['md5']}" for k, v in sorted(synth.items())))
+    # 내용 지문 — 이게 같으면 '정박점은 같고 직렬화만 다르다'가 확정된다.
+    synth_content_md5 = _md5_text(
+        "\n".join(f"{k}:{v.get('content_md5')}" for k, v in sorted(synth.items())))
 
     db = {n: _file_entry(data_dir, n) for n in DB_ANCHOR_FILES}
     groups = {pat: _group_entry(data_dir, pat) for pat in DB_ANCHOR_GROUPS}
@@ -173,6 +217,7 @@ def build_manifest(data_dir: str = "data", out_dir: str = "out",
         "note": ("정박점 파일(data/*.json)은 .gitignore 대상이라 환경마다 다르다. "
                  "anchors.synth_md5 가 다르면 행 수·등급 분포 비교는 무효다."),
         "anchors": {"synth": synth, "synth_md5": synth_md5,
+                    "synth_content_md5": synth_content_md5,
                     "db": db, "db_groups": groups},
         "outputs": {name: _csv_entry(os.path.join(out_dir, name)) for name in outputs},
     }
@@ -208,13 +253,15 @@ def _fmt_origin(o):
 
 def print_manifest(man: dict) -> None:
     a = man["anchors"]
-    print(f"■ synth 정박점 지문  {a['synth_md5']}")
+    print(f"■ synth 정박점 지문  바이트 {a['synth_md5']}")
+    print(f"                     내용 {a.get('synth_content_md5')}")
     for name, e in a["synth"].items():
         if not e["present"]:
             print(f"   - {name:<32} 없음 (폴백 생성값을 씀)")
         else:
             n = f"n={e['n']}" if e["n"] is not None else ""
             print(f"   - {name:<32} {e['md5']}  {n}")
+            print(f"       내용지문: {e.get('content_md5')}")
             if e["origin"]:
                 print(f"       origin: {_fmt_origin(e['origin'])}")
     print("■ DB 경로 정박점")
@@ -238,25 +285,35 @@ def verify(man: dict, ref: dict) -> int:
     """두 매니페스트를 맞댄다. 반환값은 프로세스 종료 코드.
 
     0 = 정박점이 같고 산출물도 같다 (재현됨)
-    1 = **정박점이 같은데 산출물이 다르다 — 결함이다**
-    2 = 정박점이 다르다 (산출물 비교는 무효. 결함이 아니다)
+    1 = **정박점이 같은데 산출물이 다르다 — 코드 비결정성이다**
+    2 = 정박점 내용이 다르다 (산출물 비교 무효. 결함 아님 — 다른 데이터다)
+    3 = 내용은 같은데 바이트가 다르다 (**생성기의 직렬화 문제**. 데이터는 같다)
+
+    2 와 3 을 한 단어로 덮으면 안 된다. 2 는 '다른 정박점으로 학습했다'이고
+    3 은 '같은 정박점인데 파일이 안 맞다'다. 조치가 정반대다.
     """
     a, b = man["anchors"], ref["anchors"]
-    same_anchor = a["synth_md5"] == b["synth_md5"]
-    print(f"synth 정박점  이쪽 {a['synth_md5']}\n              저쪽 {b['synth_md5']}")
-    if not same_anchor:
-        print("→ 정박점이 다릅니다. **행 수·등급 분포를 비교하면 안 됩니다.**")
-        for name in SYNTH_ANCHORS:
-            x, y = a["synth"].get(name, {}), b["synth"].get(name, {})
-            if x.get("md5") != y.get("md5"):
-                print(f"   · {name}: 이쪽 {x.get('md5') or '없음'} (n={x.get('n')})"
-                      f" ≠ 저쪽 {y.get('md5') or '없음'} (n={y.get('n')})")
-                if x.get("origin") or y.get("origin"):
-                    print(f"       이쪽 origin: {_fmt_origin(x.get('origin'))}")
-                    print(f"       저쪽 origin: {_fmt_origin(y.get('origin'))}")
+    same_bytes = a["synth_md5"] == b["synth_md5"]
+    ac, bc = a.get("synth_content_md5"), b.get("synth_content_md5")
+    same_content = ac is not None and ac == bc
+
+    print(f"synth 정박점  바이트  이쪽 {a['synth_md5']}\n                     저쪽 {b['synth_md5']}")
+    print(f"              내용    이쪽 {ac}\n                     저쪽 {bc}")
+
+    if not same_bytes and not same_content:
+        print("→ 정박점 **내용이 다릅니다**. 행 수·등급 분포를 비교하면 안 됩니다.")
+        _diff_files(a, b)
         print("→ 실측 정박점을 실은 쪽이 정본입니다(origin 으로 판정). "
               "그쪽에서 다시 생성해 매니페스트를 갱신하십시오.")
         return 2
+
+    if not same_bytes and same_content:
+        print(f"→ 정박점 **내용은 같습니다**(위경도 {CANON_NDIGITS}자리 · 순서 무시). "
+              "바이트만 다릅니다.")
+        _diff_files(a, b)
+        print("→ 같은 데이터입니다. 학습셋이 갈린 원인은 정박점 생성기의 "
+              "직렬화(키 순서·소수 표기·정렬)입니다. 데이터를 의심하지 마십시오.")
+        return 3
 
     print("→ 정박점 동일. 산출물은 바이트까지 같아야 합니다.")
     bad = []
@@ -276,6 +333,22 @@ def verify(man: dict, ref: dict) -> int:
             print(f"       저쪽 {y['label_dist']}")
     print("→ 정박점이 같은데 결과가 다릅니다. **코드 비결정성입니다 — 넘기지 마십시오.**")
     return 1
+
+
+def _diff_files(a: dict, b: dict) -> None:
+    """어느 정박점이, 바이트만 다른지 내용까지 다른지 파일 단위로 펼친다."""
+    for name in SYNTH_ANCHORS:
+        x, y = a["synth"].get(name, {}), b["synth"].get(name, {})
+        if x.get("md5") == y.get("md5"):
+            continue
+        xc, yc = x.get("content_md5"), y.get("content_md5")
+        tag = "내용 동일 · 바이트만 다름" if (xc and xc == yc) else "내용부터 다름"
+        print(f"   · {name} — {tag}")
+        print(f"       이쪽 bytes={x.get('md5') or '없음'} content={xc} n={x.get('n')}")
+        print(f"       저쪽 bytes={y.get('md5') or '없음'} content={yc} n={y.get('n')}")
+        if xc != yc and (x.get("origin") or y.get("origin")):
+            print(f"       이쪽 origin: {_fmt_origin(x.get('origin'))}")
+            print(f"       저쪽 origin: {_fmt_origin(y.get('origin'))}")
 
 
 def main():
