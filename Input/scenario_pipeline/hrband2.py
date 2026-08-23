@@ -48,8 +48,10 @@ if dropped:
         print(f"    {sid[:12]}… {n:6d}건  {mtn}  {d/1000:.1f}km")
 
 # 분 평균으로 집계 — 합성 밴드와 같은 단위
+# ⚠️ heart_rate_intervals 의 시각 컬럼은 `start_time` 이다 (`ts` 는 activity_samples).
+#    db_adapter.py 상단 표가 정본이다: heart_rates → heart_rate_intervals (start_time, value_bpm)
 Q = text("""
-    SELECT date_trunc('minute', ts) AS m, AVG(value_bpm) AS bpm
+    SELECT date_trunc('minute', start_time) AS m, AVG(value_bpm) AS bpm
       FROM heart_rate_intervals
      WHERE session_id = :sid AND value_bpm BETWEEN 40 AND 210
      GROUP BY 1 ORDER BY 1
