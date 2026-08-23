@@ -29,12 +29,46 @@ e1_params.py — E1(복합 생체·물리 이상 + 무응답 → 자동 구조) 
    윈도우 max 를 거친 뒤 하드 룰에서 사용한다.
 """
 E1_PARAM_VERSION = "e1-v0-structural-20260804"
-E1_ANCHOR_STATUS = ("PENDING:fall_impact_measured + PENDING:app_response_log "
-                    "(iNavi 필수)")
+E1_ANCHOR_STATUS = ("PENDING:fall_impact_measured + "
+                    "MEASURED:app_response_log(emergency_triggers T-3 실측 1,272건)")
+
+# ── 단위 계약 (2026-08-23 DB 조사) ─────────────────────────
+# 🔴 **safe_db 의 가속도는 g 가 아니라 m/s² 다.**
+#
+# activity_samples.acc_x/y/z 20만 표본의 크기 √(x²+y²+z²) 분위수:
+#     p50 9.823 · p95 12.672 · p99 16.715 · p999 19.706 · max 32.650
+# p50 이 9.823 = 중력가속도. 즉 정지·보행 상태가 1g 로 찍히는 m/s² 스케일이다.
+#
+# 아래 임계는 **g 단위**다. 환산 없이 원시 acc 를 넣으면 정지 상태(9.823)가
+# 임계 2.5 를 넘어 **전 구간 100% 가 낙상으로 판정된다.** E1 하드룰 상시 발동.
+#
+# 이 프로젝트가 반복해서 겪은 '단위 미규명' 유형이다 — slope decidegree ·
+# E2 의 VS/WC/GST · poi_1961.dbf 의 XCRD 가 위도였던 건.
+# 어댑터가 DB 를 읽는 지점에서 반드시 acc_magnitude_to_g() 를 통과시킬 것.
+G_MS2 = 9.80665               # 표준중력가속도 (m/s²/g)
+ACC_UNIT_DB = "m/s2"          # safe_db activity_samples 의 단위 (실측 확인)
+# 정상 활동 배경 분포 (환산 후 g). 낙상 임계 검산의 대조군.
+ACC_NORMAL_G = {"p50": 1.002, "p95": 1.292, "p99": 1.705,
+                "p999": 2.010, "max": 3.330, "n": 200_000,
+                "source": "activity_samples 20만 표본 (2026-08-23 db_probe2)"}
+
+
+def acc_magnitude_to_g(mag_ms2):
+    """가속도 크기 m/s² → g. DB 읽기 지점의 **유일한** 환산 통로."""
+    return mag_ms2 / G_MS2
+
+
+def acc_xyz_to_g(x, y, z):
+    """3축 가속도(m/s²) → 크기(g)."""
+    return ((x * x + y * y + z * z) ** 0.5) / G_MS2
+
 
 # ── 이상신호 개별 임계 ────────────────────────────────────
 # [PENDING] 충격 임계 — 낙상 실측 확보 후 확정. 문헌 낙상 충격이 대략 2~6g.
-IMPACT_G_THRESHOLD = 2.5      # g
+#   환산 후 대조: 정상 활동 p999=2.010g · max=3.330g 이므로 2.5g 는
+#   '정상 상위 0.1% 와 최대 사이'에 놓인다 — 임계 위치로는 타당하다.
+#   다만 이 DB 표본에 낙상 라벨이 없으므로 여전히 PENDING 이다.
+IMPACT_G_THRESHOLD = 2.5      # g  ← 단위 주의: 위 단위 계약 참조
 IMPACT_G_REF = 6.0            # g, 정규화 상한
 # [CONFIRMED] 충격 판정 유효창(래치).
 #   충격은 1분만 존재하는 순간 신호라, 그대로 쓰면 '이상신호 2개' 조건이
@@ -77,6 +111,12 @@ W_ER2 = {"er1": 0.75, "no_response": 0.25}
 # [PENDING] 무응답 지속 시간 임계 — iNavi 응답 로그로 실제 분포 확인 후 확정.
 T2_NO_RESPONSE_MIN = 2.0    # 이상 → 보호자 문자 단계
 T3_NO_RESPONSE_MIN = 5.0    # 이상 → 구조 요청 단계
+# [MEASURED 2026-08-23] 실서버 발화 emergency_triggers 로 확인됨.
+#   T-3 1,272건 · 95세션 · trigger_value(초) p25 = p50 = 정확히 300.000
+#   = 300초 = 5분 → 위 상수와 일치. 가정값이 실측으로 확인됐다.
+#   ⚠️ 이는 **임계값의 확인**이지 무응답 지속시간의 자연 분포가 아니다
+#      (대부분 임계 직후 발화하므로 p50 이 임계와 같다). max 26,326초.
+#   참고 분포: T-1 143건 p50 44.2 · T-2 21건 p50 53.0
 MIN_ABNORMAL_FOR_EMERGENCY = 2   # [CONFIRMED] 프론트 통과 기준 "2개 이상"
 
 # level 0 정상 / 1 워치 진동 / 2 앱 팝업 / 3 보호자 문자 / 4 구조 요청

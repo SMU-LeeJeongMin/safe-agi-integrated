@@ -211,7 +211,7 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 ### E1 — 낙상 · 무응답 에스컬레이션 · `STRUCTURAL_ONLY`
 
-> ⚠️ 정박점 2겹 미확보 — 구조 검증용. PENDING:fall_impact_measured + PENDING:app_response_log (iNavi 필수)
+> ⚠️ 정박점 2겹 미확보 — 구조 검증용. PENDING:fall_impact_measured + MEASURED:app_response_log(emergency_triggers T-3 실측 1,272건)
 
 | 항목 | 값 |
 |---|---|
@@ -259,7 +259,7 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 **정박점 상태**
 
-> PENDING:fall_impact_measured + PENDING:app_response_log (iNavi 필수)
+> PENDING:fall_impact_measured + MEASURED:app_response_log(emergency_triggers T-3 실측 1,272건)
 
 ---
 

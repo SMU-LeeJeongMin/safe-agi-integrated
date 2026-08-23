@@ -346,7 +346,24 @@ def load_geo_context(data_dir="data"):
             ctx["anchor_origin"]["mountain_mismatch"] = (
                 f"PLACEHOLDER:대상 산 {TARGET_MOUNTAIN} ≠ 위험 POI 산 "
                 f"{_mt_switch['mismatch']} 이고 POI 산이 레지스트리에 없다 — 혼합 프레임")
-        ctx["anchor_origin"]["hazard_poi"] = "MEASURED:hazard_poi.json"
+        # ⚠️ 종전에는 파일이 있기만 하면 무조건 "MEASURED" 라고 적었다. 그런데
+        #    hazard_poi.json 의 생산자가 둘이다 —
+        #      build_hazard_poi.py      : 청계산 shapefile · CATE_CD 공백 → 이름 대리
+        #                                 (EXPLICIT 5 + PROXY 23 + WEAK_PROXY 15)
+        #      build_anchor_poi_db.py   : safe_db pois.cate_cd 실측 코드 (전량 EXPLICIT)
+        #    대리 43점을 싣고도 meta 가 MEASURED 라고 말하면, 10차에 잡은
+        #    '앵커 파일이 없어도 meta 가 MEASURED 라고 말한다' 와 같은 거짓말이다.
+        #    **파일 안의 evidence 분포에서 등급을 유도한다.**
+        _ev = [str(e).upper() for e in ctx["hz_evidence"]]
+        _n_proxy = sum(1 for e in _ev if "PROXY" in e)
+        if _ev and _n_proxy == 0:
+            ctx["anchor_origin"]["hazard_poi"] = (
+                f"MEASURED:hazard_poi.json ({len(_ev)}점 전량 EXPLICIT — "
+                f"cate_cd 실측 코드)")
+        else:
+            ctx["anchor_origin"]["hazard_poi"] = (
+                f"OUTCOME_PROXY:hazard_poi.json ({len(_ev)}점 중 대리 {_n_proxy}점 — "
+                f"이름 기반 추정 포함)")
         # 지정로가 합성(대체)일 때만 옮긴다. 실측 trail_network.json 이 있으면
         # 그건 실제 등산로이므로 움직이면 안 된다 — 둘 다 실측이면 관계도 실측이다.
         if str(ctx["anchor_origin"]["trail"]).startswith("PLACEHOLDER"):
