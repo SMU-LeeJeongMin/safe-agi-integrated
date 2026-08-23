@@ -52,6 +52,13 @@ SWEEP = [1, 2, 3, 5]
 # 반경을 넓히면 달라지는지도 같이 본다 (프레임 문제 판별)
 WIDE_KM = 6.0
 
+# 🔴 자기참조 제거 — 1회차 진단이 이걸 빼먹어 오독할 뻔했다.
+#    격자를 만든 궤적에 채점 대상 세션이 들어 있으면 **자기 자신까지의
+#    거리**를 재게 된다. 화왕산·수리산은 그 산의 세션이 1개뿐이라 임계 1 의
+#    7.5m 가 커버리지가 아니라 격자 해상도였다.
+#    실서비스에서 새 등산객 궤적은 격자에 없다. 빼고 재야 낙관 편향이 없다.
+LEAVE_ONE_OUT = True
+
 
 def session_track(conn, sid):
     rs = conn.execute(text("""
@@ -78,7 +85,6 @@ def main():
     kept, _ = pick_sessions(eng, limit=20, min_hr=250, near_poi_m=500.0)
     print(f"산행 세션 {len(kept)}건\n")
 
-    grids = {}
     with eng.connect() as conn:
         for sid, n_hr, mtn, poi_d in kept:
             lat, lon = session_track(conn, sid)
@@ -86,18 +92,14 @@ def main():
                 print(f"{sid[:8]}  {mtn}  GPS 없음")
                 continue
 
-            if mtn not in grids:
-                cen = mountain_center(conn, mtn)
-                if cen is None:
-                    grids[mtn] = None
-                else:
-                    mlat, mlon, _ = cen
-                    c3, _, _ = fetch_cells(conn, mlat, mlon, RADIUS_KM, CELL_M)
-                    c6, _, _ = fetch_cells(conn, mlat, mlon, WIDE_KM, CELL_M)
-                    grids[mtn] = (c3, c6, mlat, mlon)
-            if grids[mtn] is None:
+            # 세션마다 자기를 뺀 격자를 새로 만든다 (캐시 불가 — 그게 요점이다)
+            cen = mountain_center(conn, mtn)
+            if cen is None:
                 continue
-            c3, c6, mlat, mlon = grids[mtn]
+            mlat, mlon, _ = cen
+            ex = sid if LEAVE_ONE_OUT else None
+            c3, _, _ = fetch_cells(conn, mlat, mlon, RADIUS_KM, CELL_M, ex)
+            c6, _, _ = fetch_cells(conn, mlat, mlon, WIDE_KM, CELL_M, ex)
 
             # 세션 중심이 산 중심에서 얼마나 떨어져 있나 (프레임 판별 보조)
             d_cen = float(D.nearest_cell_dist_m(
@@ -112,6 +114,8 @@ def main():
             row.append(f"| 반경6km k3={'—' if v6 is None else f'{v6:7.1f}'}")
             print("  ".join(row))
 
+    print("\n" + ("자기 세션을 격자에서 **뺐다** (leave-one-out) — 실서비스와 같은 조건"
+                   if LEAVE_ONE_OUT else "⚠️ 자기참조 포함 — 낙관 편향"))
     print("\n읽는 법")
     print("  k1 이 작다        → 궤적은 상자 안에 있다. 임계가 코스를 버렸다.")
     print("  k1 도 크다        → 상자가 그 구간을 놓쳤다. 반경6km 열을 볼 것.")

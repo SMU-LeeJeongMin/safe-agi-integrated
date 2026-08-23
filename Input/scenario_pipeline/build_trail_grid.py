@@ -125,27 +125,44 @@ def mountain_center(conn, name):
     return float(r[0]), float(r[1]), int(r[2])
 
 
-def fetch_cells(conn, lat, lon, radius_km, cell_m):
+def fetch_cells(conn, lat, lon, radius_km, cell_m, exclude_session=None):
     """반경 상자 안의 궤적점을 격자로 접어 {셀: 세션집합} 을 만든다.
 
     격자 접기를 **DB 에서** 한다. 25만 점을 파이썬으로 끌어오는 것보다
     셀 단위 집계가 훨씬 가볍고, 개인 단위 행이 클라이언트로 나오지 않는다.
+
+    `exclude_session` — **자기참조를 막는다.**
+    격자를 만든 궤적에 채점 대상 세션이 들어 있으면, 그 세션까지의 거리를
+    재는 것이 아니라 **자기 자신까지의 거리**를 재게 된다. 화왕산·수리산처럼
+    세션이 1개인 산에서 임계 1 의 거리 7.5m 는 커버리지가 아니라 격자
+    해상도였다(진단 1회차에서 이것을 임계 문제로 오독할 뻔했다).
+
+    실서비스에서 새 등산객의 궤적은 격자에 없다. 그러니 성능을 볼 때는
+    반드시 제외하고 재야 낙관 편향이 없다.
     """
     dlat = radius_km / 111.0
     dlon = dlat / max(math.cos(math.radians(lat)), 1e-6)
     step_lat = cell_m / 111_000.0
     step_lon = step_lat / max(math.cos(math.radians(lat)), 1e-6)
-    rs = conn.execute(text("""
+    q = """
         SELECT round(lat / :sla) gy, round(lon / :slo) gx,
                count(DISTINCT session_id) n_sess, count(*) n_pts
           FROM session_gps_tracks
          WHERE env = 'real'
            AND lat BETWEEN :la0 AND :la1
            AND lon BETWEEN :lo0 AND :lo1
-         GROUP BY 1, 2"""), {
+           {ex}
+         GROUP BY 1, 2"""
+    params = {
         "sla": step_lat, "slo": step_lon,
         "la0": lat - dlat, "la1": lat + dlat,
-        "lo0": lon - dlon, "lo1": lon + dlon})
+        "lo0": lon - dlon, "lo1": lon + dlon}
+    if exclude_session:
+        params["ex_sid"] = exclude_session
+        q = q.format(ex="AND session_id <> :ex_sid")
+    else:
+        q = q.format(ex="")
+    rs = conn.execute(text(q), params)
     cells = []
     for gy, gx, n_sess, n_pts in rs:
         cells.append((float(gy) * step_lat, float(gx) * step_lon,
@@ -277,7 +294,10 @@ def main(argv=None):
                          "한다. 파이프라인에 실제로 쓸 격자는 이쪽이다.")
     ap.add_argument("--session-limit", type=int, default=20)
     ap.add_argument("--min-hr", type=int, default=250)
-    ap.add_argument("--radius-km", type=float, default=3.0)
+    # [11차 진단] 3.0 → 6.0. 세션 중심이 POI 평균에서 2.3~5.0km 떨어져 있는데
+    #   3km 상자로 자르니 관악산 048fd82c 가 통째로 밖으로 나갔다
+    #   (off_trail p50 1,136m → 반경 6km 에서 4.0m). 산은 3km 보다 크다.
+    ap.add_argument("--radius-km", type=float, default=6.0)
     ap.add_argument("--cell-m", type=float, default=10.0)
     ap.add_argument("--min-sessions", default="auto",
                     help="'auto'(기본 {}) 또는 정수.".format(DEFAULT_MIN_SESSIONS))
