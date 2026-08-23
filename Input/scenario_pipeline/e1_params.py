@@ -31,7 +31,8 @@ e1_params.py — E1(복합 생체·물리 이상 + 무응답 → 자동 구조) 
 
 import hr_axis as HA
 E1_PARAM_VERSION = "e1-v0-structural-20260804"
-E1_ANCHOR_STATUS = ("PENDING:fall_impact_measured + "
+E1_ANCHOR_STATUS = ("OUTCOME_PROXY:충격 임계 = 실측 정상 활동 p999 x 1.25 "
+                    "(activity_samples 20만 표본 — 낙상 라벨은 없다) + "
                     "MEASURED:app_response_log(emergency_triggers T-3 실측 1,272건)")
 
 # ── 단위 계약 (2026-08-23 DB 조사) ─────────────────────────
@@ -66,11 +67,26 @@ def acc_xyz_to_g(x, y, z):
 
 
 # ── 이상신호 개별 임계 ────────────────────────────────────
-# [PENDING] 충격 임계 — 낙상 실측 확보 후 확정. 문헌 낙상 충격이 대략 2~6g.
-#   환산 후 대조: 정상 활동 p999=2.010g · max=3.330g 이므로 2.5g 는
-#   '정상 상위 0.1% 와 최대 사이'에 놓인다 — 임계 위치로는 타당하다.
-#   다만 이 DB 표본에 낙상 라벨이 없으므로 여전히 PENDING 이다.
-IMPACT_G_THRESHOLD = 2.5      # g  ← 단위 주의: 위 단위 계약 참조
+# 충격 임계 — **실측 정상 분포에서 유도한다.**
+#
+# 종전에는 2.5 라는 상수였다. 문헌 낙상 충격(2~6g)에서 고른 값인데, 어느
+# 데이터의 어느 지점인지가 코드에 없었다. 이 프로젝트가 반복해 겪은
+# '근거 없는 상수' 유형이다 — 합성 hr_z 의 분모 8.0 과 같다.
+#
+# 규칙: **정상 활동 p999 의 1.25배.** 즉 '정상이라 부를 수 있는 상위 0.1%
+# 를 25% 넘어서면 충격' 이다. ACC_NORMAL_G 는 activity_samples 20만 표본
+# 실측이므로, 표본이 갱신되면 임계가 자동으로 따라간다.
+#
+#     p999 2.010g x 1.25 = 2.51g
+#     대조: 정상 max 3.330g · 문헌 낙상 2~6g
+#
+# ⚠️ 등급은 `OUTCOME_PROXY` 다. **낙상 실측이 아니다** — 이 DB 표본에 낙상
+#    라벨이 0건이라 '이 값에서 낙상이 잡힌다' 는 검증이 없다. 정상 분포의
+#    상단에서 유도한 값이고, 낙상 라벨 데이터(SisFall·UMAFall 등)가 오면
+#    교체한다. 그때 이 배수 1.25 가 맞는지 재검토할 것.
+IMPACT_G_NORMAL_MULT = 1.25
+IMPACT_G_THRESHOLD = round(ACC_NORMAL_G["p999"] * IMPACT_G_NORMAL_MULT, 2)  # 2.51 g
+IMPACT_G_THRESHOLD_V0 = 2.5   # 종전 상수 (되돌림용)
 IMPACT_G_REF = 6.0            # g, 정규화 상한
 # [CONFIRMED] 충격 판정 유효창(래치).
 #   충격은 1분만 존재하는 순간 신호라, 그대로 쓰면 '이상신호 2개' 조건이

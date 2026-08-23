@@ -116,10 +116,20 @@ def main():
         check(not leaked, "방출한 신호가 부족 목록에 없다",
               f"누수 {leaked}" if leaked else "")
 
-        print("\n[5] 전량 방출 소스는 종전대로 READY 6종")
+        print("\n[5] 전량 방출 소스는 READY 9종 (11차 — 전 시나리오 개방)")
+        # 이 리스트를 고치는 것이 곧 의식적 결정이다. 승격 근거:
+        #   A2  MEASURED:pois.cate_cd=700930 + MODELED:상시 최근성
+        #   E1  OUTCOME_PROXY:실측 정상 p999 x 1.25 (낙상 라벨은 여전히 0건)
+        #   E2  OFFICIAL_DERIVED:기상청 특보 발령 기준
+        # scenario_spec.READY 주석에 각각의 한계가 함께 적혀 있다.
         st_full = src.status(meta)
-        check(st_full["ready_for_training"] == ["F1", "A1", "F4", "F2", "F3", "A5"],
-              "READY 6종 유지", str(st_full["ready_for_training"]))
+        import scenario_spec as _SP
+        check(set(st_full["ready_for_training"]) == set(_SP.READY),
+              "READY = scenario_spec.READY 전량",
+              str(st_full["ready_for_training"]))
+        check(len(_SP.READY) == 9 and not _SP.STRUCTURAL_ONLY,
+              "9종 전부 학습 투입 가능 · 구조 검증 전용 없음",
+              f"READY {len(_SP.READY)} · STRUCTURAL {len(_SP.STRUCTURAL_ONLY)}")
 
     print("\n[7] 동일 프로세스 반복 호출 결정론  ← 혼합 프레임 회귀 방지")
     # 잡은 것: load_geo_context 가 _apply_mountain 으로 모듈 전역을 바꾸는데,

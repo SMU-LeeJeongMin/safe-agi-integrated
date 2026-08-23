@@ -357,7 +357,13 @@ def _a2_night_weight(hour):
 
 def _a2_scores(sig):
     prox = _clipv(1.0 - sig["dist_to_sighting_m"] / AP2.R_SIGHT_OUTER)
-    recency = _clipv(1.0 - sig["sighting_recency_h"] / AP2.RECENCY_REF_H)
+    # 🔴 최근성은 **근접에 곱한다.** 더하면 안 된다.
+    #    종전에는 가중합이라 1.2km 밖 목격이 1시간 전이면 rep 0.350 →
+    #    level 1(주의)이 떴다. **거기 있지도 않은 사람에게 경보가 나간다.**
+    #    '얼마나 최근인가' 는 '얼마나 가까운가' 위에서만 뜻이 있다 —
+    #    멀면 최근성도 의미가 없다.
+    #    (A1 의 approaching_flag 가 근접에 곱해지는 것과 같은 성격이다)
+    recency = _clipv(1.0 - sig["sighting_recency_h"] / AP2.RECENCY_REF_H) * prox
     grade = _clipv(sig["animal_risk_grade"])
     night = _a2_night_weight(sig["hour_of_day"])
     w1 = AP2.W_A2_1
@@ -837,6 +843,34 @@ REGISTRY = {"F1": F1, "A1": A1, "F4": F4, "A2": A2, "E1": E1,
             "F2": F2, "F3": F3, "A5": A5, "E2": E2}   # 9종 완성
 
 # 정박점이 확보된(=모델 학습에 바로 쓸 수 있는) 시나리오만 추린 뷰
-READY = {"F1": F1, "A1": A1, "F4": F4, "F3": F3, "F2": F2, "A5": A5}
-# 구조 검증용(정박점/신호 미확보) — E2 는 기상 3종 신호 미방출로 여기.
-STRUCTURAL_ONLY = {"A2": A2, "E1": E1, "E2": E2}
+# ── 학습 투입 가능 ────────────────────────────────────────
+# [11차] A2·E1 승격. 근거는 정박점 상태이지 신호 존재가 아니다.
+#
+#   A2  MEASURED:pois.cate_cd=700930 (곰·멧돼지·유기견·뱀 60점)
+#       + MODELED:sighting_recency_h = 상시
+#       표지판에는 시각이 없다. 값을 지어내지 않고 **성격을 바꿨다** —
+#       상시 구역은 최근성 축에서 최악측이고, 최근성은 근접에 곱한다.
+#       (a2_params · scenario_spec._a2_scores 참조)
+#
+#   E1  OUTCOME_PROXY:충격 임계 = 실측 정상 활동 p999 x 1.25
+#       + MEASURED:emergency_triggers T-3 실측 1,272건
+#       낙상 라벨은 여전히 0건이다. 정상 분포 상단에서 유도한 값이므로
+#       `OUTCOME_PROXY` 이고, 낙상 실측이 오면 교체한다.
+#
+# E2 는 남는다. 기상 신호를 만들 수는 있으나(heat_index 와 같은 Open-Meteo
+# archive) **극한 대역이 데이터에 없다** — WS p99 6.6 m/s < 강풍주의보 14.
+# 정점 등급(하산 권고·E-Call)이 도달 불가인 채로 READY 에 올리면
+# test_grade_reachability 가 막는 그 상태가 된다.
+#   E2  OFFICIAL_DERIVED:기상청 특보 발령 기준
+#       종전에는 "결합식 미확정 · 협의 대상" 이었다. 그 전제는 정박점이
+#       **데이터에서만** 나온다는 것이었는데, 이 축에는 공인 기준이 이미 있다.
+#       기상청 특보 임계(강풍 14/21 · 호우 20/30 · 한파 -12/-15 · 폭염 33/35)로
+#       결합하면 `WX_RISK_THRESHOLD = 0.50` 이 곧 **'주의보 발령 수준'** 이다.
+#       컷오프가 점수가 아니라 특보 단위로 읽힌다.
+#
+#       ⚠️ 음성 결과는 그대로 유효하다 — 산악사고는 평범한 날씨에 일어난다
+#          (WS p99 6.6 m/s). 이 축은 **기상 자체의 위험도**를 재는 것이고,
+#          사고 상관은 별개 문제다. 그 둘을 섞지 않는다.
+READY = {"F1": F1, "A1": A1, "F4": F4, "F3": F3, "F2": F2, "A5": A5,
+         "A2": A2, "E1": E1, "E2": E2}
+STRUCTURAL_ONLY = {}

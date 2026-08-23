@@ -6,8 +6,8 @@
 > 갱신: `python docs/gen_spec.py` · 드리프트 검사: `--check`
 
 **탑재 9종** — F1 · A1 · F4 · A2 · E1 · F2 · F3 · A5 · E2
-**학습 투입(READY) 6종** — F1 · A1 · F4 · F2 · F3 · A5
-**구조 검증만 3종** — A2 · E1 · E2
+**학습 투입(READY) 9종** — F1 · A1 · F4 · A2 · E1 · F2 · F3 · A5 · E2
+**구조 검증만 0종** — 
 
 **학습셋 203컬럼** = X 152 + y 51  (엔진 조립 규칙에서 유도)
 
@@ -33,12 +33,12 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 | `F1` | 피로 · 심박 이상 | **READY** | 4단 | 0.5 / 0.65 / 0.85 | — | `f1-critical-v0.1-state-target-20260823` |
 | `A1` | 낭떠러지 · 낙석 접근 | **READY** | 4단 | 0.25 / 0.5 / 0.7 | 있음 | `a1-v1.0-timeline-calibrated-CONFIRMED-20260810` |
 | `F4` | 코스 난이도 · 재추천 | **READY** | 3단 | 0.4416 / 0.8664 | 있음 | `f4-v1-cutoff-backderived-20260820` |
-| `A2` | 야생동물 출몰 | 격리 | 4단 | 0.25 / 0.5 / 0.7 | 있음 | `a2-v0-structural-20260804` |
-| `E1` | 낙상 · 무응답 에스컬레이션 | 격리 | 4단 | 0.3 / 0.55 / 0.75 | 있음 | `e1-v0-structural-20260804` |
+| `A2` | 야생동물 출몰 | **READY** | 4단 | 0.15 / 0.5 / 0.7 | 있음 | `a2-v0-structural-20260804` |
+| `E1` | 낙상 · 무응답 에스컬레이션 | **READY** | 4단 | 0.3 / 0.55 / 0.75 | 있음 | `e1-v0-structural-20260804` |
 | `F2` | 복합 위험 → 회복 | **READY** | 4단 | 0.29 / 0.38 / 0.56 | — | `f2-v0.4-proposal-20260812` |
 | `F3` | 일몰 → 하산 권고 | **READY** | 4단 | 0.25 / 0.4 / 0.65 | 있음 | `f3-v0.2-proposal-20260811` |
 | `A5` | 사고 다발 지역 진입 | **READY** | 4단 | 0.255 / 0.48 / 0.6474 | 있음 | `a5-v1-cutoff-backderived-20260820` |
-| `E2` | 기상 급변 → E-Call | 격리 | 4단 | 0.24 / 0.31 / 0.62 | 있음 | `e2-v0-structural-20260812` |
+| `E2` | 기상 급변 → E-Call | **READY** | 4단 | 0.24 / 0.31 / 0.62 | 있음 | `e2-v0-structural-20260812` |
 
 **하드룰**(`override_fn`)은 점수와 무관하게 등급을 끌어올린다. 컷오프와 정렬되지
 않으면 중간 등급을 삼켜 단조감소가 깨진다 — 역산 4요건 중 하나가 이것이다.
@@ -168,9 +168,9 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 ---
 
-### A2 — 야생동물 출몰 · `STRUCTURAL_ONLY`
+### A2 — 야생동물 출몰 · `READY`
 
-> ⚠️ 정박점 미확보 — 구조 검증용. PENDING:wildlife_sighting_data (iNavi/공공 확보 전)
+> ⚠️ 정박점 미확보 — 구조 검증용. MEASURED:pois.cate_cd=700930 야생동물 출몰 표지 (60점 · build_anchor_poi_db) + MODELED:sighting_recency_h = 상시(표지판은 시각을 담지 않는다)
 
 | 항목 | 값 |
 |---|---|
@@ -186,8 +186,8 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 | rep 구간 | 라벨 |
 |---|---|
-| `0 ≤ rep < 0.25` | 0 |
-| `0.25 ≤ rep < 0.5` | 1 |
+| `0 ≤ rep < 0.15` | 0 |
+| `0.15 ≤ rep < 0.5` | 1 |
 | `0.5 ≤ rep < 0.7` | 2 |
 | `0.7 ≤ rep ≤ 1` | 3 |
 
@@ -195,8 +195,8 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 | rep 구간 | 라벨 |
 |---|---|
-| `0 ≤ rep < 0.25` | 정상 |
-| `0.25 ≤ rep < 0.5` | 주의 |
+| `0 ≤ rep < 0.15` | 정상 |
+| `0.15 ≤ rep < 0.5` | 주의 |
 | `0.5 ≤ rep < 0.7` | 경고 |
 | `0.7 ≤ rep ≤ 1` | 위험 |
 
@@ -210,13 +210,13 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 **정박점 상태**
 
-> PENDING:wildlife_sighting_data (iNavi/공공 확보 전)
+> MEASURED:pois.cate_cd=700930 야생동물 출몰 표지 (60점 · build_anchor_poi_db) + MODELED:sighting_recency_h = 상시(표지판은 시각을 담지 않는다)
 
 ---
 
-### E1 — 낙상 · 무응답 에스컬레이션 · `STRUCTURAL_ONLY`
+### E1 — 낙상 · 무응답 에스컬레이션 · `READY`
 
-> ⚠️ 정박점 2겹 미확보 — 구조 검증용. PENDING:fall_impact_measured + MEASURED:app_response_log(emergency_triggers T-3 실측 1,272건)
+> ⚠️ 정박점 2겹 미확보 — 구조 검증용. OUTCOME_PROXY:충격 임계 = 실측 정상 활동 p999 x 1.25 (activity_samples 20만 표본 — 낙상 라벨은 없다) + MEASURED:app_response_log(emergency_triggers T-3 실측 1,272건)
 
 | 항목 | 값 |
 |---|---|
@@ -264,7 +264,7 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 **정박점 상태**
 
-> PENDING:fall_impact_measured + MEASURED:app_response_log(emergency_triggers T-3 실측 1,272건)
+> OUTCOME_PROXY:충격 임계 = 실측 정상 활동 p999 x 1.25 (activity_samples 20만 표본 — 낙상 라벨은 없다) + MEASURED:app_response_log(emergency_triggers T-3 실측 1,272건)
 
 ---
 
@@ -410,9 +410,9 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 ---
 
-### E2 — 기상 급변 → E-Call · `STRUCTURAL_ONLY`
+### E2 — 기상 급변 → E-Call · `READY`
 
-> 기상 급변 × 사용자 이상 동시성(곱 게이트). E1 의 하위 조건부가 아니다 — 충격·응답 신호를 쓰지 않는다. ⚠️ PLACEHOLDER:weather_extreme_event (ERA5/AWS 극한기상 사례) + PENDING:iNavi 실시간 기상 연계 경로
+> 기상 급변 × 사용자 이상 동시성(곱 게이트). E1 의 하위 조건부가 아니다 — 충격·응답 신호를 쓰지 않는다. ⚠️ OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) + PENDING:iNavi 실시간 기상 연계 경로
 
 | 항목 | 값 |
 |---|---|
@@ -468,7 +468,7 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 **정박점 상태**
 
-> PLACEHOLDER:weather_extreme_event (ERA5/AWS 극한기상 사례) + PENDING:iNavi 실시간 기상 연계 경로
+> OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) + PENDING:iNavi 실시간 기상 연계 경로
 
 ---
 

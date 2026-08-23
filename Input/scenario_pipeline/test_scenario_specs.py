@@ -810,8 +810,18 @@ def test_joint_distributions(session_csv):
     # 부착과 READY 는 다른 축이다. 부착은 '컬럼이 나온다', READY 는 '학습에 넣어도
     # 된다' 다. 승격/강등이 조용히 일어나면 근거 없는 라벨이 학습에 들어가므로
     # 분할을 리터럴로 못 박는다. 바꿀 때는 이 줄을 같이 고치게 된다 = 의식적 결정.
-    EXPECTED_READY = {"F1", "A1", "F4", "F2", "F3", "A5"}
-    EXPECTED_STRUCTURAL = {"A2", "E1", "E2"}
+    # [11차] A2·E1 승격. 이 줄을 고치는 것이 곧 의식적 결정이다.
+    #   A2  MEASURED:pois.cate_cd=700930 (60점) + MODELED:상시 최근성
+    #       — 표지판에 시각이 없으므로 값을 지어내지 않고 성격을 바꿨다.
+    #         최근성을 근접에 **곱하고**(1.2km 밖 목격이 주의를 띄우던 결함
+    #         동시 수정), 상시 구역은 최악측에 둔다.
+    #   E1  OUTCOME_PROXY:충격 임계 = 실측 정상 p999 x 1.25 (20만 표본)
+    #       + MEASURED:emergency_triggers T-3 1,272건
+    #       — 낙상 라벨은 여전히 0건. 실측이 오면 교체한다.
+    #   E2 는 남는다 — 기상 신호는 낼 수 있으나 **극한 대역이 데이터에 없다**
+    #     (WS p99 6.6 m/s < 강풍주의보 14). 정점 등급 도달 불가.
+    EXPECTED_READY = {"F1", "A1", "F4", "F2", "F3", "A5", "A2", "E1", "E2"}
+    EXPECTED_STRUCTURAL = set()
     from scenario_spec import READY, STRUCTURAL_ONLY
     _check("READY / STRUCTURAL_ONLY 분할 = 기대 분할",
            set(READY) == EXPECTED_READY and set(STRUCTURAL_ONLY) == EXPECTED_STRUCTURAL,

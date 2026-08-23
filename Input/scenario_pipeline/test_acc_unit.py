@@ -96,8 +96,24 @@ def main():
           f"{EP.T3_NO_RESPONSE_MIN}분 = {EP.T3_NO_RESPONSE_MIN * 60:.0f}초")
     check("MEASURED:app_response_log" in EP.E1_ANCHOR_STATUS,
           "무응답 축이 MEASURED 로 표기됨")
-    check("PENDING:fall_impact_measured" in EP.E1_ANCHOR_STATUS,
-          "낙상 축은 PENDING 유지 (DB 표본에 낙상 라벨 없음)")
+    # [11차] PENDING → OUTCOME_PROXY. **낙상 실측이 생긴 게 아니다.**
+    #   임계 2.5 라는 상수를 실측 정상 분포에서 유도하는 규칙으로 바꿨다:
+    #   ACC_NORMAL_G["p999"] x 1.25. 표본이 갱신되면 임계가 따라간다.
+    #   여전히 낙상 라벨은 0건이므로 MEASURED 가 아니고, 그 사실이 상태
+    #   문자열에 남아 있어야 한다 — 지워지면 이 검사가 잡는다.
+    check("OUTCOME_PROXY" in EP.E1_ANCHOR_STATUS,
+          "낙상 축은 OUTCOME_PROXY (실측 정상 분포에서 유도)")
+    check("MEASURED:충격" not in EP.E1_ANCHOR_STATUS
+          and "낙상 라벨은 없다" in EP.E1_ANCHOR_STATUS,
+          "🔴 '낙상 실측' 으로 표기되지 않는다 — 라벨이 0건이라는 사실이 남아 있다")
+    want = round(EP.ACC_NORMAL_G["p999"] * EP.IMPACT_G_NORMAL_MULT, 2)
+    check(abs(EP.IMPACT_G_THRESHOLD - want) < 1e-9,
+          "임계가 상수가 아니라 실측 분포의 유도값",
+          f"p999 {EP.ACC_NORMAL_G['p999']} x {EP.IMPACT_G_NORMAL_MULT} = "
+          f"{EP.IMPACT_G_THRESHOLD}g (종전 상수 {EP.IMPACT_G_THRESHOLD_V0})")
+    check(EP.ACC_NORMAL_G["p999"] < EP.IMPACT_G_THRESHOLD < EP.ACC_NORMAL_G["max"],
+          "임계가 정상 상위 0.1% 와 최대 사이에 놓인다",
+          f"{EP.ACC_NORMAL_G['p999']} < {EP.IMPACT_G_THRESHOLD} < {EP.ACC_NORMAL_G['max']}")
 
     print("\n" + "=" * 58)
     print(f" 결과: {'전항 PASS' if not _fails else f'{len(_fails)}건 실패 — {_fails}'}")
