@@ -17,6 +17,38 @@ import numpy as np
 
 R_EARTH_M = 6371008.8
 
+# ── WGS84 타원체 ────────────────────────────────────────────
+# 기존 코드가 위도·경도 양쪽 모두에 111_320.0 을 상수로 썼는데, 이 값은
+# '적도에서의 경도 1도'(111.32km)임. 위도 1도는 적도에서 110.57km,
+# 위도 37.4°에서 110.99km 로 값이 다르며 축(axis)도 다르다. 위도 오프셋
+# 계산에 경도 상수를 쓰면 약 0.30% 계통 편차가 생긴다. R_INNER=25m /
+# R_OUTER=300m 임계와 직접 비교되는 양이라 정확한 값으로 대체한다.
+_WGS84_A = 6378137.0
+_WGS84_F = 1.0 / 298.257223563
+_WGS84_E2 = _WGS84_F * (2.0 - _WGS84_F)
+
+M_PER_DEG_LON_EQUATOR = 111_320.0   # 구버전 호환용 참조값(신규 코드에서 쓰지 말 것)
+
+
+def m_per_deg_lat(lat_deg):
+    """해당 위도에서 위도 1도의 실거리(m). 자오선 곡률 반경 기반."""
+    phi = np.radians(np.asarray(lat_deg, float))
+    s2 = np.sin(phi) ** 2
+    m_rad = _WGS84_A * (1.0 - _WGS84_E2) / (1.0 - _WGS84_E2 * s2) ** 1.5
+    return np.radians(1.0) * m_rad
+
+
+def m_per_deg_lon(lat_deg):
+    """해당 위도에서 경도 1도의 실거리(m). 묘유선 곡률 반경 × cos(위도).
+
+    호출 지점의 실제 위도를 받는다 — 전역 기준 위도 상수를 쓰면 남부 산에서
+    거리가 과소 계산되어 off-trail 감지가 지연된다(false negative 방향).
+    """
+    phi = np.radians(np.asarray(lat_deg, float))
+    s2 = np.sin(phi) ** 2
+    n_rad = _WGS84_A / np.sqrt(1.0 - _WGS84_E2 * s2)
+    return np.radians(1.0) * n_rad * np.cos(phi)
+
 
 # ══════════════════════════════════════════════════════════
 #  거리 · 방위

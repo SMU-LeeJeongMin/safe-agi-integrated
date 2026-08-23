@@ -710,8 +710,10 @@ A5 = ScenarioSpec(
     grades=[("y_a5_level", _a5_level), ("y_a5_label", _a5_label)],
     required_dynamic=A5_DYNAMIC, required_context=A5_CONTEXT,
     override_fn=_a5_override, rep_col="y_a5_rep",
-    note=("사고 다발 클러스터 근접(A1 구조 계승). 33k 사고데이터 군집 앵커 — "
-          f"클러스터 산출 후 READY 전환 ({A5P.A5_PARAM_VERSION})."),
+    note=("사고 다발 클러스터 근접(A1 구조 계승). 소방청 31,526행 → 439 클러스터. "
+          "10차 READY 전환 — 근접·밀도·심각도·경사·고도 5축이 모두 실측 정박이고 "
+          "반경 2종은 쌍상관 밀도표에서 근거화, 컷오프는 역산 완료. "
+          f"({A5P.A5_PARAM_VERSION})"),
 )
 
 
@@ -826,6 +828,6 @@ REGISTRY = {"F1": F1, "A1": A1, "F4": F4, "A2": A2, "E1": E1,
             "F2": F2, "F3": F3, "A5": A5, "E2": E2}   # 9종 완성
 
 # 정박점이 확보된(=모델 학습에 바로 쓸 수 있는) 시나리오만 추린 뷰
-READY = {"F1": F1, "A1": A1, "F4": F4, "F3": F3, "F2": F2}
+READY = {"F1": F1, "A1": A1, "F4": F4, "F3": F3, "F2": F2, "A5": A5}
 # 구조 검증용(정박점/신호 미확보) — E2 는 기상 3종 신호 미방출로 여기.
-STRUCTURAL_ONLY = {"A2": A2, "E1": E1, "A5": A5, "E2": E2}
+STRUCTURAL_ONLY = {"A2": A2, "E1": E1, "E2": E2}

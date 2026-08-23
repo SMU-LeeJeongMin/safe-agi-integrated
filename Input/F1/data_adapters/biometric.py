@@ -29,13 +29,21 @@ def load_heart_rate(z):
             hr = float(r[i_hr])
         except (ValueError, IndexError):
             continue
+        # NaN 방어: float("nan") 은 예외를 던지지 않고 NaN 을 반환하며,
+        # NaN 과의 비교는 전부 False 라서 아래 hr <= 0 가드를 그대로
+        # 통과한다. 문자열 "nan"/"NaN" 이나 빈 셀이 float 로 살아남으면
+        # NaN 이 hr_mean·hr_z_personal 전체를 오염시키고, 경고가 발생하지
+        # 않는 false negative 로 이어진다.
+        if hr != hr:
+            continue
         if hr <= 0:
             continue
         def ff(i):
             try:
-                return float(r[i])
+                v = float(r[i])
             except (ValueError, IndexError, TypeError):
                 return None
+            return None if v != v else v      # NaN → None
         out.append((dt, hr, ff(i_mn), ff(i_mx)))
     out.sort()
     return out
@@ -71,9 +79,10 @@ def load_spo2(z):
             continue
         def ff(i):
             try:
-                return float(r[i])
+                v = float(r[i])
             except (ValueError, IndexError, TypeError):
                 return None
+            return None if v != v else v      # NaN → None
         out.append((dt, ff(i_mn), ff(i_mx)))
     out.sort()
     return out
@@ -95,9 +104,10 @@ def load_skin_temp(z):
             continue
         def ff(i):
             try:
-                return float(r[i])
+                v = float(r[i])
             except (ValueError, IndexError, TypeError):
                 return None
+            return None if v != v else v      # NaN → None
         out.append((dt, ff(i_t), ff(i_mx), ff(i_mn)))
     out.sort()
     return out

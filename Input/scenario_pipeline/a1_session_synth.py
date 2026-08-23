@@ -13,9 +13,15 @@ a1_session_synth.py — A1 분단위 세션 합성 (공간 신호 생성)
   생성한 뒤 그 사실을 메타데이터(anchor_origin)에 기록한다. 정박점 없는 값을
   조용히 만들지 않는다.
 
-  ⚠️ 현재 상태: 청계산 POI 의 절벽·낙석 코드(CATE_CD) 재검증이 끝나지 않아
-     hazard_poi.json 이 없으면 PLACEHOLDER 로 생성된다. 이 학습셋은 POI 확정
-     후 반드시 재생성해야 한다. anchor_origin 으로 추적 가능.
+  ⚠️ 10차 갱신 — 위험 POI CATE_CD 재검증 완료 (7/10 회의 안건 2).
+     원천은 저장소에 이미 있었다(`Input/F1/data_raw/poi_1961.shp`, 539행 청계산).
+     회의록이 의심한 두 결함은 **둘 다 사실**이었다: CATE_CD 전량 공백 ·
+     dbf XCRD/YCRD 필드명 뒤바뀜. 그래서 코드가 아니라 **이름**으로 뽑고 좌표는
+     shp geometry 를 쓴다 → `build_hazard_poi.py` 가 위험 지점 43개를 산출한다.
+     낙석·절벽·결빙은 이름 0건이라 **미정박으로 남긴다**(추락방지 시설을 낙석이라
+     이름 붙이면 근거 조작이다). 등급은 MEASURED 가 아니라 OUTCOME_PROXY —
+     관리주체가 추락 위험으로 판단해 시설을 설치한 지점이라는 대리지표다.
+     hazard_poi.json 이 없으면 종전대로 PLACEHOLDER 폴백한다.
 
 페르소나 비특정 원칙
   특정 인물(55세 남성 등)을 상정하지 않는다. 연령·성별은 스윕 대상이고,
@@ -37,12 +43,56 @@ from geo_engine import (haversine_m, bearing_deg, slope_deg_from_track,
 import a1_params as AP
 
 # ── 대체 정박점 (실측 파일 부재 시) ────────────────────────
-# 청계산 매봉 능선 일대 개략 좌표. POI CATE_CD 재검증 전까지 PLACEHOLDER.
-REF_LAT, REF_LON = 37.4448, 127.0533
-TRAIL_LEN_M = 4200.0
+# [10차 통합] 산별 파라미터를 mountain_registry 에서 가져온다. 종전에는 청계산
+# 좌표가 이 파일 모듈 상수로 하드코딩돼 있어서 "어떤 산으로 학습셋을 만들었는지"
+# 가 코드를 읽어야만 드러났다. 박사님 지시("1차적으로 북한산으로 전환")를 상수
+# 교체가 아니라 **레지스트리 조회**로 처리해 대상 산이 메타에 남게 한다.
+#   대상 산 지정:  SAFE_TARGET_MOUNTAIN=청계산 python scenario_synth.py ...
+#
+# ⚠️ 위험 POI 파일이 있는 산과 대상 산이 다르면 **혼합 프레임**이 된다
+#    (예: 북한산 고도·경사에 청계산 POI 좌표). A5 에서 고친 것과 같은 부류의
+#    불일치이므로, 검증 [13] 이 두 산이 다를 때 실패한다.
+#    청계산 POI(poi_1961)만 저장소에 있는 동안은 SAFE_TARGET_MOUNTAIN=청계산 이
+#    정합적이다. 북한산 POI(poi_1787)가 오면 기본값(북한산)이 그대로 맞다.
+import mountain_registry as _MR
+
+_MT = _MR.get_mountain()
+TARGET_MOUNTAIN = _MT.name
+REF_LAT, REF_LON = _MT.ref_lat, _MT.ref_lon
+TRAIL_LEN_M = _MT.trail_len_m
 TRAIL_STEP_M = 50.0
-BASE_ALT_M = 380.0
-ALT_GRADE = 0.10          # 능선 평균 종단경사 (10% ≈ 5.7°)
+BASE_ALT_M = _MT.base_alt_m
+ALT_GRADE = _MT.alt_grade   # 능선 평균 종단경사 — 대체 프레임 전용(레지스트리 유래)
+# 실좌표 정박 세션의 능선 기복 파장. [PROJECT_DERIVED] 국내 능선 봉우리 간격
+# 500~1,000m 의 중앙값. 실측인 것은 **국소 경사 진폭**이고 파장은 구조 선택이다.
+# 파장을 바꾸면 진폭이 비례해 바뀌지만 국소 경사(판정에 들어가는 값)는 불변이다.
+RELIEF_WAVE_M = 800.0
+# 기복 진폭 이득. 사인 기복의 **평균** 경사는 정점 경사의 2/π 배이고, 궤적이 능선을
+# 사선으로 지나 종단 진행률이 1 미만이라 진폭을 실측 경사의 tan 으로 그냥 두면
+# 실현 경사가 실측보다 완만해진다(중위 11.6° vs 실측 19.5°).
+# → 실현 **중위**가 실측 중위(19.5°)에 맞도록 이득을 역산한다.
+#
+# [10차 검토 반영] 종전 1.72 는 **단일 (시드, 세션수) 에 맞춘 값**이었다.
+#   2시드 × 3크기 격자로 다시 재서 평균을 1.0 에 맞췄다:
+#     G=1.55  6점 평균 0.992 · 범위 0.914~1.151 · 800세션 0.999/1.000  ← 채택
+#     G=1.60  6점 평균 1.022 · 범위 0.943~1.184
+#     G=1.72  400세션 1.009~1.063 (종전 값 — 계통적으로 높다)
+#   200세션에서 비가 1.15 까지 뜨는 것은 이득 문제가 아니라 **표본 변동**이다
+#   (A5 세션 22개로 439 클러스터를 뽑으므로 덩어리진다). 아래 테스트는 세션 수를
+#   함께 출력해 작은 표본에서의 이탈을 이득 오류로 오독하지 않게 한다.
+#
+# ⚠️ 이득은 **중위 하나만** 맞춘다. 실현 p95 는 38~44° 로 실측 p95(32.9°)보다 높다 —
+#    사인은 실제 지형과 경사 분포의 **모양**이 다르다. 중위 일치를 분포 일치로
+#    읽지 말 것. 모양까지 맞추려면 실측 DEM 이 필요하다.
+RELIEF_SLOPE_GAIN = 1.55
+# 설계 상한 2종 (10차 검토 반영 — 이득이 실측 봉투를 넘던 경로를 막는다)
+#   ① 국소 경사 상한: 이득은 tan 에 곱해지므로 설계 정점이 atan(GAIN·tan(slope)) 다.
+#      이득 1.72 에서 439 클러스터 중 12개가 실측 최대 50.5° 를 넘어 최대 64.4° 까지
+#      갔다 — **재현하겠다고 한 분포보다 급한 지형을 만들고 있었다.**
+#   ② 고도 하한: amp = tan(slope)·GAIN·L/2π 가 최대 265m 까지 커져서, 저고도
+#      클러스터(설악산 elev 46m 등) 10개는 최저 고도가 음수(-34.6m)가 될 수 있었다.
+RELIEF_SLOPE_MAX_DEG = 50.5   # 439 클러스터 실측 최대 경사
+RELIEF_MIN_ALT_M = 10.0       # 능선 최저 고도 하한 (해수면 아래 방지)
 CLIFF_DROP_M = 60.0       # 절벽 부근 고도 급강하량
 CLIFF_DECAY_M = 25.0      # 급강하 감쇠 스케일
 # 위 두 값으로 접근 시 분당 경사가 8°→17°→28°→42°→50° 로 변한다.
@@ -90,8 +140,168 @@ CLUSTER_CORE_PCTL = 90.0
 #   ⚠️ 이 처리가 없으면 F1·F2·F3 세션의 38% 분에서 A5 가 발동해 원인 분리가 깨진다.
 CLUSTER_FAR_RANGE_M = (420.0, 900.0)
 
+# ── 프레임 정박 상수 (10차 — 실측 위험 POI) ────────────────
+# 합성 프레임의 캘리브레이션은 "지정로가 위험 POI 로부터 66m 옆을 지난다" 였다.
+# 회의록 T3(지정로 이탈 40m + 잔여 25m ≈ 65m)에서 나온 값이고, A1 프로필이
+# [CONFIRMED] 로 승인된 근거의 일부다. 실측 POI 로 바꿀 때 **이 거리를 보존**해야
+# 승인 근거가 유지된다 → 좌표를 덮어쓰지 않고 지정로를 실측 지점으로 평행이동한다.
+CAL_TRAIL_FRAC = 0.38     # 캘리브 위험 POI 가 놓였던 지정로 위치(진행률)
+CAL_OFFSET_M = 66.0       # 지정로 ↔ 위험 POI 측면 거리
+# 정박 수용 대역. 하한이 결정적이다 — build_track 은 이탈량을
+#   g = (d_trail_min − target) / d_trail_min
+# 로 역산하므로 d_trail_min 이 목표거리보다 커야 한다. A1 목표 상한은
+# viewpoint_peek 의 52m(scenario_synth.ARCHETYPES)이므로 55m 를 하한으로 둔다.
+# 상한 90m 는 캘리브 66m 에서 크게 벗어나지 않게 묶는 것이다.
+ANCHOR_BAND_M = (55.0, 90.0)
+# A1 세션 창 안에서 위험점이 놓이는 위치비율 대역. 접근(t1 = t_close − 5~10분) →
+# 체류 → 복귀(t3 = t_close + 5~12분) 가 창 안에 들어가야 하므로 양끝을 비운다.
+# 고정값(0.55)이면 A1 접근 분이 한 대역에 몰려 minute_idx 가 라벨을 예측한다.
+HZ_PLACE_FRAC = (0.25, 0.80)
+
+
+def _apply_mountain(spec):
+    """모듈 산 파라미터를 레지스트리 항목으로 교체한다.
+
+    지정로·고도장이 이 상수들을 읽으므로, 대상 산이 바뀌면 좌표뿐 아니라
+    길이·기저고도·종단경사가 함께 따라와야 프레임이 한 산으로 일관된다.
+    """
+    global TARGET_MOUNTAIN, REF_LAT, REF_LON, TRAIL_LEN_M, BASE_ALT_M, ALT_GRADE
+    TARGET_MOUNTAIN = spec.name
+    REF_LAT, REF_LON = spec.ref_lat, spec.ref_lon
+    TRAIL_LEN_M = spec.trail_len_m
+    BASE_ALT_M = spec.base_alt_m
+    ALT_GRADE = spec.alt_grade
+
+
+def _resolve_mountain_from_hazard(data_dir):
+    """위험 POI 가 **어느 산 것인지 먼저 읽고** 모듈 산 파라미터를 맞춘다.
+
+    🔴 이 함수는 지정로 생성보다 **먼저** 불려야 한다.
+
+    종전에는 대체 지정로를 레지스트리 기본 산(북한산) 좌표로 만든 뒤,
+    아래에서 위험 POI 산(청계산)으로 갈아탔다. 그래서 **첫 호출만**
+    '북한산 지정로 + 청계산 POI' 라는 혼합 프레임이 나왔다 — 2회째부터는
+    전역이 이미 바뀌어 정상이 된다. CLI 는 항상 1회 호출이므로 지금까지의
+    학습셋 전량이 그 혼합 프레임 경로에서 나왔다.
+
+    실측 영향 (400세션, seed 20260804):
+      accident_density 가 0 인 분   53.07% → 26.62%
+      descent_dist_m 중위          2,972m → 1,960m
+      expected_descent_min 중위     62.6분 → 41.8분  (F3 는 READY)
+      altitude_m 중위               658m  →   569m
+
+    혼합 프레임을 막으려고 넣은 코드가 순서 때문에 혼합 프레임을 만든 것이다.
+    10차에 잡은 'A5 궤적만 옮기고 지정로는 안 옮김' 과 같은 유형.
+
+    판정 기준은 **레지스트리 기본값**이다. 현재 전역 TARGET_MOUNTAIN 을 보면
+    이 함수 자신이 바꾼 값을 다시 읽어 2회째부터 전환 기록이 사라진다.
+
+    반환: 전환 기록 dict / 미등록 산이면 {"mismatch": [...]} / 전환 없으면 None
+    """
+    p = os.path.join(data_dir, "hazard_poi.json")
+    if not os.path.exists(p):
+        return None
+    try:
+        hp = json.load(open(p, encoding="utf-8"))
+    except Exception:
+        return None
+    names = sorted({str(h.get("mountain", "")) for h in hp if h.get("mountain")})
+    base = _MR.get_mountain().name          # 레지스트리 기본 (전역 아님)
+    if not names or base in names:
+        return None
+    for cand in names:
+        try:
+            spec = _MR.get_mountain(cand)
+        except Exception:
+            continue
+        _apply_mountain(spec)
+        return {"from": base, "to": spec.name,
+                "reason": "위험 POI 가 있는 산으로 전환(혼합 프레임 방지)"}
+    return {"mismatch": names}
+
+
+def _hazard_trail_indices(trail_lat, trail_lon, hz_lat, hz_lon, max_m=250.0):
+    """지정로에서 max_m 안에 위험점이 있는 지정로 인덱스 목록(중복 제거·정렬)."""
+    out = set()
+    for m in range(len(hz_lat)):
+        d = haversine_m(np.full(len(trail_lat), hz_lat[m]),
+                        np.full(len(trail_lon), hz_lon[m]), trail_lat, trail_lon)
+        if float(d.min()) <= max_m:
+            out.add(int(np.argmin(d)))
+    return sorted(out)
+
+
+def anchor_trail_to_hazard(trail_lat, trail_lon, hz_lat, hz_lon, hz_evidence=None):
+    """지정로를 **실측 위험 POI** 기준으로 평행이동한다 (10차 신설).
+
+    왜 좌표를 덮어쓰지 않는가
+      실측 43점을 그냥 넣으면 합성 지정로가 그 위험 지점들과 아무 관계 없는 곳에
+      놓인다. 실제로 앵커 후보 43개 중 29개는 다른 실측 위험점이 지정로 1~10m 옆에
+      붙어 `d_trail_min < target` 이 되고, 그러면 build_track 이 이탈을 만들지 못해
+      **A1 아키타입이 조용히 침묵한다**(build_track docstring 의 g_peak<=0 경로).
+      7월에 viewpoint_peek 32세션 전량이 목표 이탈에 실패한 것과 같은 사고다.
+
+    무엇을 고르는가 (결정적 — rng 없음)
+      ① 캘리브 위치(진행률 0.38 · 측면 66m)를 실측 점 k 로 옮기는 평행이동을 만들고
+      ② 그때 **모든** 실측 위험점 ↔ 지정로 최소거리가 ANCHOR_BAND_M 안인지 본다
+         (= 옮긴 그 점이 여전히 최근접이라는 뜻. 캘리브 기하가 보존된다)
+      ③ **명시 위험 표기(EXPLICIT)를 먼저** 택하고, 그 안에서 250m 안 위험점이
+         가장 많은 것, 동수면 좌표 순으로 확정한다.
+
+    ⚠️ [10차 검토 반영] 종전 키는 `(250m 내 개수, 좌표)` 뿐이어서 docstring 이
+       약속한 EXPLICIT 우선이 **구현되어 있지 않았다.** 그 결과 밀도가 가장 높은
+       `펜스` 가 뽑히고, 명시 위험 표기 5점(`위험지`·`위험지역`)이 전부 420m 밖으로
+       밀려나 **A1 라벨 전량이 PROXY 시설로만 생성됐다.** 증거 등급이 앵커 주장의
+       핵심이므로 EXPLICIT 를 1순위로 올린다(그 대가로 근처 위험점 수는 줄어든다 —
+       시간적 다양성은 build_track 의 배치 지점 분산으로 따로 확보한다).
+
+    반환: (이동된 trail_lat, trail_lon, 선정 정보 dict)
+    """
+    i0 = int(len(trail_lat) * CAL_TRAIL_FRAC)
+    cal_lat = trail_lat[i0] - CAL_OFFSET_M / 111_320.0
+    cal_lon = trail_lon[i0]
+    lo_b, hi_b = ANCHOR_BAND_M
+    best = None
+    for k in range(len(hz_lat)):
+        t_lat = trail_lat + (hz_lat[k] - cal_lat)
+        t_lon = trail_lon + (hz_lon[k] - cal_lon)
+        d = np.array([point_to_polyline_dist_m(np.array([hz_lat[m]]),
+                                               np.array([hz_lon[m]]),
+                                               t_lat, t_lon)[0]
+                      for m in range(len(hz_lat))])
+        # ⚠️ d.min() 만 보면 안 된다. docstring 이 주장하는 것은 "**옮긴 그 점 k** 가
+        #    여전히 최근접" 인데, 다른 POI 가 60m 에 있고 k 가 200m 에 있어도
+        #    d.min() 은 대역 안이라 통과한다 → 캘리브 66m 주장이 조용히 깨진다
+        #    (10차 검토 지적). k 가 최근접인지와 그 거리가 대역 안인지를 함께 본다.
+        if int(np.argmin(d)) != k:
+            continue
+        if not (lo_b <= d[k] <= hi_b):
+            continue
+        explicit = 1 if (hz_evidence and str(hz_evidence[k]) == "EXPLICIT") else 0
+        key = (explicit, int((d <= 250.0).sum()),
+               -float(hz_lat[k]), -float(hz_lon[k]))
+        if best is None or key > best[0]:
+            best = (key, k, t_lat, t_lon, d)
+    if best is None:
+        return trail_lat, trail_lon, None       # 호출부가 캘리브 프레임을 유지한다
+    _, k, t_lat, t_lon, d = best
+    return t_lat, t_lon, {
+        "anchor_idx": int(k),
+        "anchor_evidence": (str(hz_evidence[k]) if hz_evidence else "UNKNOWN"),
+        "anchor_lat": round(float(hz_lat[k]), 6),
+        "anchor_lon": round(float(hz_lon[k]), 6),
+        "d_trail_min_m": round(float(d.min()), 1),
+        "n_within_250m": int((d <= 250.0).sum()),
+        "n_total": int(len(hz_lat)),
+        "nearest_m": [round(float(x), 1) for x in np.sort(d)[:8]],
+    }
+
+
 def load_geo_context(data_dir="data"):
     ctx = {"anchor_origin": {}}
+
+    # ── 대상 산 선결정 — 지정로 생성보다 먼저 (사유는 헬퍼 docstring) ──
+    _mt_switch = _resolve_mountain_from_hazard(data_dir)
 
     # 등산로 폴리라인
     p = os.path.join(data_dir, "trail_network.json")
@@ -116,7 +326,71 @@ def load_geo_context(data_dir="data"):
         ctx["hz_lat"] = np.array([h["lat"] for h in hp], float)
         ctx["hz_lon"] = np.array([h["lon"] for h in hp], float)
         ctx["hz_type"] = [h.get("hazard_type", "cliff") for h in hp]
-        ctx["anchor_origin"]["hazard_poi"] = "MEASURED:hazard_poi.json"
+        ctx["hz_evidence"] = [str(h.get("evidence", "PROXY")) for h in hp]
+        # POI 가 어느 산 것인지 기록 — 대상 산과 다르면 혼합 프레임이다.
+        _hm = {str(h.get("mountain", "")) for h in hp if h.get("mountain")}
+        ctx["hz_mountain"] = sorted(_hm)
+        ctx["target_mountain"] = TARGET_MOUNTAIN
+        # **데이터가 이긴다.** 대상 산의 POI 가 없는데 다른 산 POI 로 좌표를
+        # 정박하면 '북한산 고도에 청계산 좌표' 라는 혼합 프레임이 된다.
+        # 전환 자체는 위 _resolve_mountain_from_hazard 가 **지정로 생성 전에**
+        # 끝냈다(여기서 하면 지정로가 이미 옛 산 좌표로 만들어진 뒤다).
+        # 여기서는 그 결과를 메타에 기록만 한다.
+        if _mt_switch and "to" in _mt_switch:
+            ctx["target_mountain"] = _mt_switch["to"]
+            ctx["mountain_override"] = dict(_mt_switch)
+            ctx["anchor_origin"]["mountain"] = (
+                f"MEASURED:위험 POI 유래 대상 산 {_mt_switch['to']} "
+                f"(레지스트리 기본 {_mt_switch['from']} 를 데이터가 재정의)")
+        elif _mt_switch and "mismatch" in _mt_switch:
+            ctx["anchor_origin"]["mountain_mismatch"] = (
+                f"PLACEHOLDER:대상 산 {TARGET_MOUNTAIN} ≠ 위험 POI 산 "
+                f"{_mt_switch['mismatch']} 이고 POI 산이 레지스트리에 없다 — 혼합 프레임")
+        # ⚠️ 종전에는 파일이 있기만 하면 무조건 "MEASURED" 라고 적었다. 그런데
+        #    hazard_poi.json 의 생산자가 둘이다 —
+        #      build_hazard_poi.py      : 청계산 shapefile · CATE_CD 공백 → 이름 대리
+        #                                 (EXPLICIT 5 + PROXY 23 + WEAK_PROXY 15)
+        #      build_anchor_poi_db.py   : safe_db pois.cate_cd 실측 코드 (전량 EXPLICIT)
+        #    대리 43점을 싣고도 meta 가 MEASURED 라고 말하면, 10차에 잡은
+        #    '앵커 파일이 없어도 meta 가 MEASURED 라고 말한다' 와 같은 거짓말이다.
+        #    **파일 안의 evidence 분포에서 등급을 유도한다.**
+        _ev = [str(e).upper() for e in ctx["hz_evidence"]]
+        _n_proxy = sum(1 for e in _ev if "PROXY" in e)
+        if _ev and _n_proxy == 0:
+            ctx["anchor_origin"]["hazard_poi"] = (
+                f"MEASURED:hazard_poi.json ({len(_ev)}점 전량 EXPLICIT — "
+                f"cate_cd 실측 코드)")
+        else:
+            ctx["anchor_origin"]["hazard_poi"] = (
+                f"OUTCOME_PROXY:hazard_poi.json ({len(_ev)}점 중 대리 {_n_proxy}점 — "
+                f"이름 기반 추정 포함)")
+        # 지정로가 합성(대체)일 때만 옮긴다. 실측 trail_network.json 이 있으면
+        # 그건 실제 등산로이므로 움직이면 안 된다 — 둘 다 실측이면 관계도 실측이다.
+        if str(ctx["anchor_origin"]["trail"]).startswith("PLACEHOLDER"):
+            t_lat, t_lon, pick = anchor_trail_to_hazard(
+                ctx["trail_lat"], ctx["trail_lon"], ctx["hz_lat"], ctx["hz_lon"],
+                hz_evidence=ctx["hz_evidence"])
+            if pick is not None:
+                ctx["trail_lat"], ctx["trail_lon"] = t_lat, t_lon
+                ctx["hazard_anchor"] = pick
+                # A1 아키타입 세션을 **위험 구간에** 놓기 위한 지정로 인덱스.
+                # 실측 POI 는 한 구간에 뭉쳐 있어서(43점 중 250m 내 7점) 세션 시작을
+                # 균등 추첨하면 위험점이 2km 밖인 세션이 나오고, build_track 의 이탈
+                # 역산이 g=0.95 에 걸려 **568m 이탈**이라는 비현실 궤적을 만든다.
+                # (캘리브 프레임은 위험점 2개가 지정로 전 구간에 퍼져 있어 최대 54m)
+                # F3 가 목표 margin 에서 입산시각을 역산하고 A5 가 세션을 클러스터에
+                # 배치한 것과 같은 처리 — '그 시나리오가 성립하는 자리'에 놓는다.
+                ctx["hz_trail_idx"] = _hazard_trail_indices(
+                    ctx["trail_lat"], ctx["trail_lon"],
+                    ctx["hz_lat"], ctx["hz_lon"], max_m=250.0)
+                ctx["anchor_origin"]["trail"] = (
+                    "PLACEHOLDER:generated_ridge_polyline + 실측 위험 POI 정박 "
+                    f"({pick['anchor_lat']},{pick['anchor_lon']} 로부터 "
+                    f"{pick['d_trail_min_m']}m — 캘리브 {CAL_OFFSET_M:.0f}m 보존)")
+            else:
+                # 수용 대역을 만족하는 앵커가 없다 → 조용히 넘기지 않고 알린다.
+                ctx["anchor_origin"]["hazard_poi"] += (
+                    f" ⚠️ 정박 실패(수용 대역 {ANCHOR_BAND_M} 밖) — 캘리브 프레임 유지")
     else:
         tl, tn_ = ctx["trail_lat"], ctx["trail_lon"]
         picks = [int(len(tl) * f) for f in (0.38, 0.74)]
@@ -140,16 +414,40 @@ def load_geo_context(data_dir="data"):
         rng = np.random.default_rng(20260804)
         # 위험 POI 주변 집중 + 능선 전반 산포 (실족·추락 상시 다발)
         nh = len(ctx["hz_lat"])
+        # ⚠️ 경도 성분은 cos(lat) 보정이 필요하다. 종전에는 두 성분 모두 111_320 으로
+        #    나눠서 **동서 방향 σ 가 20.6% 압축**됐다(37.4°에서 55m → 43.7m,
+        #    260m → 206m). 점군이 원이 아니라 축비 0.794 타원이 되고, 그러면
+        #    accident_density(반경 200m 원형 계수)가 **접근 방향에 따라 달라진다** —
+        #    동서로 접근하면 점이 더 촘촘해 밀도가 높게 나온다.
+        #    감사가 "111_320 이 위도축에 그대로" 로 지적한 결함 부류의 마지막 잔여분이다.
+        _cl = float(np.cos(np.radians(float(np.mean(ctx["trail_lat"])))))
+        _dlon = 111_320.0 * max(_cl, 1e-6)
         near_lat = np.repeat(ctx["hz_lat"], 18) + rng.normal(0, 55 / 111_320.0, 18 * nh)
-        near_lon = np.repeat(ctx["hz_lon"], 18) + rng.normal(0, 55 / 111_320.0, 18 * nh)
+        near_lon = np.repeat(ctx["hz_lon"], 18) + rng.normal(0, 55 / _dlon, 18 * nh)
         k = 30
         j = rng.integers(0, len(ctx["trail_lat"]), k)
         far_lat = ctx["trail_lat"][j] + rng.normal(0, 260 / 111_320.0, k)
-        far_lon = ctx["trail_lon"][j] + rng.normal(0, 260 / 111_320.0, k)
+        far_lon = ctx["trail_lon"][j] + rng.normal(0, 260 / _dlon, k)
         ctx["acc_lat"] = np.concatenate([near_lat, far_lat])
         ctx["acc_lon"] = np.concatenate([near_lon, far_lon])
         ctx["anchor_origin"]["accident"] = \
             "PLACEHOLDER:hazard_clustered (사고데이터 33,053행 좌표 로딩 대기)"
+
+    # ── accident_density 정규화 상한 유도 (10차 검토 반영) ──
+    # 상수(18.0)는 위험 POI 2개 시절 값이다. POI 가 43개로 늘면 사고점이 66 → 804 로
+    # 늘어 원시 밀도 p99 가 89 까지 올라가고, 상수를 두면 17% 의 분이 1.0 에 포화해
+    # 축이 구별력을 잃는다. 지정로 위에서 실제 원시 밀도를 재 p99 를 상한으로 쓴다.
+    #   p99 를 쓰는 이유: 최대값은 단일 지점에 끌려가고, p95 는 상위 대역을 뭉갠다.
+    #   accident_cluster.density_norm_params 가 log1p 상한을 p99 로 잡은 것과 같은 규약.
+    _al, _ao = ctx["acc_lat"], ctx["acc_lon"]
+    if len(_al):
+        _cnt = np.array([
+            int((haversine_m(np.full(len(_al), float(la)), np.full(len(_ao), float(lo)),
+                             _al, _ao) <= ACC_RADIUS_M).sum())
+            for la, lo in zip(ctx["trail_lat"], ctx["trail_lon"])], float)
+        ctx["acc_density_cap"] = float(max(np.percentile(_cnt, 99), 1.0))
+    else:
+        ctx["acc_density_cap"] = float(ACC_DENSITY_CAP)
 
     # 사고 클러스터 (A5) — 실측 439 클러스터의 (density, severity) 결합 분포만 보관한다.
     #   좌표는 여기서 고정하지 않고 **세션마다** 궤적 기준으로 배치한다(place_session_cluster).
@@ -159,12 +457,19 @@ def load_geo_context(data_dir="data"):
     if os.path.exists(p):
         anc = json.load(open(p, encoding="utf-8"))
         ctx["cl_joint"] = [(float(j["density"]), float(j["severity"])) for j in anc["joint"]]
+        # 10차: 실좌표 매핑용. cl_joint 와 **같은 인덱스**를 유지해 속성-위치 결합을 보존한다.
+        ctx["cl_geo"] = [(float(j.get("center_lat", float("nan"))),
+                          float(j.get("center_lon", float("nan"))),
+                          float(j.get("elev_mean", float("nan"))),
+                          float(j.get("slope_mean_deg", float("nan"))),
+                          str(j.get("mountain", ""))) for j in anc["joint"]]
         # '다발 지역' 정의용 임계 — 실측 밀도 상위 10%. 점수·컷오프에서 역산한 값이 아니다.
         ctx["cl_density_p90"] = float(np.percentile(
             [d for d, _ in ctx["cl_joint"]], CLUSTER_CORE_PCTL))
         ctx["anchor_origin"]["accident_cluster"] = anc["anchor_origin"]
     else:
         ctx["cl_joint"] = None
+        ctx["cl_geo"] = None
         ctx["cl_density_p90"] = None
         ctx["anchor_origin"]["accident_cluster"] = (
             "PLACEHOLDER:missing accident_cluster_anchor.json "
@@ -203,6 +508,71 @@ def sample_cluster_attrs(rng, ctx, high_density=False):
 
 
 
+def sample_cluster_full(rng, ctx, high_density=False):
+    """실측 클러스터 1건을 속성 + **실좌표**까지 함께 뽑는다 (10차 신설).
+
+    sample_cluster_attrs 와 달리 center_lat/lon/elev/mountain 을 함께 반환하므로
+    호출부가 궤적을 그 클러스터 부근으로 옮겨 **실좌표 기반 거리**를 쓸 수 있다.
+    속성과 위치를 같은 행에서 뽑는 것이 핵심 — 독립 추출하면 결합 구조가 사라진다.
+
+    반환: (density, severity, lat, lon, elev, slope, mountain) · 앵커 부재 시 None
+    """
+    if not ctx.get("cl_joint") or not ctx.get("cl_geo"):
+        return None
+    j, g = ctx["cl_joint"], ctx["cl_geo"]
+    idx = list(range(len(j)))
+    if high_density and ctx.get("cl_density_p90") is not None:
+        pool = [i for i in idx if j[i][0] >= ctx["cl_density_p90"]] or idx
+    else:
+        pool = idx
+    i = pool[int(rng.integers(0, len(pool)))]
+    d, sv = j[i]
+    la, lo, el, sl, mt = g[i]
+    if not (np.isfinite(la) and np.isfinite(lo) and np.isfinite(el) and np.isfinite(sl)):
+        return None                     # 구 앵커(좌표 없음) → 호출부가 합성 배치로 폴백
+    return float(d), float(sv), float(la), float(lo), float(el), float(sl), mt
+
+
+def shift_track_to(lat, lon, tgt_lat, tgt_lon, target_m, rng):
+    """궤적 전체를 목표 좌표 부근으로 **평행이동**한다 (10차 신설).
+
+    A5 를 실좌표로 옮기는 방법으로 '궤적 재생성'이 아니라 평행이동을 택한 이유:
+      · 평행이동은 궤적 내부의 상대 기하(진행방향·이탈거리·호장)를 그대로 보존한다.
+        재생성하면 off_trail_dist_m 등 A1 축의 실현값이 바뀌어 타 시나리오에 파급된다.
+      · 9차에 '궤적을 건드리지 않는다'로 정한 판단(place_session_cluster docstring)을
+        유지한다 — 궤적의 **모양**은 그대로고 **위치**만 실측 지점으로 옮긴다.
+
+    세션 중반 시점이 클러스터로부터 target_m 떨어지도록 배치한다.
+
+    ⚠️ 방향은 **진행방향 수직**이어야 한다(무작위 방위 금지). 10차에 무작위 방위로
+       두었더니 목표 시점 t 만 target_m 이고 나머지 1.6~2.7km 궤적이 임의로 더
+       가까이 지나가서, cluster_edge(목표 120~260m)의 23%가 핵심반경 50m 안으로
+       들어가 **하드룰로 경고 판정**됐다. 두 아키타입을 나눈 목적(하드룰과 연속
+       점수를 각각 검증)이 무너진다. place_session_cluster 가 수직 배치를 쓴 것도
+       같은 이유다 — 그때 t 가 최근접임이 보장된다.
+    """
+    n = len(lat)
+    t = int(rng.integers(max(n // 3, 1), max(2 * n // 3, 2)))
+    # 진행방향 수직 단위벡터 (place_session_cluster 와 동일 규약). draw 수 보존:
+    # 종전 uniform(0,2π) 1개 → uniform(0,1) 1개로 대체(부호 결정에만 쓴다).
+    t0, t1 = max(t - 1, 0), min(t + 1, n - 1)
+    _cl = float(np.cos(np.radians(float(lat[t]))))
+    dx = (float(lon[t1]) - float(lon[t0])) * 111_320.0 * _cl
+    dy = (float(lat[t1]) - float(lat[t0])) * 111_320.0
+    _nrm = float(np.hypot(dx, dy))
+    ux, uy = (1.0, 0.0) if _nrm < 1e-6 else (-dy / _nrm, dx / _nrm)
+    side = 1.0 if float(rng.uniform(0.0, 1.0)) < 0.5 else -1.0
+    # 도→미터 환산은 이 파일의 기존 관례(111_320.0 · lon 은 cos 보정)를 그대로 쓴다.
+    # 별도 헬퍼를 새로 만들지 않는 이유: 같은 환산이 place_session_cluster /
+    # altitude_field 등에 리터럴로 흩어져 있어서, 여기만 다른 식을 쓰면 궤적 내부
+    # 거리와 이동량의 기준이 어긋난다. WGS84 정밀화는 파일 전체를 한 번에 바꿀 일이다.
+    coslat = float(np.cos(np.radians(tgt_lat)))
+    dlat = (side * uy * target_m) / 111_320.0
+    dlon = (side * ux * target_m) / (111_320.0 * coslat)
+    return (lat + (tgt_lat + dlat - float(lat[t])),
+            lon + (tgt_lon + dlon - float(lon[t])))
+
+
 def place_session_cluster(rng, lat, lon, target_m):
     """세션 궤적을 기준으로 사고 클러스터 대표점 1개를 배치한다.
 
@@ -235,14 +605,44 @@ def place_session_cluster(rng, lat, lon, target_m):
             float(lon[t]) + side * ux * target_m / (111_320.0 * coslat))
 
 
-def altitude_field(lat, lon, hz_lat, hz_lon, trail_lon0):
+def altitude_field(lat, lon, hz_lat, hz_lon, trail_lon0,
+                   base_alt_m=None, grade=None):
     """
     DEM 대체 고도장. 능선 종단경사 + 위험 POI 근방 급강하.
     → 절벽에 다가갈수록 slope_deg 가 커지는 지형을 만든다.
     실제 Copernicus DEM 이 붙으면 이 함수만 교체하면 된다.
+
+    base_alt_m / grade (10차 신설)
+      실좌표로 정박한 세션은 그 지점의 **실측 고도·경사**를 주입한다. 좌표만 옮기고
+      고도장을 대체값(380m·10%)에 두면 '북한산 좌표에 청계산 고도' 라는 내부 모순이
+      남는다 — 좌표계 불일치를 고친 것과 같은 이유로 같이 옮겨야 한다.
+      grade 는 **국소** 경사 tan 값(무차원). None 이면 모듈 대체값(선형)을 쓴다.
+
+      ⚠️ grade 를 선형 종단경사로 쓰면 안 된다. 클러스터 slope_mean_deg 는 DEM 셀
+         단위 국소 경사(중위 19.2°·최대 50.5°)이고 4.2km 트레일의 평균 종단경사가
+         아니다. 처음에 uniform grade 로 넣었더니 tan(50.5°)=1.21 × 4200m 로 고도가
+         3,170m 까지 올라갔다 — 한라산(1,947m)보다 높은 비물리 값이다.
+         능선은 실제로 **기복**한다. 그래서 파장 RELIEF_WAVE_M 의 사인 기복으로 넣어
+         국소 경사는 실측치에 맞추고 고도는 기준 고도 근방에 머물게 한다:
+             진폭 A = tan(slope) · L / 2π  →  최대 국소 경사 = tan(slope)
     """
-    along_m = (np.asarray(lon) - trail_lon0) * 111_320.0 * np.cos(np.radians(REF_LAT))
-    alt = BASE_ALT_M + ALT_GRADE * along_m
+    b = BASE_ALT_M if base_alt_m is None else float(base_alt_m)
+    # ⚠️ cos 은 **이 궤적의 실제 위도**로 계산한다. 모듈 상수 REF_LAT(37.44, 청계산)을
+    #    쓰면 A5 실좌표 정박 세션(위도 33.3~38.2)에서 도→미터 환산이 최대 5% 틀리고,
+    #    along_m 이 사인 기복의 위상에 들어가므로 분 단위 경사가 최대 39° 어긋난다
+    #    (10차 검토 지적 — 종전 주석의 "0.4% 미만" 은 북한산 하나만 보고 쓴 값이다).
+    _lat0 = float(np.mean(np.asarray(lat, float)))
+    along_m = (np.asarray(lon) - trail_lon0) * 111_320.0 * np.cos(np.radians(_lat0))
+    if grade is None:
+        alt = b + ALT_GRADE * along_m
+    else:
+        # ① 국소 경사 설계 상한 — 실측 최대를 넘지 않게 이득 적용분을 자른다
+        g_eff = min(float(grade) * RELIEF_SLOPE_GAIN,
+                    float(np.tan(np.radians(RELIEF_SLOPE_MAX_DEG))))
+        amp = g_eff * RELIEF_WAVE_M / (2.0 * np.pi)
+        # ② 고도 하한 — 기복 최저점 + 절벽 급강하가 RELIEF_MIN_ALT_M 아래로 못 가게
+        amp = min(amp, max(b - CLIFF_DROP_M - RELIEF_MIN_ALT_M, 0.0))
+        alt = b + amp * np.sin(2.0 * np.pi * along_m / RELIEF_WAVE_M)
     d, _, _ = nearest_hazard(lat, lon, hz_lat, hz_lon)
     alt = alt - CLIFF_DROP_M * np.exp(-d / CLIFF_DECAY_M)
     return alt
@@ -263,15 +663,37 @@ def build_track(rng, ctx, archetype, n_min):
     반환: lat, lon (길이 n_min)
     """
     tl, tn_ = ctx["trail_lat"], ctx["trail_lon"]
-    name, _, target_rng = archetype
+    name, active, target_rng = archetype
     poi_lat, poi_lon = ctx["hz_lat"], ctx["hz_lon"]
     speed = rng.uniform(35.0, 60.0)                  # m/min
     step_idx = speed / TRAIL_STEP_M
-    start = rng.uniform(0, max(len(tl) - n_min * step_idx - 2, 1))
+    span = n_min * step_idx
+    hz_idx = ctx.get("hz_trail_idx")
+    if active == "A1" and hz_idx:
+        # 위험점 인접 구간 하나를 골라 세션 창 안에 넣는다. 위험점이 창의 55%
+        # 지점에 오게 두어 접근(t1) → 최근접(t_close) → 복귀(t3) 가 창 안에 들어간다.
+        # ⚠️ 추첨은 **uniform 1개**로 끝낸다. draw 를 추가하면 그 뒤의 모든 신호가
+        #    밀려서 A1 세션의 생체·일몰 실현값이 바뀐다(9차 A5 사고와 같은 유형).
+        # ⚠️ [10차 검토 반영] 종전에는 위치비율을 0.55 로 **고정**했다. 그래서 위험점
+        #    접근이 항상 세션의 53~64% 지점에서 일어나고, A1 접근 분이 22~33분에만
+        #    존재했다 — `cumulative_min` 하나로 A1 라벨을 맞힐 수 있는 누출이다.
+        #    draw 를 늘리지 않고 고치려면 uniform 하나를 **두 몫으로 쪼개면** 된다:
+        #    정수부는 위험점 선택, 소수부는 창 안 위치비율.
+        u = float(rng.uniform(0.0, 1.0)) * len(hz_idx)
+        j = hz_idx[min(int(u), len(hz_idx) - 1)]
+        frac = HZ_PLACE_FRAC[0] + (u - int(u)) * (HZ_PLACE_FRAC[1] - HZ_PLACE_FRAC[0])
+        start = float(np.clip(j - span * frac, 0.0, max(len(tl) - span - 2, 1)))
+    else:
+        start = rng.uniform(0, max(len(tl) - span - 2, 1))
     s_idx = np.clip(start + np.arange(n_min) * step_idx, 0, len(tl) - 1)
     base_lat = np.interp(s_idx, np.arange(len(tl)), tl)
     base_lon = np.interp(s_idx, np.arange(len(tn_)), tn_)
+    # GPS 지터 1.8m. 경도 성분은 cos(lat) 보정이 필요하다 — 종전에는 두 성분 모두
+    # 111_320 으로 나눠 동서 지터가 37.4°에서 1.43m 로 줄었고, A5 실좌표 정박 후에는
+    # 위도에 따라 값이 흔들렸다(10차 검토 지적). 크기는 작지만 방향이 있는 편향이다.
+    _jc = float(np.cos(np.radians(float(np.mean(tl)))))
     jit = rng.normal(0, 1.8, (n_min, 2)) / 111_320.0
+    jit[:, 1] = jit[:, 1] / max(_jc, 1e-6)
 
     if name == "on_trail" or target_rng is None:
         return base_lat + jit[:, 0], base_lon + jit[:, 1]
