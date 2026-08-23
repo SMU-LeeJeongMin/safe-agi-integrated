@@ -19,6 +19,23 @@ def _clip(x: float, lo: float = 0.0, hi: float = 1.0) -> float:
     return max(lo, min(hi, float(x)))
 
 
+def _bio_axis(z: float, p) -> float:
+    # 생체축 정규화: 파이프라인 hr_axis.bio_axis와 동일식
+    #   기준점(Z_BASE, 정상 산행 하단) 도입 반영 — (z - Z_BASE) / (Z_MAX - Z_BASE)
+    #   Z_BASE가 없는 구버전 params에서는 0으로 두어 기존 z / Z_MAX와 동일하게 동작
+    z_base = float(getattr(p, "Z_BASE", 0.0))
+    return _clip((float(z) - z_base) / (float(p.Z_MAX) - z_base))
+
+
+def _bio_axis_text(p) -> tuple[str, str]:
+    # (수식 표기, 기준점 설명) — 화면 formula 문구용
+    z_base = float(getattr(p, "Z_BASE", 0.0))
+    if z_base > 0:
+        return (f"(z − {z_base:.2f}) ÷ {float(p.Z_MAX) - z_base:.2f}",
+                "정상 산행 대역(기준점 이하)은 기여 0")
+    return (f"개인 심박 편차(z) ÷ {float(p.Z_MAX):.0f}", "")
+
+
 def _scores_of(dto5: dict) -> dict:
     risk = dto5.get("risk") if isinstance(dto5.get("risk"), dict) else {}
     scores = risk.get("scores")
@@ -45,7 +62,7 @@ def _a1_components(row: pd.Series) -> dict[str, float]:
     dens = _clip(to_float(row.get("accident_density")))
     agew = _clip(to_float(row.get("age_risk_weight")))
     gate = _clip(to_float(row.get("approaching_flag")))
-    bio = _clip(to_float(row.get("hr_z_personal")) / p.Z_MAX)
+    bio = _bio_axis(to_float(row.get("hr_z_personal")), p)
     env = _clip((to_float(row.get("heat_index")) - p.HEAT_BASE) / p.HEAT_RANGE)
     return {
         "dist": dist, "prox": prox, "off": off, "slope": slope,
@@ -821,7 +838,7 @@ def _a2_components(row: pd.Series) -> dict[str, float]:
     grade = _clip(to_float(row.get("animal_risk_grade")))
     night = _a2_night_weight(to_float(row.get("hour_of_day"), default=12.0))
     motion = _clip(to_float(row.get("motion_anomaly")) / p.MOTION_ANOMALY_REF)
-    bio = _clip(to_float(row.get("hr_z_personal")) / p.Z_MAX)
+    bio = _bio_axis(to_float(row.get("hr_z_personal")), p)
     return {"dist": dist, "prox": prox, "recency": recency, "grade": grade,
             "night": night, "motion": motion, "bio": bio}
 
@@ -1175,7 +1192,7 @@ def _e1_components(row: pd.Series) -> dict[str, float]:
     p = rulebook.params("E1")
     impact = _clip(to_float(row.get("impact_peak_g")) / p.IMPACT_G_REF)
     nomot = _clip(to_float(row.get("no_motion_dur_min")) / p.NO_MOTION_REF_MIN)
-    hr = _clip(to_float(row.get("hr_z_personal")) / p.Z_MAX)
+    hr = _bio_axis(to_float(row.get("hr_z_personal")), p)
     noresp = _clip(to_float(row.get("no_response_dur_min")) / p.T3_NO_RESPONSE_MIN)
     nsig = (
         (1.0 if to_float(row.get("impact_recency_min"), default=999.0) <= p.IMPACT_LATCH_MIN else 0.0)
@@ -1236,8 +1253,8 @@ def _e1_feature_cards(row: pd.Series) -> list[dict[str, str]]:
             "feature": "hr_z_norm",
             "title": "심박 급변 정규화",
             "desc": "개인 기준 대비 심박 상승(표준화 점수)을 0~1로 정규화한 값",
-            "formula": f"개인 심박 편차(z) ÷ {p.Z_MAX:.0f}",
-            "calc": f"{to_float(row.get('hr_z_personal')):.2f} ÷ {p.Z_MAX:.0f}",
+            "formula": _bio_axis_text(p)[0],
+            "calc": f"z {to_float(row.get('hr_z_personal')):.2f} 적용, {_bio_axis_text(p)[1]}",
             "value": f"{c['hr']:.3f}",
         },
     ]
@@ -1853,7 +1870,7 @@ def _f2_components(row: pd.Series) -> dict[str, float]:
     p = rulebook.params("F2")
     spec = rulebook.spec_module()
     hr_over = _clip((to_float(row.get("hr_ratio_maxhr")) - p.HR_OVER_LO) / (p.HR_OVER_HI - p.HR_OVER_LO))
-    hr_z = _clip(to_float(row.get("hr_z_personal")) / p.Z_MAX)
+    hr_z = _bio_axis(to_float(row.get("hr_z_personal")), p)
     stress = _clip((to_float(row.get("stress_index")) - p.STRESS_LO) / (p.STRESS_HI - p.STRESS_LO))
     spo2_drop = _clip((spec.SPO2_REF - to_float(row.get("spo2_min_pct"), default=100.0)) / spec.SPO2_FLOOR_RANGE)
     accu = _clip(to_float(row.get("cumulative_min")) / spec.ACCU_REF_MIN)
@@ -1912,8 +1929,8 @@ def _f2_feature_cards(row: pd.Series) -> list[dict[str, str]]:
             "feature": "hr_z_norm",
             "title": "개인 심박 편차 정규화",
             "desc": "개인 기준 대비 심박 상승(표준화 점수)을 0~1로 정규화한 값",
-            "formula": f"개인 심박 편차(z) ÷ {p.Z_MAX:.0f}",
-            "calc": f"{to_float(row.get('hr_z_personal')):.2f} ÷ {p.Z_MAX:.0f}",
+            "formula": _bio_axis_text(p)[0],
+            "calc": f"z {to_float(row.get('hr_z_personal')):.2f} 적용, {_bio_axis_text(p)[1]}",
             "value": f"{c['hr_z']:.3f}",
         },
         {
