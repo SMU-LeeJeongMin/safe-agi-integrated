@@ -3,7 +3,7 @@
 파일: Model/training/mlp.py
 작성: 주효준 (B파트/Model) · 2026-08-23 · branch: feat/model-engine-v1
 역할: PyTorch 3헤드 MLP 정의 (risk 4클래스 + e1/e2 회귀)
-입력: window feature 33종 (식별자 7·라벨 6 제외, feature_columns.json 순서)
+입력: window feature 38종 = 집계 33 + window_size 원핫 5 (식별자 6·라벨 6 제외, feature_columns.json 순서)
 출력: risk_level(4클래스) + e1/e2(0~1)
 학습데이터: Input/F1/synth/windows/window_dataset_sample.csv (100,000 windows, 세션단위 분할)
 손실함수: CrossEntropy(class weight) + SmoothL1 — 라벨이 4등급 다중분류이므로 CE 적용

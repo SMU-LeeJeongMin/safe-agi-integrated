@@ -3,7 +3,7 @@
 파일: Model/engines/dnn_engine.py
 작성: 주효준 (B파트/Model) · 2026-08-23 · branch: feat/model-engine-v1
 역할: 학습된 PyTorch MLP(f1_dnn_v1.pt) 로드 + 추론 엔진
-입력: window feature 33종 (식별자 7·라벨 6 제외, feature_columns.json 순서)
+입력: window feature 38종 = 집계 33 + window_size 원핫 5 (식별자 6·라벨 6 제외, feature_columns.json 순서)
 출력: risk_level(4클래스) + e1/e2(0~1)
 학습데이터: Input/F1/synth/windows/window_dataset_sample.csv (100,000 windows, 세션단위 분할)
 손실함수: CrossEntropy(class weight) + SmoothL1 — 라벨이 4등급 다중분류이므로 CE 적용
@@ -52,9 +52,14 @@ class DNNEngine(BaseRiskEngine):
         torch = self._torch
         row = []
         for col in self.feature_columns:  # json 순서로 입력 구성 (컬럼 순서 불일치 방지)
-            v = features.get(col)
-            if v is None or v != v:  # None 또는 NaN
-                v = self.impute_medians.get(col, 0.0)
+            if col.startswith("window_size__") and col not in features:
+                # 원본 행에는 window_size 정수만 있으므로 원-핫을 여기서 파생
+                ws = features.get("window_size")
+                v = 1.0 if ws is not None and float(ws) == float(col.split("__", 1)[1]) else 0.0
+            else:
+                v = features.get(col)
+                if v is None or v != v:  # None 또는 NaN
+                    v = self.impute_medians.get(col, 0.0)
             row.append(float(v))
         x = self.scaler.transform([row])
         with torch.no_grad():

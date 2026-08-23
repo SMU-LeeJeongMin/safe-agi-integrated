@@ -31,5 +31,10 @@
   "speed_mean_mpm__slope",
   "cumulative_min__last",
   "heat_index__last",
-  "accident_prior__last"
+  "accident_prior__last",
+  "window_size__1",
+  "window_size__3",
+  "window_size__5",
+  "window_size__10",
+  "window_size__13"
 ]
