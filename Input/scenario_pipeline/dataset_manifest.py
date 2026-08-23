@@ -1,0 +1,302 @@
+# -*- coding: utf-8 -*-
+"""
+dataset_manifest.py — 학습셋이 **어느 정박점 위에서** 만들어졌는지 각인한다
+====================================================================
+왜 필요한가 (11차에 실제로 벌어진 일)
+------------------------------------
+같은 커밋·같은 시드로 `scenario_synth.py --sessions 484` 를 돌렸는데
+두 환경의 결과가 달랐다.
+
+    컨테이너 : 94,147행   {정상 7,523 · 주의 55,570 · 경고 28,963 · 위험 2,091}
+    작업 PC  : 94,007행   {정상 9,176 · 주의 54,319 · 경고 28,104 · 위험 2,408}
+
+코드가 비결정적이어서가 아니다. `data/*.json` 이 **.gitignore 대상**이기
+때문이다(실측 원본 재배포 방지). 즉 정박점 파일은 환경마다 다르고,
+컨테이너는 10차의 청계산 shapefile 대리 POI 43점을,
+작업 PC 는 `build_anchor_poi_db.py` 가 safe_db `pois` 에서 뽑은 실측 코드
+POI 를 싣고 있었다. **다른 정박점 → 다른 학습셋. 이건 정상이다.**
+
+정상인데도 사고가 된 이유는 하나다 — 산출물이 자기가 어느 정박점 위에서
+나왔는지 말하지 않았다. 그래서 커밋 메시지에 컨테이너의 md5 가 박혔고,
+모델 담당(B)이 그 값으로 자기 환경을 검증하면 **영문 모를 불일치**를 본다.
+
+이 모듈이 하는 일
+-----------------
+산출물 옆에 `out/dataset_manifest.json` 을 남긴다. 거기에는
+
+  anchors.synth  : 세션 CSV 의 바이트를 실제로 좌우하는 정박점 5종의 md5
+                   (a1_session_synth.load_geo_context 가 읽는 파일 그대로)
+  anchors.db     : DB 경로(SessionSource)만 쓰는 격자·GPX 정박점 요약
+  outputs        : 각 CSV 의 행·열·md5
+  labels         : y_risk_level 등급 분포
+
+가 들어간다. `--verify` 로 두 매니페스트를 맞대면 질문이 정확해진다.
+
+  synth 정박점 md5 가 같은데 행 수가 다르다  → **코드/환경 결함이다. 잡아야 한다.**
+  synth 정박점 md5가 다른데 행 수가 다르다   → **당연하다. 비교 자체가 무효다.**
+
+⚠️ 이 매니페스트는 '같다/다르다'만 말한다. '어느 쪽이 옳다'는 말하지 않는다.
+   옳은 쪽은 실측 정박점을 실은 환경이고, 그 판정은 anchor_origin 이 한다.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import glob
+import hashlib
+import json
+import os
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+# ── 세션 CSV 의 바이트를 좌우하는 정박점 (load_geo_context 가 읽는 것 전부) ──
+# ⚠️ a1_session_synth.load_geo_context 에 os.path.join(data_dir, ...) 를 추가하면
+#    여기도 추가해야 한다. test_dataset_manifest 가 소스에서 실제 목록을 뽑아
+#    이 튜플과 대조한다 — 목록을 적어 두기만 하고 안 지키는 사고를 막는다.
+SYNTH_ANCHORS = (
+    "trail_network.json",
+    "hazard_poi.json",
+    "accident_points.json",
+    "accident_cluster_anchor.json",
+    "age_risk_table.json",
+)
+
+# ── DB 경로(SessionSource)만 쓰는 정박점 ──
+DB_ANCHOR_FILES = ("hazard_poi_all.json", "trail_grid_all.json", "trail_gpx_all.json")
+DB_ANCHOR_GROUPS = ("trail_grid_*.json", "trail_gpx_*.json")
+
+MANIFEST_NAME = "dataset_manifest.json"
+
+
+def _md5_file(path: str) -> str:
+    h = hashlib.md5()
+    with open(path, "rb") as fp:
+        for chunk in iter(lambda: fp.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _md5_text(s: str) -> str:
+    return hashlib.md5(s.encode("utf-8")).hexdigest()
+
+
+def _origin_of(data_dir: str, name: str):
+    """같은 이름의 _meta.json 이 있으면 anchor_origin 을 읽어 온다.
+
+    md5 는 '다르다'만 말한다. 어느 쪽이 실측인지는 origin 이 말한다."""
+    stem = name[:-5] if name.endswith(".json") else name
+    for cand in (stem + "_meta.json", stem.replace("_all", "") + "_meta.json"):
+        p = os.path.join(data_dir, cand)
+        if os.path.exists(p):
+            try:
+                m = json.load(open(p, encoding="utf-8"))
+            except Exception:
+                return None
+            o = m.get("anchor_origin")
+            if isinstance(o, dict):          # {키: 등급} 형태면 통째로
+                return o
+            if o:
+                return str(o)
+    return None
+
+
+def _file_entry(data_dir: str, name: str):
+    p = os.path.join(data_dir, name)
+    if not os.path.exists(p):
+        # ⚠️ 없는 파일을 빈칸으로 남기면 '없음'과 '안 봄'이 구별되지 않는다.
+        return {"present": False, "md5": None, "bytes": 0, "n": None, "origin": None}
+    n = None
+    try:
+        obj = json.load(open(p, encoding="utf-8"))
+        if isinstance(obj, (list, dict)):
+            n = len(obj)
+    except Exception:
+        pass
+    return {"present": True, "md5": _md5_file(p), "bytes": os.path.getsize(p),
+            "n": n, "origin": _origin_of(data_dir, name)}
+
+
+def _group_entry(data_dir: str, pattern: str):
+    """산별로 쪼개진 정박점 묶음 — 파일 101개를 그대로 적으면 매니페스트가 안 읽힌다.
+
+    파일명 정렬 후 (이름, md5) 를 이어 붙여 묶음 md5 하나로 접는다.
+    묶음 md5 가 같으면 101개가 전부 같다는 뜻이고, 다르면 어느 산이 다른지는
+    --verify 가 이름 단위로 다시 펼쳐 보여 준다."""
+    paths = sorted(glob.glob(os.path.join(data_dir, pattern)))
+    paths = [p for p in paths if not os.path.basename(p).endswith("_all.json")]
+    per = {os.path.basename(p): _md5_file(p) for p in paths}
+    joined = "\n".join(f"{k}:{v}" for k, v in sorted(per.items()))
+    return {"n_files": len(per), "group_md5": _md5_text(joined) if per else None,
+            "per_file": per}
+
+
+def _csv_entry(path: str, label_col: str = "y_risk_level"):
+    if not os.path.exists(path):
+        return {"present": False}
+    with open(path, encoding="utf-8", newline="") as fp:
+        rd = csv.reader(fp)
+        try:
+            header = next(rd)
+        except StopIteration:
+            return {"present": True, "rows": 0, "cols": 0, "md5": _md5_file(path)}
+        idx = header.index(label_col) if label_col in header else None
+        rows = 0
+        dist = {}
+        for row in rd:
+            rows += 1
+            if idx is not None and idx < len(row):
+                dist[row[idx]] = dist.get(row[idx], 0) + 1
+    y = [c for c in header if c.startswith("y_")]
+    ent = {"present": True, "rows": rows, "cols": len(header),
+           "x_cols": len(header) - len(y), "y_cols": len(y),
+           "md5": _md5_file(path)}
+    if dist:
+        ent["label_dist"] = dict(sorted(dist.items(), key=lambda kv: -kv[1]))
+    return ent
+
+
+def build_manifest(data_dir: str = "data", out_dir: str = "out",
+                   outputs=("all_sessions.csv", "all_windows.csv", "train_ready.csv",
+                            "db_sessions.csv", "db_windows.csv")) -> dict:
+    synth = {n: _file_entry(data_dir, n) for n in SYNTH_ANCHORS}
+    # 세션 CSV 재현성을 좌우하는 유일한 지문 — 이 값이 같아야 행 수 비교가 성립한다.
+    synth_md5 = _md5_text("\n".join(f"{k}:{v['md5']}" for k, v in sorted(synth.items())))
+
+    db = {n: _file_entry(data_dir, n) for n in DB_ANCHOR_FILES}
+    groups = {pat: _group_entry(data_dir, pat) for pat in DB_ANCHOR_GROUPS}
+
+    man = {
+        "manifest_version": 1,
+        "note": ("정박점 파일(data/*.json)은 .gitignore 대상이라 환경마다 다르다. "
+                 "anchors.synth_md5 가 다르면 행 수·등급 분포 비교는 무효다."),
+        "anchors": {"synth": synth, "synth_md5": synth_md5,
+                    "db": db, "db_groups": groups},
+        "outputs": {name: _csv_entry(os.path.join(out_dir, name)) for name in outputs},
+    }
+    # 세션 meta 가 있으면 생성 파라미터를 함께 각인 (시드·세션수가 다르면 당연히 다르다)
+    p_meta = os.path.join(out_dir, "all_sessions_meta.json")
+    if os.path.exists(p_meta):
+        try:
+            m = json.load(open(p_meta, encoding="utf-8"))
+            man["build"] = {k: m[k] for k in ("n_sessions", "n_min", "seed",
+                                              "param_versions", "ready_for_training",
+                                              "structural_only", "anchor_fallback")
+                            if k in m}
+        except Exception:
+            pass
+    return man
+
+
+def write_manifest(data_dir: str = "data", out_dir: str = "out", **kw) -> str:
+    man = build_manifest(data_dir=data_dir, out_dir=out_dir, **kw)
+    os.makedirs(out_dir, exist_ok=True)
+    p = os.path.join(out_dir, MANIFEST_NAME)
+    with open(p, "w", encoding="utf-8") as fp:
+        json.dump(man, fp, ensure_ascii=False, indent=2)
+    return p
+
+
+# ────────────────────────────────────────────────────────────────
+def _fmt_origin(o):
+    if isinstance(o, dict):
+        return "; ".join(f"{k}={v}" for k, v in list(o.items())[:3])
+    return str(o) if o else "—"
+
+
+def print_manifest(man: dict) -> None:
+    a = man["anchors"]
+    print(f"■ synth 정박점 지문  {a['synth_md5']}")
+    for name, e in a["synth"].items():
+        if not e["present"]:
+            print(f"   - {name:<32} 없음 (폴백 생성값을 씀)")
+        else:
+            n = f"n={e['n']}" if e["n"] is not None else ""
+            print(f"   - {name:<32} {e['md5']}  {n}")
+            if e["origin"]:
+                print(f"       origin: {_fmt_origin(e['origin'])}")
+    print("■ DB 경로 정박점")
+    for name, e in a["db"].items():
+        print(f"   - {name:<32} {'없음' if not e['present'] else e['md5']}")
+    for pat, g in a["db_groups"].items():
+        print(f"   - {pat:<32} {g['n_files']}개  묶음={g['group_md5'] or '—'}")
+    print("■ 산출물")
+    for name, e in man["outputs"].items():
+        if not e.get("present"):
+            continue
+        print(f"   - {name:<22} {e['rows']:>7,}행 · {e['cols']}컬럼"
+              f"(X {e['x_cols']} + y {e['y_cols']})  {e['md5']}")
+        if e.get("label_dist"):
+            print(f"       {e['label_dist']}")
+    if man.get("build"):
+        print(f"■ 생성 파라미터  {man['build']}")
+
+
+def verify(man: dict, ref: dict) -> int:
+    """두 매니페스트를 맞댄다. 반환값은 프로세스 종료 코드.
+
+    0 = 정박점이 같고 산출물도 같다 (재현됨)
+    1 = **정박점이 같은데 산출물이 다르다 — 결함이다**
+    2 = 정박점이 다르다 (산출물 비교는 무효. 결함이 아니다)
+    """
+    a, b = man["anchors"], ref["anchors"]
+    same_anchor = a["synth_md5"] == b["synth_md5"]
+    print(f"synth 정박점  이쪽 {a['synth_md5']}\n              저쪽 {b['synth_md5']}")
+    if not same_anchor:
+        print("→ 정박점이 다릅니다. **행 수·등급 분포를 비교하면 안 됩니다.**")
+        for name in SYNTH_ANCHORS:
+            x, y = a["synth"].get(name, {}), b["synth"].get(name, {})
+            if x.get("md5") != y.get("md5"):
+                print(f"   · {name}: 이쪽 {x.get('md5') or '없음'} (n={x.get('n')})"
+                      f" ≠ 저쪽 {y.get('md5') or '없음'} (n={y.get('n')})")
+                if x.get("origin") or y.get("origin"):
+                    print(f"       이쪽 origin: {_fmt_origin(x.get('origin'))}")
+                    print(f"       저쪽 origin: {_fmt_origin(y.get('origin'))}")
+        print("→ 실측 정박점을 실은 쪽이 정본입니다(origin 으로 판정). "
+              "그쪽에서 다시 생성해 매니페스트를 갱신하십시오.")
+        return 2
+
+    print("→ 정박점 동일. 산출물은 바이트까지 같아야 합니다.")
+    bad = []
+    for name, x in man["outputs"].items():
+        y = ref["outputs"].get(name, {})
+        if not x.get("present") or not y.get("present"):
+            continue
+        if x["md5"] != y["md5"]:
+            bad.append((name, x, y))
+    if not bad:
+        print("   전부 일치 — 재현됨.")
+        return 0
+    for name, x, y in bad:
+        print(f"   ✗ {name}: {x['rows']:,}행/{x['cols']}컬럼 ≠ {y['rows']:,}행/{y['cols']}컬럼")
+        if x.get("label_dist") and y.get("label_dist"):
+            print(f"       이쪽 {x['label_dist']}")
+            print(f"       저쪽 {y['label_dist']}")
+    print("→ 정박점이 같은데 결과가 다릅니다. **코드 비결정성입니다 — 넘기지 마십시오.**")
+    return 1
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data-dir", default="data")
+    ap.add_argument("--out-dir", default="out")
+    ap.add_argument("--verify", metavar="REF.json",
+                    help="기준 매니페스트와 대조한다")
+    ap.add_argument("--quiet", action="store_true")
+    a = ap.parse_args()
+
+    man = build_manifest(data_dir=a.data_dir, out_dir=a.out_dir)
+    p = write_manifest(data_dir=a.data_dir, out_dir=a.out_dir)
+    if not a.quiet:
+        print_manifest(man)
+        print(f"\nwrote {p}")
+    if a.verify:
+        print()
+        ref = json.load(open(a.verify, encoding="utf-8"))
+        sys.exit(verify(man, ref))
+
+
+if __name__ == "__main__":
+    main()
