@@ -13,10 +13,16 @@ from .base import BaseRiskEngine
 from .rule_engine import RuleEngine
 from .dnn_engine import DNNEngine
 
-# 시나리오 → {버전 키 → 엔진 클래스}. F1은 rule/dnn 교체 가능,
-# A2/E1/E2는 당분간 RuleEngine으로 등록 (전용 엔진 수급 시 교체).
+# 시나리오 → {버전 키 → 엔진 클래스}. F1은 rule/dnn 교체 가능(dnn은 규칙 게이트 하이브리드),
+# 정박점 6종(F1/A1/F2/F3/F4/A5)은 DNN 학습 대상.
+# A2/E1/E2는 격리(정박 미완) — 당분간 RuleEngine으로 등록 (전용 엔진 수급 시 교체).
 ENGINE_REGISTRY = {
     "F1": {"rule": RuleEngine, "dnn": DNNEngine},
+    "A1": {"dnn": DNNEngine},
+    "F2": {"dnn": DNNEngine},
+    "F3": {"dnn": DNNEngine},
+    "F4": {"dnn": DNNEngine},
+    "A5": {"dnn": DNNEngine},
     "A2": {"rule": RuleEngine},
     "E1": {"rule": RuleEngine},
     "E2": {"rule": RuleEngine},
