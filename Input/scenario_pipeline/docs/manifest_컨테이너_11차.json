@@ -107,6 +107,7 @@
     "n_sessions": 484,
     "n_min": 45,
     "seed": 20260804,
+    "session_date": "2026-08-23",
     "param_versions": "a1-v1.0-timeline-calibrated-CONFIRMED-20260810|f4-v1-cutoff-backderived-20260820|a2-v0-structural-20260804|e1-v0-structural-20260804|f3-v0.2-proposal-20260811|f2-v0.4-proposal-20260812|a5-v1-cutoff-backderived-20260820",
     "ready_for_training": [
       "F1",

@@ -227,6 +227,7 @@ def build_manifest(data_dir: str = "data", out_dir: str = "out",
         try:
             m = json.load(open(p_meta, encoding="utf-8"))
             man["build"] = {k: m[k] for k in ("n_sessions", "n_min", "seed",
+                                              "session_date",
                                               "param_versions", "ready_for_training",
                                               "structural_only", "anchor_fallback")
                             if k in m}

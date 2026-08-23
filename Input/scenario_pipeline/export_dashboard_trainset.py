@@ -70,6 +70,8 @@ def main():
     ap.add_argument("--minutes", type=int, default=45)
     ap.add_argument("--data-dir", default="data")
     ap.add_argument("--seed", type=int, default=20260804)
+    ap.add_argument("--date", default=None,
+                    help="세션 기준 날짜 YYYY-MM-DD (기본 f3_params.SESSION_DATE)")
     ap.add_argument("--skip-sessions", action="store_true",
                     help="기존 out/all_sessions.csv 재사용 여부")
     ap.add_argument("--windows", choices=("dashboard", "all"), default="dashboard",
@@ -82,9 +84,12 @@ def main():
                               else "all_windows_w1.csv")
 
     if not a.skip_sessions:
+        from datetime import date as _d
         path, meta = build_sessions(a.sessions, a.minutes, sessions_csv,
-                                    os.path.join(_HERE, a.data_dir), a.seed)
-        print(f"세션 산출 완료: {path} (아키타입 {meta['archetype_counts']})")
+                                    os.path.join(_HERE, a.data_dir), a.seed,
+                                    session_date=_d.fromisoformat(a.date) if a.date else None)
+        print(f"세션 산출 완료: {path} (기준일 {meta['session_date']} · "
+              f"아키타입 {meta['archetype_counts']})")
 
     # 대시보드는 분 단위만 쓴다 → w1 한정(엔진 무수정, 크기 절감).
     # 학습셋은 전체 창이 필요하다 → 엔진 기본값 그대로.
