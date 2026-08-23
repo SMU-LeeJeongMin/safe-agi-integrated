@@ -538,6 +538,17 @@ class DbSessionSource(SessionSource):
             "sessions": done, "skipped": skipped,
             "emitted_cols": self.emitted_cols(),
             "anchor_gates": self.gate_report(),
+            "trail_coverage": {
+                "mountains_with_grid": sorted((self.trail_grid() or {})),
+                "sessions_uncovered": [
+                    {"session_id": sid, "mountain": m}
+                    for sid, m in self.session_mountain.items()
+                    if m and m not in (self.trail_grid() or {})],
+                "low_confidence": list(getattr(self, "_grid_low", []) or []),
+                "note": ("격자가 없는 산의 세션은 off_trail_dist_m 을 NaN 으로 낸다. "
+                         "격자를 그 산으로 확장하려면 "
+                         "`python build_trail_grid.py --from-sessions`."),
+            },
             "hazard_coverage": {
                 "mountains_with_hazard_poi": sorted(self.hazard_mountains())[:20],
                 "sessions_uncovered": [

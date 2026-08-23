@@ -77,6 +77,11 @@ DATA_DIR = os.path.join(_HERE, "data")
 
 # db_probe6 에서 궤적이 '선' 으로 확인된 산 (반경 3km · env=real)
 #   관악산 97세션 · 광교산 381 · 북한산 89 · 청계산 157
+#
+# ⚠️ 이 목록은 **밀도를 잰 산**이지 **세션이 있는 산**이 아니다. 1회차에
+#    이걸 그대로 대상으로 써서 실 산행 9세션 중 6세션이 격자 없는 산
+#    (지리산·한라산x2·화왕산·수리산·내연산)에 걸려 NaN 이 됐다.
+#    실제 파이프라인에 쓸 격자는 `--from-sessions` 로 만든다.
 DEFAULT_TARGETS = ["청계산", "북한산", "관악산", "광교산"]
 
 SWEEP = [1, 2, 3, 5, 10, 20, 50]        # 임계 후보 — 분포를 보여 준다
@@ -266,7 +271,12 @@ def main(argv=None):
     ap.add_argument("--mountain", action="append",
                     help="대상 산 (여러 번 지정 가능)")
     ap.add_argument("--all-target", action="store_true",
-                    help=f"기본 대상 전부: {', '.join(DEFAULT_TARGETS)}")
+                    help=f"밀도 확인 완료 대상: {', '.join(DEFAULT_TARGETS)}")
+    ap.add_argument("--from-sessions", action="store_true",
+                    help="run_db_sessions 가 고르는 **실 산행 세션의 산**을 대상으로 "
+                         "한다. 파이프라인에 실제로 쓸 격자는 이쪽이다.")
+    ap.add_argument("--session-limit", type=int, default=20)
+    ap.add_argument("--min-hr", type=int, default=250)
     ap.add_argument("--radius-km", type=float, default=3.0)
     ap.add_argument("--cell-m", type=float, default=10.0)
     ap.add_argument("--min-sessions", default="auto",
@@ -274,10 +284,26 @@ def main(argv=None):
     ap.add_argument("--out", default=DATA_DIR)
     a = ap.parse_args(argv)
 
-    targets = a.mountain or (DEFAULT_TARGETS if a.all_target else ["청계산"])
     os.makedirs(a.out, exist_ok=True)
-
     eng = _make_engine()
+
+    if a.from_sessions:
+        # 세션이 어느 산에 있는지는 러너가 이미 판정한다. 같은 판정을 쓴다 —
+        # 두 곳에서 따로 정하면 격자와 세션의 산 이름이 어긋난다.
+        from run_db_sessions import pick_sessions
+        kept, dropped = pick_sessions(eng, limit=a.session_limit,
+                                      min_hr=a.min_hr, near_poi_m=500.0)
+        cnt = {}
+        for _sid, _n, mtn, _d in kept:
+            cnt[mtn] = cnt.get(mtn, 0) + 1
+        targets = sorted(cnt, key=lambda m: -cnt[m])
+        print(f"실 산행 세션 {len(kept)}건 → 대상 {len(targets)}개 산")
+        for m in targets:
+            print(f"    {m} {cnt[m]}세션")
+        print()
+    else:
+        targets = a.mountain or (DEFAULT_TARGETS if a.all_target else ["청계산"])
+
     built = []
     with eng.connect() as conn:
         print(f"대상 {len(targets)}개 산 · 반경 {a.radius_km}km · "
