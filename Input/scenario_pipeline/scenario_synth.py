@@ -415,6 +415,10 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
     # 일몰은 날짜의 함수다 — 고정하지 않으면 학습셋이 생성한 날에 매인다.
     session_date = session_date or F3P.SESSION_DATE
     ctx = A1S.load_geo_context(data_dir)
+    # 활성 일몰 공급자의 등급을 **런타임** 정박점에 심는다.
+    # 정적 ANCHORS 표에만 두면 앵커 게이트가 못 본다(11차에 F3 가 그대로 뚫렸다).
+    ctx.setdefault("anchor_origin", {})["sunset"] = str(
+        KASI.ACTIVE_PROVIDER.anchor_origin)
     trail_lon0 = float(ctx["trail_lon"][0])
     tlat, tlon = ctx["trail_lat"], ctx["trail_lon"]
     trail_arc = _trail_arc_length(tlat, tlon)
@@ -918,7 +922,16 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
 
 # 시나리오 → 그 시나리오의 판정을 좌우하는 런타임 앵커 키.
 # 이 앵커가 폴백이면 라벨의 근거가 사라지므로 READY 에서 내린다.
-ANCHOR_GATE = {"A5": ("accident_cluster",), "A1": ("hazard_poi",)}
+# ⚠️ [11차] "F3": ("sunset",) 이 없어서 뚫렸다.
+#    작업 PC 의 kasi_sunset.py 가 구버전이라 ACTIVE_PROVIDER 가
+#    PlaceholderSunsetProvider(= **일몰을 대표 범위에서 추첨**)였는데,
+#    파이프라인은 F3 를 '학습 가능' 으로 내보냈다. 게이트가 런타임
+#    anchor_origin 만 보는데 일몰 공급자의 등급은 정적 ANCHORS 표에만
+#    있었기 때문이다 — 즉 **게이트의 시야 밖에 있었다.**
+#    이제 공급자 등급을 런타임 anchor_origin 에 심어(build_sessions 참조)
+#    같은 게이트로 본다. 컬럼이 나온다는 것과 근거가 있다는 것은 다르다.
+ANCHOR_GATE = {"A5": ("accident_cluster",), "A1": ("hazard_poi",),
+               "F3": ("sunset",)}
 
 
 def _scenario_status(emitted_cols, geo_ctx=None):
