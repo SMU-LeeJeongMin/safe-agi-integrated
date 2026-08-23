@@ -59,9 +59,9 @@ def main():
     pts = [(37.6600 + i * 0.00020, 126.9800 + i * 0.00010, 420.0 + i * 3.4)
            for i in range(6)]
     write_gpx(os.path.join(tmp, "북한산_A.gpx"), "북한산 백운대", pts)
-    tr, err = G.parse_gpx(os.path.join(tmp, "북한산_A.gpx"))
+    (tr, tid), err = G.parse_gpx(os.path.join(tmp, "북한산_A.gpx"))
     check(err is None and len(tr) == 1 and len(tr[0][1]) == 6, "GPX 파싱")
-    nodes, links, _ = G.build_links("북한산", tr, 0)
+    nodes, links, _, _nb = G.build_links("북한산", tr, 0)
     d_hand = math.hypot(0.00020 * 111000,
                         0.00010 * 111000 * math.cos(math.radians(37.66)))
     s_hand = math.degrees(math.atan2(3.4, d_hand))
@@ -74,8 +74,8 @@ def main():
     print("\n[2] 🔴 고도 없는 트랙 → slope_deg = None (0 아님)")
     pts_no = [(37.4050 + i * 0.00018, 126.9370 + i * 0.00012, None) for i in range(6)]
     write_gpx(os.path.join(tmp, "관악산_B.gpx"), "관악산 연주대", pts_no)
-    tr2, _ = G.parse_gpx(os.path.join(tmp, "관악산_B.gpx"))
-    n2, l2, _ = G.build_links("관악산", tr2, 0)
+    (tr2, _t2), _ = G.parse_gpx(os.path.join(tmp, "관악산_B.gpx"))
+    n2, l2, _, _ = G.build_links("관악산", tr2, 0)
     check(all(x["slope_deg"] is None for x in l2),
           "전 링크 slope_deg = None", f"고유값 {sorted({str(x['slope_deg']) for x in l2})}")
     check(all(x["altitude_m"] is None for x in n2), "전 노드 altitude_m = None")
@@ -93,8 +93,8 @@ def main():
     # 1m 간격 — MIN_LINK_M(10m) 미만
     tiny = [(37.6600 + i * 0.000009, 126.9800, 420.0 + i * 0.4) for i in range(8)]
     write_gpx(os.path.join(tmp, "청계산_C.gpx"), "청계산 원터골", tiny)
-    tr3, _ = G.parse_gpx(os.path.join(tmp, "청계산_C.gpx"))
-    n3, l3, _ = G.build_links("청계산", tr3, 0)
+    (tr3, _t3), _ = G.parse_gpx(os.path.join(tmp, "청계산_C.gpx"))
+    n3, l3, _, _ = G.build_links("청계산", tr3, 0)
     check(len(l3) == 0, f"1m 간격 8점 → 링크 0개 (MIN_LINK_M={G.MIN_LINK_M:.0f}m)",
           f"{len(l3)}개")
     # 만약 만들었다면 경사가 얼마나 튀는지 — 이 검사의 이유
@@ -103,22 +103,47 @@ def main():
           "🔴 1m 구간에서 고도 0.4m 잡음이면 경사가 튄다 (그래서 거른다)",
           f"{s_tiny:.1f}° — 실제로는 완만한 길이다")
 
+    print("\n[3b] 🔴 끊긴 자리(>MAX_LINK_M)는 링크로 만들지 않는다")
+    # 실측: GPX 한 파일 안에 최대 3,485m 점프가 있다. 구간의 1.86%%가
+    # 총연장의 79.8%%를 만든다 — 이으면 산을 가로지르는 가짜 선분이 된다.
+    jump = [(37.6600, 126.9800, 400.0), (37.6602, 126.9802, 402.0),
+            (37.7000, 127.0300, 500.0),          # 약 5km 점프
+            (37.7002, 127.0302, 502.0)]
+    write_gpx(os.path.join(tmp, "북한산_E.gpx"), "북한산 점프", jump)
+    (tr5, _t5), _ = G.parse_gpx(os.path.join(tmp, "북한산_E.gpx"))
+    _n5, l5, _, nb = G.build_links("북한산", tr5, 0)
+    check(nb == 1, "점프 1개를 끊긴 자리로 센다", f"n_break={nb}")
+    check(all(x["length_m"] <= G.MAX_LINK_M for x in l5),
+          f"전 링크가 {G.MAX_LINK_M:.0f}m 이하", f"최대 {max(x['length_m'] for x in l5):.1f}m")
+    check(len(l5) == 2, "점프 전후 구간은 각각 살아남는다", f"{len(l5)}개")
+
     print("\n[4] 비현실적 경사는 None")
     steep = [(37.6600, 126.9800, 400.0), (37.6602, 126.9800, 500.0)]  # 22m 에 100m 상승
     write_gpx(os.path.join(tmp, "북한산_D.gpx"), "북한산 급경사", steep)
-    tr4, _ = G.parse_gpx(os.path.join(tmp, "북한산_D.gpx"))
-    _n4, l4, _ = G.build_links("북한산", tr4, 0)
+    (tr4, _t4), _ = G.parse_gpx(os.path.join(tmp, "북한산_D.gpx"))
+    _n4, l4, _, _ = G.build_links("북한산", tr4, 0)
     raw = math.degrees(math.atan2(100.0, 22.2))
     check(len(l4) == 1 and l4[0]["slope_deg"] is None,
           f"경사 {raw:.0f}° > {G.MAX_SLOPE_DEG:.0f}° → None (0 이나 상한값 아님)",
           f"{l4[0]['slope_deg']}")
 
-    print("\n[5] 산 이름 미매칭은 버리지 않는다")
-    check(G.match_mountain("북한산_백운대.gpx", NAMES) == "북한산", "정확 일치 매칭")
-    check(G.match_mountain("무명봉_코스.gpx", NAMES) is None,
-          "못 맞추면 None — 억지로 배정하지 않는다")
-    check(G.match_mountain("북한산 한산 코스", {"북한산", "한산"}) == "북한산",
-          "겹치면 가장 긴 이름", "'한산' 이 아니라 '북한산'")
+    print("\n[5] 🔴 폴더 이름 매칭 — 부분 일치로 틀린 산에 붙이지 않는다")
+    import unicodedata as ud
+    N2 = {"북한산", "수리산", "지리산"}
+    check(G.match_mountain("북한산", N2) == "북한산", "정확 일치")
+    # 실측 함정 — 이 데이터셋에 실제로 있는 폴더 이름이다
+    check(G.match_mountain("백수리산", N2) is None,
+          "'백수리산' → None  (부분 일치면 수리산에 붙는다)")
+    check(G.match_mountain("사량도 지리산", N2) is None,
+          "'사량도 지리산' → None  (통영 섬 산이 지리산이 되면 안 된다)")
+    check(G.match_mountain("지리산 국립공원", N2) == "지리산",
+          "행정 접미만 떼고 다시 본다", "'국립공원' 제거 → 지리산")
+    check(G.match_mountain("무명봉", N2) is None, "모르는 산 → None")
+    # 🔴 NFD — macOS 압축은 한글을 자모 분리해서 넣는다
+    nfd = ud.normalize("NFD", "북한산")
+    check(nfd != "북한산", "NFD 와 NFC 는 다른 문자열이다", f"len {len(nfd)} vs 3")
+    check(G.match_mountain(nfd, N2) == "북한산",
+          "NFD 폴더명도 매칭된다 (정규화 안 하면 706개 전부 미매칭)")
 
     print("\n[6] DB trail_nodes / trail_links 스키마 정합")
     want_n = {"node_id", "mountain_id", "lat", "lon", "altitude_m", "node_type"}

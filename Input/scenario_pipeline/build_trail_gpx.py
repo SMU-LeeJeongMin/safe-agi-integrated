@@ -53,8 +53,8 @@ import glob
 import json
 import math
 import os
-import re
 import sys
+import unicodedata as _ud
 import xml.etree.ElementTree as ET
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,6 +69,24 @@ MIN_LINK_M = 10.0
 # 경사 상한 — 이 위는 측정 잡음으로 본다. 국내 등산로 최급경사 구간도
 # 60도를 넘지 않는다(넘으면 계단·사다리이고 링크로 표현되지 않는다).
 MAX_SLOPE_DEG = 60.0
+
+# 🔴 구간 상한 — 이 위는 **끊긴 자리**이지 등산로 구간이 아니다.
+#
+# 한 GPX 파일 안에 서로 떨어진 코스가 한 <trkseg> 로 이어붙어 있다.
+# 실측(관악산·북한산·청계산·지리산·화왕산 31,592구간):
+#
+#      0~ 50m   99.79% 의 구간 · 총연장의 **19.3%**
+#     100m+      1.86% 의 구간 · 총연장의 **79.8%**   ← 점프
+#     p98 = 67.2m · p99 = 536.7m · max = 3,485m
+#
+# 1.86% 의 구간이 총연장의 80% 를 만든다. p98 과 p99 사이가 8배 벌어지는
+# 것이 자연스러운 경계다. 100m 로 끊으면 5개 산 670km → 136km 로,
+# 산당 27km 라는 현실적인 값이 된다.
+#
+# 이으면 안 되는 이유는 격자에서 폴리라인을 거부한 것과 같다 —
+# **연결되지 않은 점을 이으면 산을 가로지르는 가짜 선분이 생긴다.**
+# 3km 짜리 '링크' 의 경사는 3km 에 걸친 값이라 아무 뜻이 없다.
+MAX_LINK_M = 100.0
 
 
 def haversine_m(a1, o1, a2, o2):
@@ -91,6 +109,14 @@ def parse_gpx(path):
 
     def local(el):
         return el.tag.rsplit("}", 1)[-1]
+
+    # <desc>tour_id=3046</desc> — DB stg_poi_raw.tour_id 와 같은 키다.
+    # 이름이 아니라 **ID 로 대조**할 수 있는 자리라 함께 뽑아 기록한다.
+    tour_id = None
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1] == "desc" and "tour_id=" in (el.text or ""):
+            tour_id = (el.text or "").split("tour_id=", 1)[1].strip()
+            break
 
     tracks = []
     for trk in root.iter():
@@ -121,7 +147,7 @@ def parse_gpx(path):
             pts.append((la, lo, ele))
         if len(pts) >= 2:
             tracks.append((name, pts))
-    return tracks, None
+    return (tracks, tour_id), None
 
 
 def known_mountains(engine=None):
@@ -139,14 +165,44 @@ def known_mountains(engine=None):
     return set()
 
 
-def match_mountain(text_blob, names):
-    """이름 문자열에서 **정확히 일치하는** 산 이름만 뽑는다.
+# 폴더 이름에 붙는 행정 접미 — 떼고 나서 정확 일치를 다시 본다.
+# 데이터셋 실측: "지리산 국립공원" · "속리산 국립공원" · "가야산 국립공원"
+NAME_SUFFIXES = ("국립공원", "도립공원", "군립공원", "자연휴양림", "생태공원")
 
-    가장 긴 일치를 고른다 — '북한산' 과 '한산' 이 둘 다 후보면 전자다.
-    못 맞추면 None. 억지로 배정하지 않는다.
+
+def nfc(x):
+    """macOS 압축 파일은 한글이 **NFD(자모 분리)** 로 들어온다.
+
+    NFC 로 정규화하지 않으면 '화왕산'(NFC) 이 '화왕산'(NFD) 과 다른 문자열이라
+    **706개 전부 미매칭**이 된다. 실측에서 그랬다.
     """
-    hits = [n for n in names if n and n in text_blob]
-    return max(hits, key=len) if hits else None
+    return _ud.normalize("NFC", str(x or ""))
+
+
+def match_mountain(folder_name, names):
+    """폴더 이름 → 산 이름. **정확 일치만** 채택한다.
+
+    이 데이터셋은 폴더 하나가 산 하나다(`01_GPX/화왕산/3046-1.gpx`).
+    그래서 부분 문자열로 맞추면 안 된다 — 실측 함정 두 개:
+
+        '백수리산'   에 '수리산' 이 들어 있다  → 다른 산의 등산로가 붙는다
+        '사량도 지리산' 에 '지리산' 이 들어 있다 → 통영 섬 산이 지리산이 된다
+
+    부분 일치는 **틀린 산에 조용히 붙는다.** 정확 일치가 아니면 None 이고,
+    호출부가 그것을 목록으로 보고한다.
+
+    행정 접미('국립공원' 등)만 떼고 다시 본다 — '지리산 국립공원' → '지리산'.
+    """
+    fn = nfc(folder_name).strip()
+    known = {nfc(n): n for n in names if n}
+    if fn in known:
+        return known[fn]
+    for suf in NAME_SUFFIXES:
+        if fn.endswith(suf):
+            base = fn[: -len(suf)].strip()
+            if base in known:
+                return known[base]
+    return None
 
 
 def build_links(mtn, tracks, link_seq=0):
@@ -157,6 +213,7 @@ def build_links(mtn, tracks, link_seq=0):
     """
     nodes, links = [], []
     nid = 0
+    n_break = 0     # 끊긴 자리 수 — 조용히 넘기지 않는다
     for ti, (tname, pts) in enumerate(tracks):
         prev = None
         for (la, lo, ele) in pts:
@@ -168,6 +225,13 @@ def build_links(mtn, tracks, link_seq=0):
             nid += 1
             if prev is not None:
                 d = haversine_m(prev["lat"], prev["lon"], la, lo)
+                if d > MAX_LINK_M:
+                    # 끊긴 자리 — 링크를 만들지 않고 **여기서 새로 시작**한다.
+                    # (짧은 구간처럼 앞 노드를 유지하면 안 된다. 그러면 점프가
+                    #  누적돼 더 긴 가짜 선분이 된다.)
+                    n_break += 1
+                    prev = nodes[-1]
+                    continue
                 if d < MIN_LINK_M:
                     # 너무 짧은 구간은 앞 노드를 유지한 채 건너뛴다 —
                     # 경사가 고도 잡음에 지배되기 때문이다.
@@ -195,7 +259,7 @@ def build_links(mtn, tracks, link_seq=0):
                     "track_name": tname,
                 })
             prev = nodes[-1] if nodes else None
-    return nodes, links, link_seq
+    return nodes, links, link_seq, n_break
 
 
 def assign_difficulty(links):
@@ -238,27 +302,37 @@ def main(argv=None):
                  "data/trail_grid_all.json 을 먼저 만드세요.")
     print(f"알려진 산 {len(names)}개")
 
-    files = sorted(glob.glob(os.path.join(a.src, "**", "*.gpx"), recursive=True))
+    files = [f for f in sorted(glob.glob(
+                 os.path.join(a.src, "**", "*.gpx"), recursive=True))
+             # macOS 압축은 리소스 포크(._*)를 함께 넣는다. GPX 가 아니다.
+             if "__MACOSX" not in f and not os.path.basename(f).startswith("._")]
     if not files:
         sys.exit(f"GPX 파일 없음: {a.src}")
-    print(f"GPX 파일 {len(files)}개\n")
+    print(f"GPX 파일 {len(files)}개 (리소스 포크 제외)\n")
 
-    by_mtn, unmatched, broken = {}, [], []
+    by_mtn, unmatched, broken, tours = {}, {}, [], {}
     for fp in files:
-        tracks, err = parse_gpx(fp)
+        got, err = parse_gpx(fp)
         if err:
-            broken.append((os.path.basename(fp), err[:60]))
+            broken.append((nfc(os.path.basename(fp)), err[:60]))
             continue
+        tracks, tour_id = got
         if not tracks:
-            broken.append((os.path.basename(fp), "트랙 없음"))
+            broken.append((nfc(os.path.basename(fp)), "트랙 없음"))
             continue
-        blob = os.path.basename(fp) + " " + " ".join(t[0] for t in tracks)
-        mtn = match_mountain(blob, names)
+        # 이 데이터셋은 **폴더 하나가 산 하나**다. 파일명은 tour_id 다.
+        folder = nfc(os.path.basename(os.path.dirname(fp)))
+        mtn = match_mountain(folder, names)
         if mtn is None:
-            unmatched.append((os.path.basename(fp),
-                              (tracks[0][0] or "")[:30], sum(len(t[1]) for t in tracks)))
+            u = unmatched.setdefault(folder, [0, 0, set()])
+            u[0] += 1
+            u[1] += sum(len(t[1]) for t in tracks)
+            if tour_id:
+                u[2].add(tour_id)
             continue
         by_mtn.setdefault(mtn, []).extend(tracks)
+        if tour_id:
+            tours.setdefault(mtn, set()).add(tour_id)
 
     print(f"{'산':8s} {'트랙':>5s} {'점':>8s}")
     for mtn in sorted(by_mtn):
@@ -266,12 +340,15 @@ def main(argv=None):
         print(f"{mtn:8s} {len(tr):5d} {sum(len(t[1]) for t in tr):8d}")
 
     if unmatched:
-        print(f"\n⚠️ 산 이름 미매칭 {len(unmatched)}개 — 버리지 않고 알린다."
-              " 이름을 억지로 배정하지 않는다.")
-        for fn, nm, np_ in unmatched[:12]:
-            print(f"    {fn[:44]:44s} <name>{nm:30s} {np_}점")
-        if len(unmatched) > 12:
-            print(f"    … 외 {len(unmatched) - 12}개")
+        n_f = sum(v[0] for v in unmatched.values())
+        print(f"\n⚠️ 산 이름 미매칭 폴더 {len(unmatched)}개 · 파일 {n_f}개 — "
+              "버리지 않고 알린다. 부분 일치로 억지 배정하지 않는다.")
+        print("   (예: '백수리산' 을 '수리산' 으로 붙이면 다른 산의 등산로가 섞인다)")
+        for folder, (nf, npt, tset) in sorted(unmatched.items())[:15]:
+            tt = ("tour_id " + ",".join(sorted(tset)[:3])) if tset else ""
+            print(f"    {folder[:22]:22s} 파일 {nf:2d} · {npt:7d}점  {tt}")
+        if len(unmatched) > 15:
+            print(f"    … 외 {len(unmatched) - 15}개 폴더")
     if broken:
         print(f"\n⚠️ 읽기 실패 {len(broken)}개")
         for fn, e in broken[:6]:
@@ -286,7 +363,7 @@ def main(argv=None):
     print()
     for mtn in sorted(by_mtn):
         # 링크 번호는 산별로 다시 센다 — id 에 이미 산 이름이 들어 있다.
-        nodes, links, _ = build_links(mtn, by_mtn[mtn], 0)
+        nodes, links, _, n_break = build_links(mtn, by_mtn[mtn], 0)
         n_diff = assign_difficulty(links)
         with_ele = sum(1 for n in nodes if n["altitude_m"] is not None)
         with_slope = sum(1 for l in links if l["slope_deg"] is not None)
@@ -299,14 +376,21 @@ def main(argv=None):
             "links_with_slope": with_slope,
             "links_with_difficulty": n_diff,
             "total_length_km": round(total_m / 1000, 2),
+            "n_breaks": n_break,
             "altitude_range_m": [min(eles), max(eles)] if eles else None,
+            "tour_ids": sorted(tours.get(mtn, [])),
             "source": ("MEASURED:한국등산·트레킹지원센터 공식 GPX "
-                       "(data.go.kr 파일데이터 · 고도 포함)"),
+                       "(data.go.kr 파일데이터 · 고도 포함). "
+                       "tour_id 는 DB stg_poi_raw.tour_id 와 같은 키 — "
+                       "이름이 아니라 ID 로 대조할 수 있다."),
             "limits": [
                 "GPX 고도는 기압/DEM 유래가 섞여 있을 수 있다 — 절대고도보다 "
                 "**구간 고도차**(경사)가 신뢰도가 높다.",
                 f"길이 {MIN_LINK_M:.0f}m 미만 구간은 링크로 만들지 않는다 "
                 "(경사가 고도 잡음에 지배된다).",
+                f"{MAX_LINK_M:.0f}m 초과 구간은 **끊긴 자리**로 보고 링크를 "
+                "만들지 않는다. 한 파일 안에 떨어진 코스가 이어붙어 있고, "
+                "그 1.86%%가 총연장의 79.8%%를 만든다(실측).",
                 f"경사 {MAX_SLOPE_DEG:.0f}도 초과는 측정 잡음으로 보고 None 이다 "
                 "— 0 으로 채우지 않는다.",
                 "고도 없는 점이 섞이면 그 링크의 slope_deg·difficulty 는 None 이다.",
