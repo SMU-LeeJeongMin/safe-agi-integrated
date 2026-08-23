@@ -11,6 +11,7 @@ import streamlit as st
 
 from components.panel_kit import render_panel_banner
 from dto6 import course_ref, profile, spec
+from components.panel_kit import render_subsection
 from dto6.panel_common import RANK_COLORS_HEX, _subsection
 
 # ── [4] Model Explanation Panel ───────────────────────────
@@ -73,6 +74,9 @@ _ITEM_FORMULAS = {
 _SCORE_FORMULA = " + ".join(
     f"{spec.SCORE_WEIGHTS[key]:.2f} × {spec.SCORE_ITEM_LABELS[key]}"
     for key in spec.SCORE_WEIGHTS
+) + (
+    ". 응답 score는 추천 순위와 크기 순서가 항상 일치하도록 상한 보정을 적용한 값 "
+    "(앱이 score로 재정렬해도 순위가 유지되게 하는 처리)"
 )
 
 
@@ -83,17 +87,30 @@ def _rank_reason(course: dict, user: profile.UserProfile,
     time_ratio = course["est_min"] / max(1.0, user.available_min)
     over = int(course["difficulty"]) - float(user.pref_difficulty)
     gap = abs(over)
+    # 경력별 안전 여유 폭 (spec.safety_bounds와 동일 판정)
+    load_lim, time_lim, gap_allow = spec.safety_bounds(user)
 
     causes = []
-    if load_ratio > spec.SAFETY_LOAD_RATIO:
-        causes.append(f"코스 부하가 이 사용자가 감당해 온 수준의 {load_ratio:.1f}배")
-    if time_ratio > spec.SAFETY_TIME_RATIO:
-        causes.append(f"예상 소요가 확보한 시간의 {time_ratio:.1f}배")
-    if over >= spec.SAFETY_DIFF_GAP:
+    if load_ratio > load_lim:
+        causes.append(f"코스 부하가 이 사용자가 감당해 온 수준의 {load_ratio:.1f}배"
+                      f"(경력 기준 허용 {load_lim:.2f}배)")
+    if time_ratio > time_lim:
+        causes.append(f"예상 소요가 확보한 시간의 {time_ratio:.1f}배"
+                      f"(경력 기준 허용 {time_lim:.1f}배)")
+    if over > gap_allow:
         causes.append(f"난이도가 선호보다 {int(over)}등급 높은 급경사")
+    sunset_remain = getattr(user, "sunset_remain_min", None)
+    if sunset_remain is not None and course["est_min"] > sunset_remain:
+        causes.append(
+            f"예상 소요 {course['est_min']:.0f}분이 일몰까지 남은 {max(sunset_remain, 0):.0f}분을 넘어 야간 하산 위험"
+        )
 
     if causes:
         head = f"{'이고 '.join(causes)}라서, 안전을 위해 추천 순위를 뒤로 내린 코스"
+    elif gap <= spec.DIFF_GAP_BAND and gap >= 0.5:
+        direction = "어려운" if over > 0 else "쉬운"
+        head = (f"선호보다 {gap:.0f}등급 {direction} 코스이나 동급 밴드"
+                f"(등급 차 {spec.DIFF_GAP_BAND} 이하) 안이라 종합 점수로 경쟁")
     elif gap < 0.5:
         head = "선호한 난이도와 꼭 맞는 코스"
     else:
@@ -120,10 +137,14 @@ def _render_score_matrix(scored: list[dict], user: profile.UserProfile) -> None:
         load_ratio = c["load_km"] / max(1.0, user.load_capacity_km)
         time_ratio = c["est_min"] / max(1.0, user.available_min)
         over = int(c["difficulty"]) - float(user.pref_difficulty)
-        unsafe = (load_ratio > spec.SAFETY_LOAD_RATIO
-                  or time_ratio > spec.SAFETY_TIME_RATIO
-                  or over >= spec.SAFETY_DIFF_GAP)
-        return (unsafe, abs(over))
+        load_lim, time_lim, gap_allow = spec.safety_bounds(user)
+        sunset_remain = getattr(user, "sunset_remain_min", None)
+        unsafe = (load_ratio > load_lim
+                  or time_ratio > time_lim
+                  or over > gap_allow
+                  or (sunset_remain is not None and c["est_min"] > sunset_remain))
+        # 정렬과 동일하게 동급 밴드 적용 (spec.rank_courses의 gap 계산과 일치)
+        return (unsafe, max(0.0, abs(over) - spec.DIFF_GAP_BAND))
 
     positions: dict[str, tuple[int, int]] = {}
     seen: dict[tuple, int] = {}
@@ -219,19 +240,13 @@ def render_model_panel(scored: list[dict], user: profile.UserProfile) -> None:
     )
     _render_top_pick_cards(scored)
 
-    _subsection(
-        "적합도 계산 단계",
-        "각 항목 점수는 0~1로 정규화되고, 가중치를 곱해 더한 값이 규격 score가 됩니다. "
-        "순위는 안전 여유(부하, 시간, 강도 초과는 뒤로), 선호 난이도 근접, 난이도를 뺀 "
-        "나머지 가중합 순으로 정렬하며, 각 코스의 순위 사유를 함께 표기합니다. "
-        "진초록 칸은 항목별 최고 점수이며, 가중치는 쌍대비교 합의값으로 교체 예정입니다.",
-    )
+    render_subsection("적합도 계산 단계")
     _render_score_matrix(scored, user)
 
     st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)
     _subsection(
         "코스별 적합도 비교",
-        f"같은 산의 전체 코스를 적합도 순으로 늘어놓아 상위 {spec.RETURN_TOP_N}건이 "
+        f"같은 산의 전체 코스를 추천 순위 순으로 늘어놓아 상위 {spec.RETURN_TOP_N}건이 "
         "어느 정도 차이로 선정되었는지 확인합니다.",
     )
     _render_score_compare_bar(scored)

@@ -89,7 +89,7 @@ def _fit_zoom(lats: list[float], lons: list[float]) -> float:
 
 def render_map_panel(scored: list[dict]) -> None:
     render_panel_banner(
-        6,
+        5,
         "Course Map Panel",
         f"추천 코스 {spec.RETURN_TOP_N}건의 실제 경로와 고도 프로파일을 "
         "DTO-2 등산로망 좌표로 그려 확인하는 panel",

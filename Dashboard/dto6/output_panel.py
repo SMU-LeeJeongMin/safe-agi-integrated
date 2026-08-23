@@ -75,7 +75,7 @@ def _quad_bubble(title: str, blocks_html: str, columns: int = 0,
 
 def render_output_panel(scored: list[dict], response: dict, user: profile.UserProfile) -> None:
     render_panel_banner(
-        7,
+        6,
         "DTO-6 Output Panel",
         "모델 판단 결과가 아이나비 서버로 전달될 DTO-6 핵심 필드로 정리되는 과정을 보여주는 panel",
     )
@@ -102,7 +102,7 @@ def render_output_panel(scored: list[dict], response: dict, user: profile.UserPr
             [
                 ("course_id", course["course_id"], "DTO-2, DTO-4의 course_id와 동일 값"),
                 ("name", course["name"], "코스 명칭 미제공 항목이라 산 이름과 코스 번호로 생성한 값"),
-                ("score", f"{course['score']:.2f}", "적합도 0~1. 높을수록 추천"),
+                ("score", f"{course['score']:.2f}", "적합도 0~1. 높을수록 추천. 추천 순위와 크기 순서가 일치하도록 보정된 값이라 배열 순서로 쓰든 score로 재정렬하든 같은 순위"),
                 ("distance_m", f"{int(course['distance_m']):,}"),
                 ("est_min", int(course["est_min"])),
                 ("difficulty", f"{int(course['difficulty'])} ({_difficulty_text(course)})",

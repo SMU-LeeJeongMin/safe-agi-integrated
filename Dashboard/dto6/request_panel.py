@@ -51,9 +51,9 @@ def render_request_panel(mountain: dict, user: profile.UserProfile, request: dic
             ],
         ),
         (
-            f"설문 3문항 ({user.label})",
+            "설문 3문항",
             [
-                ("등산 경력", user.experience, "설문 1문항. 요청에 함께 전달되는 값"),
+                ("등산 경력", user.experience, "설문 1문항. 안전 여유 폭(부하, 시간, 강도 상한)을 정하는 값 — 경력이 짧을수록 보수적으로 판정"),
                 ("체력", f"환산 {user.load_capacity_km:.1f} km",
                  "설문 2문항. 소화 가능 환산 부하(거리 km + 누적 상승 m / 100)로 해석"),
                 ("선호 난이도", f"{user.pref_difficulty:.1f} / 5",
@@ -70,7 +70,15 @@ def render_request_panel(mountain: dict, user: profile.UserProfile, request: dic
                  "safe_db 등산 세션 실측 계수. est_min = 환산 부하 × 이 값"),
                 ("허용 평균 경사", f"{user.slope_tolerance:.0f} 도",
                  "설문에 없고 대응 이력도 없어 아직 설정값"),
-            ],
+            ]
+            + ([(
+                "일몰까지 남은 시간",
+                (f"{user.sunset_remain_min:.0f}분" if user.sunset_remain_min >= 0
+                 else "일몰 이후 요청"),
+                "요청 시각과 산 좌표로 계산한 일몰(천문 근사식, 오차 약 2분)까지의 여유. "
+                "예상 소요가 이 시간을 넘는 코스는 일몰 전 하산 완료 기준"
+                "(국립공원공단 입산시간지정제 취지)에 따라 순위를 뒤로 내림",
+            )] if user.sunset_remain_min is not None else []),
         ),
     ]
     # 요청 시점 카드와 아이콘은 시나리오 [1]과 완전히 동일 (워치 아이콘 그대로 사용)

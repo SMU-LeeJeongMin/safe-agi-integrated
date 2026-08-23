@@ -20,9 +20,8 @@ PANEL_NAV_LINKS = [
     ("[2] Course Feature Panel", "dto6-feature-panel"),
     ("[3] Official Difficulty Panel", "dto6-official-panel"),
     ("[4] Model Explanation Panel", "dto6-model-panel"),
-    ("[5] What-If Simulating Panel", "dto6-whatif-panel"),
-    ("[6] Course Map Panel", "dto6-map-panel"),
-    ("[7] DTO-6 Output Panel", "dto6-output-panel"),
+    ("[5] Course Map Panel", "dto6-map-panel"),
+    ("[6] DTO-6 Output Panel", "dto6-output-panel"),
 ]
 
 DEFAULT_MOUNTAIN_NAME = "북한산"
@@ -74,29 +73,68 @@ def _render_mountain_picker() -> dict | None:
     return selected
 
 
-def _render_profile_picker() -> str:
-    """사용자 프로필 선택. 산 선택과 동일한 드롭다운 규격"""
-    keys = list(profile.PRESETS.keys())
-    state_key = "dto6_profile_key"
-    if state_key not in st.session_state:
-        st.session_state[state_key] = profile.DEFAULT_PRESET
+def _render_profile_picker() -> profile.UserProfile:
+    """설문 3문항을 문항별 드롭다운으로 직접 선택 (산 선택과 동일한 드롭다운 규격)
 
+    보기 구성은 아이나비 실문항 확정 전 임시이며, 확정 시 profile의
+    EXPERIENCE_OPTIONS, FITNESS_OPTIONS, PREF_OPTIONS 표만 교체하면 됨
+    """
     with st.sidebar.container(key="sb_dto6_profile"):
         st.markdown(
             """
             <div class="sidebar-section-heading">설문 3문항</div>
-            <div class="sidebar-section-caption">요청에 함께 오는 등산 경력, 체력, 선호 난이도</div>
+            <div class="sidebar-section-caption">요청에 함께 오는 응답을 문항별로 선택</div>
             """,
             unsafe_allow_html=True,
         )
+        exp_key = "dto6_survey_experience"
+        fit_key = "dto6_survey_fitness"
+        pref_key = "dto6_survey_pref"
+        knee_key = "dto6_survey_knee"
+        if exp_key not in st.session_state:
+            st.session_state[exp_key] = "1년 이상 3년 미만"
+        if fit_key not in st.session_state:
+            st.session_state[fit_key] = profile.DEFAULT_FITNESS
+        if pref_key not in st.session_state:
+            st.session_state[pref_key] = 3.0
+
         st.selectbox(
-            "사용자 프로필",
-            keys,
-            format_func=lambda key: profile.PRESETS[key].label,
-            label_visibility="collapsed",
-            key=state_key,
+            "등산 경력",
+            list(profile.EXPERIENCE_OPTIONS),
+            key=exp_key,
         )
-    return st.session_state[state_key]
+        st.selectbox(
+            "체력",
+            list(profile.FITNESS_OPTIONS.keys()),
+            key=fit_key,
+        )
+        st.selectbox(
+            "선호 난이도",
+            list(profile.PREF_OPTIONS),
+            format_func=lambda value: profile.PREF_LABELS.get(value, str(value)),
+            key=pref_key,
+        )
+        stairs = st.checkbox("무릎 부담 (계단 밀도 감점 반영)", key=knee_key)
+
+        # 요청 시각 (시연용) — 실제 운영에서는 요청 수신 시각.
+        #   일몰 연동(늦은 요청 → 시간 상한) 시연을 위해 조절 가능하게 둠
+        from datetime import datetime, timedelta, timezone
+
+        kst_now = datetime.now(timezone(timedelta(hours=9)))
+        time_key = "dto6_request_time"
+        st.time_input(
+            "요청 시각 (KST, 시연용)",
+            value=kst_now.time().replace(second=0, microsecond=0),
+            key=time_key,
+            step=900,
+        )
+
+    return profile.from_survey(
+        st.session_state[exp_key],
+        st.session_state[fit_key],
+        float(st.session_state[pref_key]),
+        stairs_sensitive=bool(stairs),
+    )
 
 
 def _render_panel_navigation() -> None:
@@ -119,14 +157,26 @@ def _render_panel_navigation() -> None:
             )
 
 
-def render_dto6_sidebar() -> tuple[dict | None, str]:
+def render_dto6_sidebar() -> tuple[dict | None, "profile.UserProfile"]:
     """DTO-6 사이드바 렌더링.
 
-    반환: (선택된 산 정보 dict 또는 None, 프로필 프리셋 key)
+    반환: (선택된 산 정보 dict 또는 None, 설문 응답으로 만든 사용자 프로필)
     """
     selected = _render_mountain_picker()
     st.sidebar.divider()
-    profile_key = _render_profile_picker()
+    user = _render_profile_picker()
     _render_panel_navigation()
     render_sidebar_links()
-    return selected, profile_key
+    return selected, user
+
+
+def picked_request_time():
+    """사이드바에서 고른 요청 시각을 오늘 날짜의 KST datetime으로 반환"""
+    from datetime import datetime, timedelta, timezone, time as dtime
+
+    kst = timezone(timedelta(hours=9))
+    now = datetime.now(kst)
+    picked = st.session_state.get("dto6_request_time")
+    if isinstance(picked, dtime):
+        return now.replace(hour=picked.hour, minute=picked.minute, second=0, microsecond=0)
+    return now

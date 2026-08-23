@@ -23,7 +23,6 @@ from dto6.request_panel import render_request_panel
 from dto6.feature_engineering_panel import render_feature_panel
 from dto6.official_check_panel import render_official_panel
 from dto6.model_explanation_panel import render_model_panel
-from dto6.whatif_panel import render_whatif_panel
 from dto6.course_map_panel import render_map_panel
 from dto6.output_panel import render_output_panel
 
@@ -36,8 +35,11 @@ def _utc_timestamp() -> str:
 
 
 def _request_time_text() -> str:
-    """[1] 패널 요청 시점 카드 표기 (KST)"""
-    return format_kst(datetime.now(timezone.utc), with_tz=False)
+    """[1] 패널 요청 시점 카드 표기 (KST) — 사이드바에서 고른 요청 시각을 따름"""
+    from dto6.sidebar import picked_request_time
+
+    picked = picked_request_time()
+    return picked.strftime("%Y-%m-%d %H:%M")
 
 
 def _render_hero(mountain: dict | None, user: profile.UserProfile | None) -> None:
@@ -81,8 +83,7 @@ def render_dto6_page() -> None:
         _render_waiting()
         return
 
-    mountain, profile_key = render_dto6_sidebar()
-    user = profile.preset(profile_key)
+    mountain, user = render_dto6_sidebar()
 
     render_anchor("dto6-top")
     _render_hero(mountain, user)
@@ -100,6 +101,20 @@ def render_dto6_page() -> None:
             f"{mountain['mountain_name']}의 코스 경로가 참조표에 없습니다. 다른 산을 선택해 주세요."
         )
         return
+
+    # 일몰 연동: 요청 시각과 산 좌표(첫 코스 입구)로 일몰까지 남은 시간을 산출해
+    #   안전 여유 판정의 시간 하드 컷으로 주입 (일몰 전 하산 완료 — 공단
+    #   입산시간지정제 취지. 일몰 시각은 천문 근사식, 임의 여유 상수 없음)
+    from dataclasses import replace as _replace
+
+    from dto6.sidebar import picked_request_time
+
+    request_kst = picked_request_time()
+    entry = course_ref.course_path(courses[0])
+    if entry:
+        remain = spec.sunset_remain_min(entry[0][1], entry[0][0], request_kst)
+        if remain is not None:
+            user = _replace(user, sunset_remain_min=round(remain, 1))
 
     scored = spec.rank_courses(courses, user, popular_low, popular_high)
     request = spec.build_request(mountain["mountain_id"], mountain["mountain_name"], user)
@@ -122,10 +137,6 @@ def render_dto6_page() -> None:
     render_anchor("dto6-model-panel")
     st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
     render_model_panel(scored, user)
-
-    render_anchor("dto6-whatif-panel")
-    st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)
-    render_whatif_panel(courses, user, popular_low, popular_high)
 
     render_anchor("dto6-map-panel")
     st.markdown(PANEL_GAP_HTML, unsafe_allow_html=True)

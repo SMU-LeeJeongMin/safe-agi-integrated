@@ -65,6 +65,9 @@ class UserProfile:
     minutes_per_load_km: float
     experience: str = "-"
     stairs_sensitive: bool = False
+    # 요청 시각부터 일몰까지 남은 분 (page에서 산 좌표와 요청 시각으로 산출해 주입.
+    #   None이면 일몰 판정 미적용)
+    sunset_remain_min: float | None = None
 
 
 # safe_db 실측 분위수 기반 프리셋 (무릎 부담만 조합 설정)
@@ -118,18 +121,63 @@ PRESETS: dict[str, UserProfile] = {
 
 DEFAULT_PRESET = "weekend"
 
+# ── 설문 3문항 개별 응답 보기 ──────────────────────────────────
+#   사이드바에서 문항별 드롭다운으로 직접 고르는 값.
+#   보기 구성은 아이나비 실문항 확정 전 임시이며, 확정되면 아래 표의
+#   키(보기 문구)만 교체하면 됨. 값은 프리셋과 동일하게 safe_db 실측
+#   분위수에서 유도한 것 (임의 발명값 없음)
+
+# 문항 1. 등산 경력 — spec.EXPERIENCE_SAFETY의 키와 일치해야 함
+EXPERIENCE_OPTIONS: tuple[str, ...] = ("1년 미만", "1년 이상 3년 미만", "3년 이상")
+
+# 문항 2. 체력 — 실측 분위수 3단계 (부하, 확보 시간, 페이스, 허용 경사가 한 벌)
+FITNESS_OPTIONS: dict[str, dict] = {
+    "낮음 (실측 하위 25%)": dict(load_capacity_km=7.9, available_min=96,
+                                minutes_per_load_km=15.5, slope_tolerance=15.0),
+    "보통 (실측 중앙값)": dict(load_capacity_km=11.1, available_min=137,
+                              minutes_per_load_km=11.4, slope_tolerance=22.0),
+    "높음 (실측 상위 25%)": dict(load_capacity_km=15.6, available_min=222,
+                                minutes_per_load_km=9.2, slope_tolerance=32.0),
+}
+DEFAULT_FITNESS = "보통 (실측 중앙값)"
+
+# 문항 3. 선호 난이도 — 규격 difficulty 1~5 등급과 동일 척도
+PREF_OPTIONS: tuple[float, ...] = (1.0, 2.0, 3.0, 4.0, 5.0)
+PREF_LABELS: dict[float, str] = {
+    1.0: "1 (매우 쉬움)", 2.0: "2 (쉬움)", 3.0: "3 (보통)",
+    4.0: "4 (어려움)", 5.0: "5 (매우 어려움)",
+}
+
+
+def from_survey(experience: str, fitness_label: str, pref: float,
+                stairs_sensitive: bool = False) -> UserProfile:
+    """설문 3문항 응답 조합으로 프로필 생성 (사이드바 드롭다운용)"""
+    fit = FITNESS_OPTIONS.get(fitness_label, FITNESS_OPTIONS[DEFAULT_FITNESS])
+    return UserProfile(
+        key="survey",
+        label=f"경력 {experience}, 체력 {fitness_label.split()[0]}, 선호 {pref:.0f}",
+        description="설문 3문항 응답 조합 (문항별 직접 선택)",
+        load_capacity_km=fit["load_capacity_km"],
+        pref_difficulty=float(pref),
+        slope_tolerance=fit["slope_tolerance"],
+        available_min=fit["available_min"],
+        minutes_per_load_km=fit["minutes_per_load_km"],
+        experience=experience,
+        stairs_sensitive=stairs_sensitive,
+    )
+
 # 프리셋 근거 표기 (화면 안내 문구 공용)
 SOURCE_NOTE = (
     "safe_db 등산 세션(exercise_type=22) 4,472건, 2회 이상 산행한 432명의 "
     "사용자 단위 분위수에서 산출한 값입니다. "
     "등산 경력, 체력, 선호 난이도는 요청에 함께 오는 설문 3문항이며 "
-    "여기서는 시연용 조합으로 대신합니다. "
+    "여기서는 문항별 응답을 직접 선택해 재현합니다 (보기 구성은 실문항 확정 전 임시). "
     "허용 평균 경사는 설문에 없고 대응 이력도 없어 아직 설정값입니다."
 )
 
 # 설문 3문항 표기 (요청 스키마 확인 회신 2026-08-19)
 SURVEY_FIELDS: tuple[tuple[str, str, str], ...] = (
-    ("experience", "등산 경력", "설문 1문항. 신규 유저는 이 값으로 추천 근거를 만듦"),
+    ("experience", "등산 경력", "설문 1문항. 안전 여유 폭(부하, 시간, 강도 상한)을 정함 — 경력이 짧을수록 보수적 판정"),
     ("fitness", "체력", "설문 2문항. 소화 가능 환산 부하로 해석"),
     ("preferred_difficulty", "선호 난이도", "설문 3문항. DTO-2 산 difficulty와 대조"),
 )

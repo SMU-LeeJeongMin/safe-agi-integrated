@@ -319,6 +319,78 @@ SAFETY_TIME_RATIO = 1.5   # 예상 소요가 확보 시간의 1.5배 초과면 �
 # 유일한 부하 안전 코스라 1위가 되던 사례로 확인 (2026-08-23)
 SAFETY_DIFF_GAP = 2
 
+# 선호 근접 동급 밴드: 선호와의 등급 차가 이 값 이하면 같은 그룹으로 취급
+#   표기 등급 자체의 산출 오차(공단 실측 등급 대비 MAE 0.21등급, 5분위 경계
+#   ±5% 안에 코스 68%)보다 작은 차이는 선호 차이로 보지 않는다는 논리.
+#   0으로 두면 기존의 엄격한 등급 차 서열로 복귀.
+#   이 밴드가 없으면 등급이 한 칸 다른 고득점 코스가 영구히 밀리는
+#   기아(starvation) 문제가 생김 (2026-08-23 확인)
+DIFF_GAP_BAND = 1
+
+# 등산 경력(설문 1문항) → 안전 여유 폭
+#   경력이 짧을수록 안전 가드를 보수적으로 잡음. 설문 응답이 판단에 직접
+#   들어가는 자리이며, 해석은 "경력 = 위험 대처 여유".
+#   튜플 = (부하 상한 배수, 시간 상한 배수, 허용 강도 초과 등급)
+#   허용 강도 초과 등급: over_grade가 이 값을 넘으면 뒤로.
+#     기본값 1은 기존 동작(선호 +2등급 이상 초과 시 뒤로 = SAFETY_DIFF_GAP)과 동일.
+#     1년 미만은 0 — 선호보다 조금이라도 어려우면 뒤로 (강도축은 안전 직결이라
+#     경력이 길어도 상향 완화하지 않음. 숙련은 부하와 시간 여유만 넓힘)
+EXPERIENCE_SAFETY: dict[str, tuple[float, float, int]] = {
+    "1년 미만": (1.15, 1.3, 0),
+    "1년 이상 3년 미만": (SAFETY_LOAD_RATIO, SAFETY_TIME_RATIO, SAFETY_DIFF_GAP - 1),
+    "3년 이상": (1.4, 1.6, SAFETY_DIFF_GAP - 1),
+}
+
+
+# ── 일몰 연동 (요청 시각 → 시간 상한) ──────────────────────────
+#   기준: "일몰 전 하산 완료" — 국립공원공단 입산시간지정제의 취지.
+#   임의 여유 상수를 두지 않고 일몰 시각 자체를 하드 컷으로 씀 —
+#   예상 소요가 일몰까지 남은 시간을 넘는 코스는 안전 여유 단계에서 뒤로.
+#   일몰 시각은 천문 근사식(Almanac for Computers, NOAA 계열)으로 계산 (오차 약 ±2분)
+
+
+def sunset_minute_kst(lat: float, lon: float, month: int, day: int, year: int) -> float | None:
+    """해당 날짜, 좌표의 일몰 시각 (KST 자정 기준 분). 백야, 극야는 None"""
+    import math
+
+    n = (275 * month) // 9 - ((month + 9) // 12) * (1 + (year - 4 * (year // 4) + 2) // 3) + day - 30
+    lng_hour = lon / 15.0
+    t = n + (18.0 - lng_hour) / 24.0
+    m = 0.9856 * t - 3.289
+    l = (m + 1.916 * math.sin(math.radians(m))
+         + 0.020 * math.sin(math.radians(2 * m)) + 282.634) % 360.0
+    ra = math.degrees(math.atan(0.91764 * math.tan(math.radians(l)))) % 360.0
+    # 적경을 황경과 같은 사분면으로 보정
+    ra += (math.floor(l / 90.0) * 90.0) - (math.floor(ra / 90.0) * 90.0)
+    ra /= 15.0
+    sin_dec = 0.39782 * math.sin(math.radians(l))
+    cos_dec = math.cos(math.asin(sin_dec))
+    # 공식 일몰 정의: 태양 천정각 90.833도 (대기 굴절 포함)
+    cos_h = (math.cos(math.radians(90.833))
+             - sin_dec * math.sin(math.radians(lat))) / (cos_dec * math.cos(math.radians(lat)))
+    if cos_h < -1.0 or cos_h > 1.0:
+        return None
+    h = math.degrees(math.acos(cos_h)) / 15.0
+    ut = (h + ra - 0.06571 * t - 6.622 - lng_hour) % 24.0
+    return ((ut + 9.0) % 24.0) * 60.0
+
+
+def sunset_remain_min(lat: float, lon: float, now_kst) -> float | None:
+    """요청 시각(KST datetime)부터 그날 일몰까지 남은 분. 일몰 이후면 음수"""
+    sunset = sunset_minute_kst(lat, lon, now_kst.month, now_kst.day, now_kst.year)
+    if sunset is None:
+        return None
+    now_min = now_kst.hour * 60.0 + now_kst.minute + now_kst.second / 60.0
+    return sunset - now_min
+
+
+def safety_bounds(user: UserProfile) -> tuple[float, float, int]:
+    """프로필의 경력 응답에 따른 (부하 배수, 시간 배수, 허용 강도 초과 등급)"""
+    return EXPERIENCE_SAFETY.get(
+        str(getattr(user, "experience", "") or ""),
+        (SAFETY_LOAD_RATIO, SAFETY_TIME_RATIO, SAFETY_DIFF_GAP - 1),
+    )
+
 
 def _sub_score(course: dict[str, Any]) -> float:
     """난이도 근접(fit_terrain)을 뺀 나머지 가중합 (합 1로 재정규화)
@@ -339,17 +411,44 @@ def rank_courses(courses: list[dict[str, Any]], user: UserProfile,
     if RANKING_MODE == "difficulty_first":
         capacity = max(1.0, float(user.load_capacity_km))
         available = max(1.0, float(user.available_min))
+        load_ratio, time_ratio, diff_gap_allow = safety_bounds(user)
+
+        sunset_remain = getattr(user, "sunset_remain_min", None)
 
         def key(c: dict[str, Any]):
             over_grade = int(c["difficulty"]) - float(user.pref_difficulty)
-            unsafe = (c["load_km"] > SAFETY_LOAD_RATIO * capacity
-                      or c["est_min"] > SAFETY_TIME_RATIO * available
-                      or over_grade >= SAFETY_DIFF_GAP)
-            gap = abs(over_grade)
-            return (unsafe, gap, -(_sub_score(c) - stairs_penalty(c, user)),
+            # 일몰 하드 컷: 예상 소요가 일몰까지 남은 시간을 넘으면 뒤로
+            #   (일몰 전 하산 완료 — 공단 입산시간지정제 취지. 여유 상수 없음)
+            sunset_over = (max(0.0, float(c["est_min"]) - sunset_remain)
+                           if sunset_remain is not None else 0.0)
+            unsafe = (c["load_km"] > load_ratio * capacity
+                      or c["est_min"] > time_ratio * available
+                      or over_grade > diff_gap_allow
+                      or sunset_over > 0.0)
+            # 선호 근접: 등급 차가 밴드(DIFF_GAP_BAND) 이하면 동급 그룹.
+            #   그룹 안에서는 종합 점수가 순서를 정하므로, 등급이 한 칸 달라도
+            #   체력, 시간, 인기도가 좋은 코스가 올라올 수 있음
+            gap = max(0.0, abs(over_grade) - DIFF_GAP_BAND)
+            # 일몰 초과분은 안전 다음의 최우선 정렬 축 — 전 코스가 초과인 늦은
+            #   요청에서는 초과가 가장 적은(가장 빨리 하산 가능한) 코스가 앞
+            return (unsafe, round(sunset_over, 1), gap,
+                    -(_sub_score(c) - stairs_penalty(c, user)),
                     str(c["course_id"]))
 
         scored.sort(key=key)
+        # 응답 score 순위 정합 보정
+        #   score(항목 가중합)와 정렬 순위(안전, 선호 우선)는 기준이 달라
+        #   크기 순서가 어긋날 수 있음. 앱이 배열 순서 대신 score로 재정렬해도
+        #   추천 순위가 유지되도록, score가 순위를 따라 단조 감소하게 상한 보정.
+        #   보정 전 가중합은 score_raw로 보존 (화면 설명용)
+        previous = None
+        for course in scored:
+            course["score_raw"] = course["score"]
+            capped = round(float(course["score"]), 2)
+            if previous is not None and capped >= previous:
+                capped = max(0.0, round(previous - 0.01, 2))
+            course["score"] = capped
+            previous = capped
     else:
         scored.sort(key=lambda c: (-c["score"], str(c["course_id"])))
     return scored
