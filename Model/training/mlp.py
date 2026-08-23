@@ -1,0 +1,36 @@
+"""
+[MODEL SPEC SIGNATURE]
+파일: Model/training/mlp.py
+작성: 주효준 (B파트/Model) · 2026-08-23 · branch: feat/model-engine-v1
+역할: PyTorch 3헤드 MLP 정의 (risk 4클래스 + e1/e2 회귀)
+입력: window feature 33종 (식별자 7·라벨 6 제외, feature_columns.json 순서)
+출력: risk_level(4클래스) + e1/e2(0~1)
+학습데이터: Input/F1/synth/windows/window_dataset_sample.csv (100,000 windows, 세션단위 분할)
+손실함수: CrossEntropy(class weight) + SmoothL1 — 라벨이 4등급 다중분류이므로 CE 적용
+비고: 규칙 기반 라벨의 학습 기반 근사(distillation 계열). 정본 168컬럼 학습셋 수급 시 재학습 예정.
+"""
+import torch
+import torch.nn as nn
+
+N_RISK_CLASSES = 4
+
+
+class MultiHeadMLP(nn.Module):
+    """공유 trunk(ReLU+Dropout) → head1: risk 4클래스 logits,
+    head2/3: e1/e2 회귀(Sigmoid로 0~1 보장)."""
+
+    def __init__(self, n_features: int, hidden_dim: int = 128,
+                 n_layers: int = 3, dropout: float = 0.2):
+        super().__init__()
+        layers, dim = [], n_features
+        for _ in range(n_layers):
+            layers += [nn.Linear(dim, hidden_dim), nn.ReLU(), nn.Dropout(dropout)]
+            dim = hidden_dim
+        self.trunk = nn.Sequential(*layers)
+        self.head_risk = nn.Linear(dim, N_RISK_CLASSES)
+        self.head_e1 = nn.Sequential(nn.Linear(dim, 1), nn.Sigmoid())
+        self.head_e2 = nn.Sequential(nn.Linear(dim, 1), nn.Sigmoid())
+
+    def forward(self, x: torch.Tensor):
+        h = self.trunk(x)
+        return self.head_risk(h), self.head_e1(h).squeeze(-1), self.head_e2(h).squeeze(-1)
