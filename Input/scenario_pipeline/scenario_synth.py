@@ -30,6 +30,8 @@ scenario_synth.py — 5개 시나리오 통합 세션 합성
 """
 from __future__ import annotations
 import argparse, csv, json, os, sys
+from datetime import date as _date
+
 import numpy as np
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -400,7 +402,7 @@ def _fitness_level(rng, age, past_load):
 
 def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                    data_dir="data", seed=20260804, focus=None, focus_boost=4.0,
-                   sink=None):
+                   sink=None, session_date=None):
     """focus: 발동 시나리오 id 목록(예: ["F3"]). 해당 아키타입 비율을 focus_boost 배로
     올려 **시나리오별 보강 학습셋**을 만든다. 상위 등급 표본이 얇은 문제(F3 즉시 하산
     0.66%)를 클래스 밸런싱으로 풀기 위한 것 — 균형 세션셋과 별도로 생성해 쓴다.
@@ -410,7 +412,13 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
       SessionSource 가 행 스트림을 받기 위한 이음매다. None 이면 종전과 동일하게
       out_csv 에 쓴다 — 기본 경로의 바이트 출력은 변하지 않는다."""
     rng = np.random.default_rng(seed)
+    # 일몰은 날짜의 함수다 — 고정하지 않으면 학습셋이 생성한 날에 매인다.
+    session_date = session_date or F3P.SESSION_DATE
     ctx = A1S.load_geo_context(data_dir)
+    # 활성 일몰 공급자의 등급을 **런타임** 정박점에 심는다.
+    # 정적 ANCHORS 표에만 두면 앵커 게이트가 못 본다(11차에 F3 가 그대로 뚫렸다).
+    ctx.setdefault("anchor_origin", {})["sunset"] = str(
+        KASI.ACTIVE_PROVIDER.anchor_origin)
     trail_lon0 = float(ctx["trail_lon"][0])
     tlat, tlon = ctx["trail_lat"], ctx["trail_lon"]
     trail_arc = _trail_arc_length(tlat, tlon)
@@ -752,8 +760,11 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             # ④ 일몰 정박점 — 공급자 경유(KASI 연결 시 ACTIVE_PROVIDER 만 교체).
             #    아키타입과 무관하게 **현실 범위에서** 뽑는다. 시각은 공유축이므로
             #    여기를 조작해 격리하면 일몰이 정오로 오는 비현실 데이터가 된다.
+            # ⚠️ 날짜를 **명시**한다. 생략하면 공급자가 date.today() 로 떨어져
+            #    학습셋이 생성한 날에 매인다(11차 실측: 두 환경의 첫 어긋난 칸이
+            #    sunset_clock_min 이었다 — 좌표는 같고 날짜만 달랐다).
             dark_eff_clock = KASI.ACTIVE_PROVIDER.dark_eff_clock_min(
-                rng, float(lat[0]), float(lon[0]))
+                rng, float(lat[0]), float(lon[0]), session_date)
             twilight_end_clock = dark_eff_clock + F3P.terrain_shade_min(
                 float(lat[0]), float(lon[0]))
             sunset_clock = twilight_end_clock - F3P.CIVIL_TWILIGHT_MIN
@@ -882,6 +893,7 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             _fp.close()
 
     meta = {"n_sessions": n_sessions, "n_min": n_min, "seed": seed,
+            "session_date": session_date.isoformat(),
             "max_hr_method": A1S.MAX_HR_METHOD,
             "archetype_counts": counts, "param_versions": pv,
             "f3_start_clock_clamped": clamped,
@@ -910,7 +922,16 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
 
 # 시나리오 → 그 시나리오의 판정을 좌우하는 런타임 앵커 키.
 # 이 앵커가 폴백이면 라벨의 근거가 사라지므로 READY 에서 내린다.
-ANCHOR_GATE = {"A5": ("accident_cluster",), "A1": ("hazard_poi",)}
+# ⚠️ [11차] "F3": ("sunset",) 이 없어서 뚫렸다.
+#    작업 PC 의 kasi_sunset.py 가 구버전이라 ACTIVE_PROVIDER 가
+#    PlaceholderSunsetProvider(= **일몰을 대표 범위에서 추첨**)였는데,
+#    파이프라인은 F3 를 '학습 가능' 으로 내보냈다. 게이트가 런타임
+#    anchor_origin 만 보는데 일몰 공급자의 등급은 정적 ANCHORS 표에만
+#    있었기 때문이다 — 즉 **게이트의 시야 밖에 있었다.**
+#    이제 공급자 등급을 런타임 anchor_origin 에 심어(build_sessions 참조)
+#    같은 게이트로 본다. 컬럼이 나온다는 것과 근거가 있다는 것은 다르다.
+ANCHOR_GATE = {"A5": ("accident_cluster",), "A1": ("hazard_poi",),
+               "F3": ("sunset",)}
 
 
 def _scenario_status(emitted_cols, geo_ctx=None):
@@ -975,11 +996,17 @@ def main():
                     help="발동 아키타입을 가중할 시나리오(쉼표구분, 예: F3). "
                          "시나리오별 보강 학습셋용.")
     ap.add_argument("--focus-boost", type=float, default=4.0)
+    ap.add_argument("--date", default=None,
+                    help=f"세션 기준 날짜 YYYY-MM-DD (기본 {F3P.SESSION_DATE}). "
+                         "일몰이 이 날짜의 함수라 바꾸면 학습셋 전체가 바뀝니다.")
     a = ap.parse_args()
     foc = [x.strip() for x in a.focus.split(",") if x.strip()]
+    sdate = _date.fromisoformat(a.date) if a.date else None
     path, meta = build_sessions(a.sessions, a.minutes, a.out, a.data_dir,
-                                a.seed, focus=foc, focus_boost=a.focus_boost)
+                                a.seed, focus=foc, focus_boost=a.focus_boost,
+                                session_date=sdate)
     print(f"wrote {path}")
+    print(f"  세션 기준 날짜: {meta['session_date']} (일몰 정박)")
     print(f"  archetypes: {meta['archetype_counts']}")
     print(f"  학습 가능: {meta['ready_for_training']} / 구조 검증만: {meta['structural_only']}")
     if meta.get("signals_not_emitted"):

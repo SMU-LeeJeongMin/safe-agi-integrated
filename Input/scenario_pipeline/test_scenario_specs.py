@@ -150,6 +150,9 @@ def test_f1_equivalence(baseline_csv, session_csv):
     if not (baseline_csv and os.path.exists(baseline_csv)):
         _check("F1 md5 동치", False, "baseline CSV 없음 — 스킵")
         return
+    if not (session_csv and os.path.exists(session_csv)):
+        _check("F1 md5 동치", False, "세션 CSV 없음 — 스킵")
+        return
     tmp = os.path.join(os.path.dirname(baseline_csv), "_f1_equiv_check.csv")
     eng.build_windows_to_csv(session_csv, tmp, specs=(F1,))
     h_new = hashlib.md5(open(tmp, "rb").read()).hexdigest()
@@ -1036,6 +1039,14 @@ def test_f2_reachability(session_csv):
                abs(got - target) < 5e-3, f"u={u:.4f} → rep={got:.4f}")
 
     # ── 세션 실현 범위 실측 ───────────────────────────────────
+    # ⚠️ conftest 의 session_csv 는 "없으면 None (테스트가 자체 skip)" 이라고
+    #    약속하는데 여기만 지키지 않았다. 세션 CSV 가 없는 환경(새 클론 등)에서
+    #    `TypeError: expected str ... not NoneType` 으로 죽어, 무엇이 없어서
+    #    못 하는지 읽히지 않았다. **없는 것과 틀린 것은 다르게 말해야 한다.**
+    if not (session_csv and os.path.exists(session_csv)):
+        _check("세션 실현 범위 실측", False,
+               "세션 CSV 없음 — 스킵 (scenario_synth.py 를 먼저 실행)")
+        return
     import csv as _csv
     rows = list(_csv.DictReader(open(session_csv, encoding="utf-8")))
     col = lambda k: _np.array([float(r[k]) for r in rows])

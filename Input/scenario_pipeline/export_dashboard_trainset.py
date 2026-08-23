@@ -8,11 +8,23 @@ scenario_synth(통합 세션) + window_features_generic(정답 라벨)을 실행
   out/all_sessions.csv      통합 세션 신호 (시나리오별 분리는 대시보드가 수행)
   out/all_windows_w1.csv    분 단위(window_size=1) 규칙 오라클 정답 라벨
 
-대시보드는 분 단위 라벨만 사용하므로 window_size=1만 내보내 파일 크기 절감.
-전체 윈도우 학습셋(1/3/5/10/13)이 필요하면 window_features_generic을 직접 실행.
+대시보드는 분 단위 라벨만 사용하므로 기본값은 window_size=1 만 내보내
+파일 크기를 줄인다. **모델 학습셋은 전체 창(1/3/5/10/13)이 필요하다** —
+종전에는 그 경로가 주석으로만 있어서(“window_features_generic 을 직접 실행”)
+모델 담당이 스크립트를 우회해 손으로 호출해야 했다. 우회 경로는 산출물
+이름·정박점 각인이 남지 않아 재현이 안 된다. 이제 플래그로 지원한다.
+
+  --windows dashboard  (기본) w1 만 → out/all_windows_w1.csv
+  --windows all                1/3/5/10/13 → out/train_ready.csv
+
+어느 쪽이든 끝에 out/dataset_manifest.json 을 남긴다. **산출물은 자기가 어느
+정박점 위에서 나왔는지 말할 수 있어야 한다** — 11차에 두 환경의 행 수가
+94,147 대 94,007 로 갈렸는데, 각인이 없어 원인을 찾는 데 시간을 썼다
+(원인은 .gitignore 대상인 data/*.json 이 환경마다 다른 것이었다).
 
 사용:
   python export_dashboard_trainset.py --sessions 60 --minutes 45
+  python export_dashboard_trainset.py --sessions 484 --windows all
 """
 from __future__ import annotations
 import argparse
@@ -25,6 +37,7 @@ if _HERE not in sys.path:
 
 import csv
 
+import dataset_manifest as DM
 import window_features_generic as WFG
 from scenario_spec import REGISTRY
 from scenario_synth import build_sessions
@@ -57,30 +70,56 @@ def main():
     ap.add_argument("--minutes", type=int, default=45)
     ap.add_argument("--data-dir", default="data")
     ap.add_argument("--seed", type=int, default=20260804)
+    ap.add_argument("--date", default=None,
+                    help="세션 기준 날짜 YYYY-MM-DD (기본 f3_params.SESSION_DATE)")
     ap.add_argument("--skip-sessions", action="store_true",
                     help="기존 out/all_sessions.csv 재사용 여부")
+    ap.add_argument("--windows", choices=("dashboard", "all"), default="dashboard",
+                    help="dashboard=w1 만(대시보드용) · all=1/3/5/10/13 전체(모델 학습셋)")
     a = ap.parse_args()
 
     sessions_csv = os.path.join(_HERE, "out", "all_sessions.csv")
-    labels_csv = os.path.join(_HERE, "out", "all_windows_w1.csv")
+    labels_csv = os.path.join(_HERE, "out",
+                              "train_ready.csv" if a.windows == "all"
+                              else "all_windows_w1.csv")
 
     if not a.skip_sessions:
+        from datetime import date as _d
         path, meta = build_sessions(a.sessions, a.minutes, sessions_csv,
-                                    os.path.join(_HERE, a.data_dir), a.seed)
-        print(f"세션 산출 완료: {path} (아키타입 {meta['archetype_counts']})")
+                                    os.path.join(_HERE, a.data_dir), a.seed,
+                                    session_date=_d.fromisoformat(a.date) if a.date else None)
+        print(f"세션 산출 완료: {path} (기준일 {meta['session_date']} · "
+              f"아키타입 {meta['archetype_counts']})")
 
-    # 분 단위 라벨만 필요하므로 window_size=1 한정 (엔진 무수정, 크기 절감 목적)
+    # 대시보드는 분 단위만 쓴다 → w1 한정(엔진 무수정, 크기 절감).
+    # 학습셋은 전체 창이 필요하다 → 엔진 기본값 그대로.
     original_sizes = WFG.WINDOW_SIZES
-    WFG.WINDOW_SIZES = [1]
+    if a.windows == "dashboard":
+        WFG.WINDOW_SIZES = [1]
     try:
         wid, dists = WFG.build_windows_to_csv(
             sessions_csv, labels_csv, specs=_attachable_specs(sessions_csv))
     finally:
         WFG.WINDOW_SIZES = original_sizes
 
-    print(f"라벨 산출 완료: {labels_csv} (행 {wid}개)")
+    print(f"라벨 산출 완료: {labels_csv} (행 {wid}개, 창 {sorted(WFG.WINDOW_SIZES) if a.windows == 'all' else [1]})")
     for grade_col, counter in dists.items():
         print(f"  {grade_col}: {dict(counter)}")
+
+    # ── 정박점 각인 ────────────────────────────────────────────
+    out_dir = os.path.join(_HERE, "out")
+    man = DM.build_manifest(data_dir=os.path.join(_HERE, a.data_dir), out_dir=out_dir,
+                            outputs=("all_sessions.csv", os.path.basename(labels_csv)))
+    DM.write_manifest(data_dir=os.path.join(_HERE, a.data_dir), out_dir=out_dir,
+                      outputs=("all_sessions.csv", os.path.basename(labels_csv)))
+    print()
+    DM.print_manifest(man)
+    fb = (man.get("build") or {}).get("anchor_fallback")
+    if fb:
+        print(f"\n⚠️ 폴백 정박점이 있는 환경입니다: {fb}")
+        print("   이 산출물의 행 수·등급 분포를 다른 환경의 값과 직접 비교하지 마십시오.")
+        print("   비교는 out/dataset_manifest.json 을 주고받아 "
+              "`python dataset_manifest.py --verify 상대매니페스트.json` 으로 하십시오.")
 
 
 if __name__ == "__main__":

@@ -135,9 +135,40 @@ def _load_sessions(csv_path, dyn, ctx, specs):
     return sessions, order, meta_of
 
 
-def build_windows_to_csv(csv_path, out_path, specs=(F1,)):
-    """세션별 스트리밍 저장(대규모 OOM 회피). 여러 시나리오 동시 부착."""
+def build_windows_to_csv(csv_path, out_path, specs=(F1,), warn_default_specs=True):
+    """세션별 스트리밍 저장(대규모 OOM 회피). 여러 시나리오 동시 부착.
+
+    ⚠️ specs 기본값은 (F1,) 이다 — **라벨 1종만 붙는다(46컬럼).**
+    세션 CSV 가 9종 전량의 신호를 싣고 있어도 조용히 F1 만 붙이고 끝난다.
+    11차에 모델 담당이 문서의 '직접 호출' 안내를 따라 인자 없이 부르면
+    157컬럼이 말없이 사라지는 상태였다. 기본값을 바꾸면 기존 호출부의
+    산출 바이트가 달라지므로 그대로 두되, **말은 하게 만든다** —
+    세션 CSV 가 더 많은 스펙을 감당할 수 있는데 기본값으로 불렸으면 경고한다.
+
+    전체 라벨이 필요하면 스크립트를 쓰십시오(정박점 각인까지 남는다):
+        python export_dashboard_trainset.py --sessions 484 --windows all
+    """
     specs = list(specs)
+    if warn_default_specs and len(specs) == 1 and specs[0] is F1:
+        try:
+            import csv as _csv
+            with open(csv_path, encoding="utf-8") as _fp:
+                _hdr = set(_csv.DictReader(_fp).fieldnames or [])
+            from scenario_spec import REGISTRY as _REG
+            _more = []
+            for _sid, _sp in _REG.items():
+                if _sid == "F1":
+                    continue
+                _d, _c = _sp.signals()
+                if all(nm in _hdr for nm in list(_d) + list(_c)):
+                    _more.append(_sid)
+            if _more:
+                print(f"⚠️ specs 기본값(F1 단독)으로 호출됐습니다. 이 세션 CSV 는 "
+                      f"{_more} 라벨도 붙일 수 있는데 **빠집니다.**\n"
+                      f"   전체가 필요하면: python export_dashboard_trainset.py "
+                      f"--sessions <N> --windows all")
+        except Exception:
+            pass
     dyn, ctx = resolve_signals(specs)
     sessions, order, meta_of = _load_sessions(csv_path, dyn, ctx, specs)
 

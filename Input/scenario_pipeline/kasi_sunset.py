@@ -211,7 +211,94 @@ class KasiSunsetProvider(SunsetProvider):
 
 
 # 현재 활성 공급자 — **정박점 교체 지점**
-ACTIVE_PROVIDER = PlaceholderSunsetProvider()
+class SolarSunsetProvider(SunsetProvider):
+    """천문 계산(NOAA Solar Calculator). **API 키가 필요 없다.**
+
+    일몰 시각은 좌표·날짜만 있으면 계산되는 값이다. KASI API 는 그 계산을
+    대신 해 주는 서비스이지 관측값이 아니다 — 같은 천문 알고리즘을 쓴다.
+    그래서 키가 없다고 `PLACEHOLDER`(대표 범위 추첨)로 떨어질 이유가 없다.
+
+    등급은 `OFFICIAL_DERIVED` 다. 공식 관측이 아니라 **공인 공식의 유도값**이고,
+    NOAA 알고리즘의 오차는 위도 72도 이내에서 약 ±1분이다(우리 대상 33~38도).
+
+    KASI 와 대조하려면 `KasiSunsetProvider` 를 켜서 같은 좌표·날짜로 비교한다.
+    두 값이 몇 분 이상 갈라지면 이 구현을 의심할 것.
+
+    ⚠️ 시민박명 종료는 태양 고도 −6도 시각을 **직접 계산**한다.
+       PlaceholderSunsetProvider 처럼 일몰+상수로 근사하지 않는다.
+    """
+
+    anchor_origin = ("OFFICIAL_DERIVED:NOAA Solar Calculator "
+                     "(좌표·날짜에서 계산 · API 키 불필요 · 오차 약 ±1분)")
+
+    KST_OFFSET_MIN = 9 * 60
+
+    @staticmethod
+    def _event_clock_min(lat, lon, date, altitude_deg):
+        """태양이 `altitude_deg` 를 지나 지는 시각(KST 자정 기준 분).
+
+        NOAA / Wikipedia 'Sunrise equation' 표준 절차를 그대로 따른다.
+
+        ⚠️ **J2000 기준점 2451545.0 은 2000-01-01 12:00 UTC** 다(정오).
+           자정 기준 일수를 그대로 넣으면 정확히 12시간 어긋난다 —
+           1회차에 서울 일몰이 07:15 로 나왔다(실제 19:16).
+
+        극야·백야에서는 해가 그 고도를 지나지 않으므로 None 을 돌려준다
+        (우리 대상 위도 33~38도 에서는 발생하지 않는다).
+        """
+        import math
+        from datetime import date as _date
+        d = date or _date.today()
+
+        n_days = d.toordinal() - _date(2000, 1, 1).toordinal()
+        # J(해당일 00:00 UTC) = 2451544.5 + n_days → 평균 태양시 보정
+        n = math.ceil(n_days - 0.5 + 0.0008)
+        J_star = n - lon / 360.0
+
+        M = math.radians((357.5291 + 0.98560028 * J_star) % 360.0)
+        C = (1.9148 * math.sin(M) + 0.0200 * math.sin(2 * M)
+             + 0.0003 * math.sin(3 * M))
+        lam = math.radians((math.degrees(M) + C + 180.0 + 102.9372) % 360.0)
+
+        J_transit = (2451545.0 + J_star
+                     + 0.0053 * math.sin(M) - 0.0069 * math.sin(2 * lam))
+        dec = math.asin(math.sin(lam) * math.sin(math.radians(23.4397)))
+
+        phi = math.radians(lat)
+        cos_w = ((math.sin(math.radians(altitude_deg))
+                  - math.sin(phi) * math.sin(dec))
+                 / (math.cos(phi) * math.cos(dec)))
+        if not -1.0 <= cos_w <= 1.0:
+            return None
+        w_deg = math.degrees(math.acos(cos_w))
+
+        J_set = J_transit + w_deg / 360.0
+        # JD 소수부 0.0 = 정오. 하루 중 시각은 (JD + 0.5) 의 소수부다.
+        utc_min = ((J_set + 0.5) % 1.0) * 1440.0
+        return (utc_min + SolarSunsetProvider.KST_OFFSET_MIN) % 1440.0
+
+    def sunset_clock_min(self, rng, lat, lon, date=None):
+        # -0.833도 = 태양 원반 반지름 + 대기 굴절 (일몰의 표준 정의)
+        v = self._event_clock_min(lat, lon, date, -0.833)
+        if v is None:
+            import f3_params as F3P
+            return float(rng.uniform(*F3P.SUNSET_CLOCK_MIN_RANGE))
+        return float(v)
+
+    def twilight_end_clock_min(self, rng, lat, lon, date=None):
+        v = self._event_clock_min(lat, lon, date, -6.0)   # 시민박명 종료
+        if v is None:
+            import f3_params as F3P
+            return self.sunset_clock_min(rng, lat, lon, date) + F3P.CIVIL_TWILIGHT_MIN
+        return float(v)
+
+
+# 기본 공급자 — 천문 계산. KASI 키가 있으면 KasiSunsetProvider 로 바꾼다.
+#
+# 종전 기본값은 PlaceholderSunsetProvider(대표 범위 추첨)였다. 키가 없다는
+# 이유로 **계산되는 값을 추첨하고 있었다.** F3 의 min_to_sunset·
+# sunset_margin_min 이 그것 때문에 정박점 없는 신호였다.
+ACTIVE_PROVIDER = SolarSunsetProvider()
 
 
 # ══════════════════════════════════════════════════════════
