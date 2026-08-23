@@ -34,8 +34,14 @@ NULL·"null"·센서 0 값은 유효값으로 새면 안 되고, 특히 0 bpm �
 
 | 소스 | 상태 | 방출 |
 |---|---|---|
-| `SynthSessionSource` | 가동 | 57컬럼 전량 |
-| `DbSessionSource` | **미구현** | 그룹 A+B 12신호 예정 (P2) |
+| `SynthSessionSource` | 가동 | 57컬럼 전량 · 9종 READY 6 |
+| `DbSessionSource` | **가동 (P2)** | 28컬럼(신호 16) · **F1 READY** |
+
+`DbSessionSource` 는 정박점 상태를 런타임에 읽어 방출 집합을 정한다. 현재 데이터
+기준으로 F1 의 요구 신호 9종이 전부 나오므로 **실 DB 세션으로 F1 학습셋을 만들 수
+있다.** 나머지 8종은 공간·시간 신호가 모자라 자동 강등된다 — 그게 정상이다.
+
+러너: `python run_db_sessions.py`
 """
 from __future__ import annotations
 
@@ -117,41 +123,222 @@ class SynthSessionSource(SessionSource):
 
 
 class DbSessionSource(SessionSource):
-    """safe_db 실측 세션 → 57컬럼 중 산출 가능한 것만 방출. **P2 미구현.**
+    """safe_db 실측 세션 → 57컬럼 중 **산출 가능한 것만** 방출한다.
 
-    구현 시 방출 예정 (설계안 §5 그룹 A+B — 공식·정박점이 모두 확보된 12신호):
+    ## 재사용 원칙 — 새로 만들지 않는다
 
-      그룹 A (DB read 만 붙이면)
-        clock_min · hour_of_day · cumulative_min · past_load
-        · altitude_m · descent_speed_mpm
-      그룹 B (DB + 확보된 정박점, derive.a1_spatial / a5_cluster 재사용)
-        dist_to_hazard_m · approaching_flag · accident_density
-        · dist_to_accident_cluster_m · accident_cluster_density
-        · accident_severity
+      db_adapter.load_session   실 DB read + 세션 길이 상한
+      run_features_db.run       기상·baseline·프로필 결정 + build_from_series
+      derive.a1_spatial         공간 신호 (합성 경로와 같은 함수)
+      derive.nearest_cluster    실좌표 최근접 클러스터
 
-    나머지 35 신호는 **방출하지 않는다** — 스키마 미확인(그룹 C) ·
-    정박점 파일 부재(D) · 외부 조달 대기(E) · 구조적 불가(F).
-    그 결과 `status()` 가 대부분의 시나리오를 `signals_not_emitted` 로
-    분리하는 것이 **정상 동작**이다. 억지로 채우지 말 것.
+    F1 의 1분 집계·보간·GPS속도·과부하 판정은 이미 검증된 경로다. 여기서 다시
+    쓰지 않고 그대로 통과시킨다.
 
-    선결 조건: `python Input/anchors/db_probe.py` 로 스키마를 확정할 것.
-    컬럼명을 추측해 쿼리를 쓰면 반드시 틀린다 — `poi_1961.dbf` 의
-    `XCRD` 가 위도였던 건이 그 선례다.
+    ## 🔴 정박점 런타임 게이팅 — 이 클래스의 핵심
+
+    **정박점이 폴백이면 그 신호를 방출하지 않는다.** 컬럼을 만들어 놓고 값만
+    합성으로 채우면 `_scenario_status` 가 그 시나리오를 READY 로 통과시킨다 —
+    10차에 잡은 '앵커 없이 MEASURED 라고 말한다' 와 같은 사고다.
+
+    현재 데이터 기준 방출/미방출:
+
+      ✅ hazard_poi   있음   → dist_to_hazard_m · approaching_flag
+      ✅ cluster      MEASURED → dist_to_accident_cluster_m · accident_cluster_density
+                                · accident_severity
+      ❌ trail        PLACEHOLDER (합성 능선) → off_trail_dist_m 미방출
+      ❌ accident     PLACEHOLDER (합성 산포) → accident_density 미방출
+      ❌ age_risk     PLACEHOLDER            → age_risk_weight 미방출
+      ❌ altitude     **DB 에 컬럼 자체가 없음** → altitude_m · slope_deg 미방출
+
+    activity_samples 는 acc_x/y/z 와 gps_lat/lon 만 있고 **고도 컬럼이 없다**
+    (2026-08-23 스키마 조사). 그래서 경사·고도 축은 DB 만으로 만들 수 없다.
+
+    ## label_origin 이 처음으로 의미를 갖는다
+
+    합성 경로는 전 행에 "SCENARIO_VIRTUAL" 을 박는다. 실측 행은 "MEASURED" 다.
+    두 소스가 섞인 학습셋에서 이 컬럼으로 갈라낼 수 있다.
     """
 
     source_id = "db"
 
-    def __init__(self, engine, session_ids):
+    # 항상 방출 (F1 검증 경로가 만드는 것 + 시각)
+    _BASE_META = ["session_id", "minute_idx", "persona_name", "age", "gender",
+                  "situation", "active_scenario", "user_lat", "user_lon",
+                  "label_origin", "param_versions", "clock_min"]
+    _BASE_DYN = ["hr_mean_bpm", "hr_ratio_maxhr", "hr_z_personal",
+                 "spo2_min_pct", "steps_1min", "speed_mean_mpm",
+                 "descent_speed_mpm"]
+    _BASE_CTX = ["cumulative_min", "heat_index", "accident_prior", "hour_of_day"]
+
+    # 정박점 → 그 정박점이 있어야만 방출되는 신호
+    _GATED = {
+        "hazard_poi": ["dist_to_hazard_m", "approaching_flag"],
+        "accident_cluster": ["dist_to_accident_cluster_m",
+                             "accident_cluster_density", "accident_severity"],
+        "trail": ["off_trail_dist_m"],
+        "accident": ["accident_density"],
+        "age_risk": ["age_risk_weight"],
+    }
+
+    def __init__(self, engine, session_ids, *, data_dir="data",
+                 heatwave_date="2023-08-04", weather_hour=14):
         self.engine = engine
         self.session_ids = list(session_ids)
+        self.data_dir = data_dir
+        self.heatwave_date = heatwave_date
+        self.weather_hour = weather_hour
+        self._ctx = None
+        self._gates = None
+
+    # ── 정박점 상태 ────────────────────────────────────────
+    def geo_context(self):
+        """load_geo_context 를 1회 적재하고 캐시한다."""
+        if self._ctx is None:
+            import a1_session_synth as A1S
+            self._ctx = A1S.load_geo_context(self.data_dir)
+        return self._ctx
+
+    @staticmethod
+    def _anchor_ok(origin):
+        """폴백이면 False. PLACEHOLDER·PENDING 접두가 판정 기준이다
+        (_scenario_status 의 ANCHOR_GATE 와 같은 규약)."""
+        return not str(origin or "").startswith(("PLACEHOLDER", "PENDING"))
+
+    def gates(self):
+        """정박점별 방출 여부. {정박점키: bool}"""
+        if self._gates is None:
+            ao = self.geo_context().get("anchor_origin", {})
+            self._gates = {k: self._anchor_ok(ao.get(k)) for k in self._GATED}
+        return self._gates
 
     def emitted_cols(self):
-        raise NotImplementedError(
-            "DbSessionSource 미구현 (P2). 선결: Input/anchors/db_probe.py 로 "
-            "activity_samples 가속도·고도 컬럼과 trail_links 구조를 확정할 것.")
+        cols = list(self._BASE_META) + list(self._BASE_DYN) + list(self._BASE_CTX)
+        for key, sigs in self._GATED.items():
+            if self.gates().get(key):
+                cols += sigs
+        return cols
 
+    def gate_report(self):
+        """무엇을 왜 못 냈는지. meta 에 실어 조용한 누락을 막는다."""
+        ao = self.geo_context().get("anchor_origin", {})
+        return {k: {"emitted": bool(self.gates().get(k)),
+                    "signals": v,
+                    "anchor_origin": str(ao.get(k))}
+                for k, v in self._GATED.items()}
+
+    # ── 순수부 — DB 없이 테스트 가능 ────────────────────────
+    def rows_from_f1(self, session_id, f1_rows, meta):
+        """F1 23컬럼 행 + 세션 meta → 세션 CSV 행.
+
+        **DB 를 건드리지 않는다.** 인자만 주면 도는 순수 함수라
+        test_db_session_source 가 합성 입력으로 검증한다.
+        """
+        import numpy as np
+        import derive as D
+        import a5_params as A5P
+        from features.resample import KST
+
+        if not f1_rows:
+            return []
+        ctx, g = self.geo_context(), self.gates()
+        lat = np.array([r["user_lat"] for r in f1_rows], float)
+        lon = np.array([r["user_lon"] for r in f1_rows], float)
+
+        # 공간 신호 — 정박점이 있는 것만
+        spatial = {}
+        if g.get("hazard_poi"):
+            a1 = D.a1_spatial(
+                lat, lon, np.zeros(len(lat)),          # 고도 없음 → slope 는 미방출
+                hz_lat=ctx["hz_lat"], hz_lon=ctx["hz_lon"], hz_type=ctx["hz_type"],
+                trail_lat=ctx["trail_lat"], trail_lon=ctx["trail_lon"],
+                acc_lat=ctx["acc_lat"], acc_lon=ctx["acc_lon"],
+                age=0, age_risk_table=ctx.get("age_risk_table"),
+                acc_radius_m=200.0, acc_density_cap=ctx.get("acc_density_cap") or 19.0)
+            spatial["dist_to_hazard_m"] = a1["dist_to_hazard_m"]
+            spatial["approaching_flag"] = a1["approaching_flag"]
+            if g.get("trail"):
+                spatial["off_trail_dist_m"] = a1["off_trail_dist_m"]
+            if g.get("accident"):
+                spatial["accident_density"] = a1["accident_density"]
+        if g.get("accident_cluster"):
+            nc = D.nearest_cluster(lat, lon, ctx.get("cl_geo"), ctx.get("cl_joint"),
+                                   r_outer=A5P.R_CLUSTER_OUTER)
+            if nc is not None:
+                spatial["dist_to_accident_cluster_m"] = nc[0]
+                spatial["accident_cluster_density"] = nc[1]
+                spatial["accident_severity"] = nc[2]
+
+        # 하산 속도 — 합성과 같은 함수
+        speed = np.array([r["speed_mean_mpm"] for r in f1_rows], float)
+        desc_speed, _ = D.observed_descent_speed(speed, window_min=3)
+
+        cols = set(self.emitted_cols())
+        age_group = str(meta.get("age_group") or "")
+        age_num = int(age_group[:2]) + 5 if age_group[:2].isdigit() else 0
+        pname = f"db_{str(session_id)[:8]}"
+        pv = f"db-source|span={meta.get('span_policy', {}).get('action', '?')}"
+
+        out = []
+        for i, r in enumerate(f1_rows):
+            ts = r["ts"]                                   # UTC aware (to_utc 통과)
+            loc = ts.astimezone(KST)                       # 시각축은 현지시각
+            row = {
+                "session_id": session_id, "minute_idx": i,
+                "persona_name": pname, "age": age_num,
+                "gender": r.get("gender", ""), "situation": "real",
+                "active_scenario": "none",
+                "user_lat": r["user_lat"], "user_lon": r["user_lon"],
+                "label_origin": "MEASURED",                # 합성은 SCENARIO_VIRTUAL
+                "param_versions": pv,
+                "clock_min": round(loc.hour * 60.0 + loc.minute, 1),
+                "hour_of_day": loc.hour,
+                "hr_mean_bpm": r["hr_mean_bpm"], "hr_ratio_maxhr": r["hr_ratio_maxhr"],
+                "hr_z_personal": r["hr_z_personal"], "spo2_min_pct": r["spo2_min_pct"],
+                "steps_1min": r["steps_1min"], "speed_mean_mpm": r["speed_mean_mpm"],
+                "descent_speed_mpm": round(float(desc_speed[i]), 2),
+                "cumulative_min": r["cumulative_min"], "heat_index": r["heat_index"],
+                "accident_prior": r["accident_prior"],
+            }
+            for k, arr in spatial.items():
+                row[k] = round(float(arr[i]), 4)
+            out.append({k: v for k, v in row.items() if k in cols})
+        return out
+
+    # ── DB 경로 ────────────────────────────────────────────
     def stream(self, emit):
-        raise NotImplementedError(self.emitted_cols.__doc__ or "P2 미구현")
+        from run_features_db import run
+        done, skipped = [], []
+        for sid in self.session_ids:
+            try:
+                f1_rows, report = run(self.engine, sid,
+                                      heatwave_date=self.heatwave_date,
+                                      weather_hour=self.weather_hour)
+            except Exception as e:                     # 세션 하나가 전체를 막지 않게
+                skipped.append({"session_id": sid, "reason": f"{type(e).__name__}: {e}"[:160]})
+                continue
+            if not f1_rows:
+                skipped.append({"session_id": sid, "reason": "F1 행 0개 (신호 없음)"})
+                continue
+            meta = {"age_group": report["profile"]["age_group"],
+                    "span_policy": report.get("span_policy", {})}
+            rows = self.rows_from_f1(sid, f1_rows, meta)
+            for r in rows:
+                emit(r)
+            done.append({"session_id": sid, "n_rows": len(rows),
+                         "baseline_source": report.get("baseline_source"),
+                         "signal_counts": report.get("signal_counts")})
+        return {
+            "source": self.source_id,
+            "n_sessions_requested": len(self.session_ids),
+            "n_sessions_emitted": len(done),
+            "sessions": done, "skipped": skipped,
+            "emitted_cols": self.emitted_cols(),
+            "anchor_gates": self.gate_report(),
+            "anchor_runtime": dict(self.geo_context().get("anchor_origin") or {}),
+            "note": ("정박점이 폴백인 신호는 방출하지 않았다. "
+                     "_scenario_status 가 그만큼 READY 를 자동 강등한다."),
+        }
 
 
 def get_source(kind="synth", **kw) -> SessionSource:

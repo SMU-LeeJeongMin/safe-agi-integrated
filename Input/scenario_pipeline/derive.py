@@ -142,6 +142,40 @@ def a5_cluster(lat, lon, cluster_lat, cluster_lon,
             "accident_severity": np.where(in_range, severity_attr, 0.0)}
 
 
+def nearest_cluster(lat, lon, cl_geo, cl_joint, *, r_outer):
+    """실좌표 궤적 → **최근접** 사고 클러스터의 속성. (실데이터 전용)
+
+    합성 경로는 클러스터를 *추첨*해 그 좌표로 프레임을 옮긴다(A5 아키타입).
+    실데이터는 궤적이 이미 실좌표에 있으므로 옮길 것이 없다 — 대신 **가장 가까운
+    클러스터를 찾는다.** 같은 신호를 만드는 두 방식이고, 이쪽이 실측 의미다.
+
+    cl_geo 와 cl_joint 는 **같은 인덱스**로 정렬돼 있어야 한다(속성-위치 결합 보존).
+    합성 쪽 sample_cluster_full 이 같은 불변식을 쓴다.
+
+    반환: (dist_m, density, severity) — 반경 밖이면 속성은 0 으로 게이팅한다
+          (a5_cluster 와 동일한 규약: 속성은 '근접한 클러스터의 것'이다).
+    """
+    if not cl_geo or not cl_joint:
+        return None
+    clat = np.array([g[0] for g in cl_geo], float)
+    clon = np.array([g[1] for g in cl_geo], float)
+    ok = ~(np.isnan(clat) | np.isnan(clon))
+    if not ok.any():
+        return None
+    idx = np.where(ok)[0]
+    lat = np.asarray(lat, float); lon = np.asarray(lon, float)
+    # 분(minute)마다 최근접 클러스터를 따로 찾는다 — 긴 궤적은 이동 중 바뀔 수 있다.
+    d_all = np.stack([haversine_m(lat, lon,
+                                  np.full(len(lat), clat[i]),
+                                  np.full(len(lon), clon[i])) for i in idx], axis=0)
+    j = np.argmin(d_all, axis=0)
+    dist = d_all[j, np.arange(len(lat))]
+    dens = np.array([cl_joint[idx[k]][0] for k in j], float)
+    sev = np.array([cl_joint[idx[k]][1] for k in j], float)
+    in_range = dist <= r_outer
+    return dist, np.where(in_range, dens, 0.0), np.where(in_range, sev, 0.0)
+
+
 # ══════════════════════════════════════════════════════════════
 #  E1 · 충격 래치
 # ══════════════════════════════════════════════════════════════
