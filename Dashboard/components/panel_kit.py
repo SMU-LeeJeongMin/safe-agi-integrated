@@ -491,6 +491,10 @@ def render_location_map(
     """
     map_df = pd.DataFrame(points)
 
+    # height 미지정 시 kwargs 자체를 생략 (신버전 Streamlit이 height=None을 거부하므로,
+    # 값이 있을 때만 전달해 구버전과 신버전 모두에서 기본 높이로 동작하게 하는 처리)
+    _height_kw = {"height": int(height)} if height else {}
+
     if legend:
         def _legend_marker(dot_class: str) -> str:
             # "icon:<색상>:<문자>" 형식이면 색 문자를 마커로 사용 (예: "icon:#1f7a5a:▲")
@@ -665,7 +669,7 @@ def render_location_map(
                 event = st.pydeck_chart(
                     deck,
                     use_container_width=True,
-                    height=height if height else None,
+                    **_height_kw,
                     on_select="rerun",
                     selection_mode="single-object",
                     key=select_key,
@@ -682,7 +686,7 @@ def render_location_map(
                             continue
             except TypeError:
                 # 구버전 Streamlit: 클릭 연동 없이 표시만 수행
-                st.pydeck_chart(deck, use_container_width=True, height=height if height else None)
+                st.pydeck_chart(deck, use_container_width=True, **_height_kw)
             return None
         if stable_key:
             # key를 주면 부분 갱신 때 요소가 재생성되지 않아 지도가 덜 깜빡임
@@ -690,7 +694,7 @@ def render_location_map(
                 st.pydeck_chart(
                     deck,
                     use_container_width=True,
-                    height=height if height else None,
+                    **_height_kw,
                     key=stable_key,
                 )
                 return None
@@ -699,7 +703,7 @@ def render_location_map(
         st.pydeck_chart(
             deck,
             use_container_width=True,
-            height=height if height else None,
+            **_height_kw,
         )
         return None
     except Exception:
@@ -717,7 +721,7 @@ def render_location_map(
                 for p in points
             ]
         )
-        st.map(fallback, latitude="lat", longitude="lon", color="color", size="size", height=height)
+        st.map(fallback, latitude="lat", longitude="lon", color="color", size="size", **_height_kw)
         return None
 
 

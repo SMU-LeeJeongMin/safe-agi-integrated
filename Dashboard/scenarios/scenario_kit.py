@@ -82,6 +82,11 @@ class MapTarget:
     label: str
     radius_column: str | None = None
     pending_note: str | None = None
+    # 실측 앵커 대조 종류 ("hazard" = 위험 POI, "cluster" = 사고 클러스터 중심).
+    # Input 갱신(2026-08-23)으로 앵커가 실측 좌표가 되어, 파이프라인 거리와
+    # 앵커 좌표를 대조해 거리가 일치하는 지점을 특정할 수 있게 됨.
+    # None이거나 대조 실패 시 기존 원 표시로 동작
+    anchor_kind: str | None = None
 
 
 @dataclass
@@ -356,9 +361,10 @@ def render_story_card(story: dict[str, Any], label: str, tone_index: int) -> Non
     )
     # 어떤 점수인지 시나리오가 지정한 이름으로 표기 (예: 위험 점수, 코스 부담 점수)
     score_name = str(story.get("score_name", "위험 점수"))
-    # conclusion은 시나리오가 만들지 않을 수도 있으므로 있을 때만 그림
-    conclusion = str(story.get("conclusion") or "")
-    conclusion_html = f'<div class="story-conclusion">{conclusion}</div>' if conclusion else ""
+    # 기여도 막대 아래 결론 한 줄("가장 큰 몫은 ...")은 막대와 점수 표기가
+    # 같은 정보를 이미 담고 있어 중복이라 표기하지 않음 (2026-08-23)
+    # 시나리오별 conclusion 문자열 자체는 유지 — 되살릴 때 이 줄만 복원
+    conclusion_html = ""
     st.markdown(
         (
             '<div class="panel-subsection story-subsection">'
@@ -1277,6 +1283,60 @@ _CIRCLE_SCREEN_RATIO = 0.6
 _DEFAULT_ZOOM = 13.25
 
 
+@st.cache_resource(show_spinner=False)
+def _geo_anchors(kind: str) -> list[dict[str, Any]]:
+    """실측 지오 앵커 적재 (Input 산출물. 없으면 빈 목록 — 원 표시로 동작)
+
+    hazard   Input/scenario_pipeline/data/hazard_poi.json (실측 위험 POI 43점)
+    cluster  Input/scenario_pipeline/data/accident_cluster_anchor.json joint의
+             클러스터 중심 좌표 (DBSCAN 439개)
+    """
+    import json
+
+    from core.registry import REPO_ROOT
+
+    base = REPO_ROOT / "Input" / "scenario_pipeline" / "data"
+    try:
+        if kind == "hazard":
+            with open(base / "hazard_poi.json", encoding="utf-8") as fh:
+                rows = json.load(fh)
+            return [{"lat": float(r["lat"]), "lon": float(r["lon"]),
+                     "name": str(r.get("poi_name") or r.get("hazard_type") or "위험 지점")}
+                    for r in rows]
+        if kind == "cluster":
+            with open(base / "accident_cluster_anchor.json", encoding="utf-8") as fh:
+                data = json.load(fh)
+            return [{"lat": float(r["center_lat"]), "lon": float(r["center_lon"]),
+                     "name": "사고 다발 구역 중심"}
+                    for r in data.get("joint", [])
+                    if r.get("center_lat") is not None]
+    except Exception:
+        return []
+    return []
+
+
+def _resolve_anchor_point(kind: str, user_lat: float, user_lon: float,
+                          distance_m: float) -> dict[str, Any] | None:
+    """파이프라인 거리와 실측 앵커 좌표를 대조해 대상 지점을 특정
+
+    사용자 위치에서 각 앵커까지의 거리를 재고, 파이프라인이 준 거리와의
+    차이가 허용 오차(30m 또는 거리의 15% 중 큰 값) 이내인 최적 지점을 반환.
+    세션이 실측 앵커 기준으로 합성되므로 일치하는 지점이 곧 그 대상임.
+    일치가 없으면 None (기존 원 표시 유지)
+    """
+    from core.poi_ref import haversine_m
+
+    best, best_gap = None, float("inf")
+    for point in _geo_anchors(kind):
+        gap = abs(haversine_m(user_lat, user_lon, point["lat"], point["lon"]) - distance_m)
+        if gap < best_gap:
+            best, best_gap = point, gap
+    tolerance = max(30.0, distance_m * 0.15)
+    if best is not None and best_gap <= tolerance:
+        return {**best, "gap_m": best_gap}
+    return None
+
+
 def zoom_for_radius(lat: float, radius_m: float) -> float:
     """반경 원이 지도 폭의 약 60%를 차지하도록 줌 레벨을 산출한다.
 
@@ -1328,7 +1388,38 @@ def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_
         )
         return
 
+    # 실측 앵커 대조 — 성공하면 원 대신 실제 지점을 찍음
+    resolved = (_resolve_anchor_point(target.anchor_kind, user_lat, user_lon, distance)
+                if target.anchor_kind else None)
+
     render_subsection(f"현재 위치 (user_location)와 {target.label}까지 거리")
+    if resolved:
+        st.markdown(
+            (
+                '<div class="panel-description">'
+                f'현재 위치에서 {escape(target.label)}까지의 실제 거리는 {distance:,.0f} m입니다. '
+                '세션이 실측 앵커 좌표 기준으로 생성되므로, 그 거리와 일치하는 앵커 지점'
+                f'(대조 오차 {resolved["gap_m"]:,.0f} m)을 실제 지점으로 표시합니다.'
+                '</div>'
+            ),
+            unsafe_allow_html=True,
+        )
+        render_location_map(
+            points=[
+                {"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"},
+                {"lat": resolved["lat"], "lon": resolved["lon"], "label": "",
+                 "kind": "hazard", "marker": "▲", "color": [200, 62, 62, 235],
+                 "tooltip": (f"{target.label} — {resolved['name']}, "
+                             f"{distance:,.0f} m (대조 오차 {resolved['gap_m']:,.0f} m)")},
+            ],
+            zoom=zoom_for_radius(user_lat, distance),
+            legend=[
+                ("dot-blue", "현재 위치"),
+                ("icon:#c83e3e:▲", f"{target.label} {resolved['name']} ({distance:,.0f} m, 실측 앵커)"),
+            ],
+        )
+        return
+
     st.markdown(
         (
             '<div class="panel-description">'
