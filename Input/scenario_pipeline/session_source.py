@@ -192,6 +192,7 @@ class DbSessionSource(SessionSource):
         self._hz_mtn = None                 # hazard_mountains() 캐시
         self._grid = None                   # trail_grid() 캐시
         self._grid_low = []                 # 표본 얇은 산
+        self._off_trail_summary = {}        # 세션별 실측 off_trail 요약
         self.data_dir = data_dir
         self.heatwave_date = heatwave_date
         self.weather_hour = weather_hour
@@ -430,9 +431,20 @@ class DbSessionSource(SessionSource):
                 cells = next(iter(gd.values()))   # 산 미지정 + 격자 1개면 그것
             if cells is None:
                 spatial["off_trail_dist_m"] = np.full(len(lat), np.nan)
+                self._off_trail_summary[session_id] = {
+                    "mountain": mtn, "status": "NO_GRID"}
             else:
-                spatial["off_trail_dist_m"] = D.nearest_cell_dist_m(
-                    lat, lon, cells[0], cells[1])
+                ot = D.nearest_cell_dist_m(lat, lon, cells[0], cells[1])
+                spatial["off_trail_dist_m"] = ot
+                # 이 세션의 궤적이 실제로 격자 위에 있었는가 — 매 실행 기록.
+                self._off_trail_summary[session_id] = {
+                    "mountain": mtn,
+                    "p50_m": round(float(np.percentile(ot, 50)), 1),
+                    "p95_m": round(float(np.percentile(ot, 95)), 1),
+                    "max_m": round(float(ot.max()), 1),
+                    # 등산로 위로 볼 수 있는 폭(격자 10m + GPS 오차) 안에 든 비율
+                    "on_trail_pct": round(100.0 * float((ot <= 30.0).mean()), 1),
+                }
         if g.get("accident_cluster"):
             nc = D.nearest_cluster(lat, lon, ctx.get("cl_geo"), ctx.get("cl_joint"),
                                    r_outer=A5P.R_CLUSTER_OUTER)
@@ -539,6 +551,12 @@ class DbSessionSource(SessionSource):
             "emitted_cols": self.emitted_cols(),
             "anchor_gates": self.gate_report(),
             "trail_coverage": {
+                # 🔴 세션별 실측 off_trail 분포가 **진짜 신뢰도**다.
+                #    빌드 시점의 점 잔존율은 세션 성능을 예측하지 못했다 —
+                #    실측: 지리산 잔존 47.7%(LOW) 인데 세션 7.3m,
+                #          수리산 잔존 54.0%(OK) 인데 세션 275.6m.
+                #    격자가 촘촘한 것과 '그 사람이 간 길이 덮였나' 는 다른 문제다.
+                "per_session_off_trail": self._off_trail_summary,
                 "mountains_with_grid": sorted((self.trail_grid() or {})),
                 "sessions_uncovered": [
                     {"session_id": sid, "mountain": m}

@@ -46,17 +46,27 @@ from build_trail_grid import (_make_engine, mountain_center,  # noqa: E402
                               fetch_cells)
 from run_db_sessions import pick_sessions                     # noqa: E402
 
-RADIUS_KM = 3.0
+# build_trail_grid 의 기본값과 맞춘다. 진단이 프로덕션과 다른 반경을 쓰면
+# 진단이 진단 대상을 안 본다.
+RADIUS_KM = 6.0
 CELL_M = 10.0
 SWEEP = [1, 2, 3, 5]
-# 반경을 넓히면 달라지는지도 같이 본다 (프레임 문제 판별)
-WIDE_KM = 6.0
+# 더 넓히면 달라지는지 (프레임 문제가 남았는지)
+WIDE_KM = 10.0
 
-# 🔴 자기참조 제거 — 1회차 진단이 이걸 빼먹어 오독할 뻔했다.
-#    격자를 만든 궤적에 채점 대상 세션이 들어 있으면 **자기 자신까지의
-#    거리**를 재게 된다. 화왕산·수리산은 그 산의 세션이 1개뿐이라 임계 1 의
-#    7.5m 가 커버리지가 아니라 격자 해상도였다.
-#    실서비스에서 새 등산객 궤적은 격자에 없다. 빼고 재야 낙관 편향이 없다.
+# 자기참조 방어 — **현재는 무동작이다.**
+#
+# 격자를 만든 궤적에 채점 대상이 들어 있으면 자기 자신까지의 거리를 재게 된다.
+# 그래서 넣었는데, 실측 확인 결과 **두 집합이 서로소다.**
+#
+#     격자 재료   session_gps_tracks   46,132세션
+#     채점 대상   심박 있는 activity_samples 세션   31개
+#     교집합      **0** (db_probe3 [C3]: hr_with_tracks = 0 / 31)
+#
+# 빼도 뺄 것이 없다. leave-one-out 적용 전후 진단 출력이 **자릿수까지 동일**한
+# 것이 그 확인이다. 1회차 수치는 낙관 편향이 아니었다.
+#
+# 코드는 남긴다 — 두 집합이 겹치는 날(심박 세션이 tracks 로 옮겨오면) 필요하다.
 LEAVE_ONE_OUT = True
 
 
@@ -111,15 +121,15 @@ def main():
                 v = p50_to_cells(lat, lon, [c for c in c3 if c[2] >= k])
                 row.append(f"k{k}={'—' if v is None else f'{v:7.1f}'}")
             v6 = p50_to_cells(lat, lon, [c for c in c6 if c[2] >= 3])
-            row.append(f"| 반경6km k3={'—' if v6 is None else f'{v6:7.1f}'}")
+            row.append(f"| 반경10km k3={'—' if v6 is None else f'{v6:7.1f}'}")
             print("  ".join(row))
 
     print("\n" + ("자기 세션을 격자에서 **뺐다** (leave-one-out) — 실서비스와 같은 조건"
                    if LEAVE_ONE_OUT else "⚠️ 자기참조 포함 — 낙관 편향"))
     print("\n읽는 법")
     print("  k1 이 작다        → 궤적은 상자 안에 있다. 임계가 코스를 버렸다.")
-    print("  k1 도 크다        → 상자가 그 구간을 놓쳤다. 반경6km 열을 볼 것.")
-    print("  반경6km 에서 작아짐 → 반경 문제. RADIUS_KM 을 올린다.")
+    print("  k1 도 크다        → 상자가 그 구간을 놓쳤다. 반경10km 열을 볼 것.")
+    print("  반경10km 에서 작아짐 → 반경이 아직 좁다. RADIUS_KM 을 더 올린다.")
     print("  둘 다 크다        → 그 세션이 실제로 통행 없는 곳을 지났다.")
     return 0
 
