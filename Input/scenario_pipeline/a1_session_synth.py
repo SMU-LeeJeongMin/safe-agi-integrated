@@ -229,6 +229,63 @@ def _resolve_mountain_from_hazard(data_dir):
     return {"mismatch": names}
 
 
+def canonical_cluster_order(clusters):
+    """사고 클러스터를 **파일 순서와 무관한 정규 순서**로 세운다.
+
+    `sample_cluster_attrs` 가 cl_joint 를 **인덱스로** 뽑는다. 그래서 joint 439개의
+    순서가 그대로 학습셋의 A5 속성이 된다 — 11차에 joint 만 셔플했더니
+    all_sessions.csv md5 가 갈렸다(내용은 한 글자도 안 바뀌었는데).
+
+    cl_geo 는 cl_joint 와 **같은 인덱스**를 유지해야 속성-위치 결합이 보존되므로
+    두 목록은 반드시 이 함수가 세운 하나의 순서에서 함께 만들어야 한다.
+    """
+    def key(c):
+        return (round(float(c.get("center_lat", 0.0) or 0.0), 7),
+                round(float(c.get("center_lon", 0.0) or 0.0), 7),
+                round(float(c.get("density", 0.0) or 0.0), 6),
+                round(float(c.get("severity", 0.0) or 0.0), 6),
+                str(c.get("mountain", "")))
+    return sorted(clusters, key=key)
+
+
+def canonical_poi_order(points):
+    """위험 POI 를 **파일 순서와 무관한 정규 순서**로 세운다.
+
+    왜 필요한가 (11차 실측)
+      두 환경의 hazard_poi.json 이 내용 지문(위경도 7자리·순서 무시)까지 같은데
+      학습셋이 갈렸다 — 컨테이너 21,443행 / 작업 PC 21,415행.
+      결함 주입으로 원인을 좁혔다.
+
+        POI 순서만 역순      → all_sessions.csv md5 **바뀜**
+        표기만 재직렬화       → 안 바뀜
+        좌표 7자리 반올림     → 안 바뀜
+
+      순서를 타는 자리는 사고점 폴백이다.
+
+        near_lat = np.repeat(hz_lat, 18) + rng.normal(0, ..., 18 * nh)
+
+      난수열을 한 번 뽑아 POI 에 **위치로** 짝지운다. 순서가 바뀌면 각 POI 가
+      다른 흔들림을 받고, 사고점 구름이 통째로 달라지고, accident_density 가
+      전 세션에서 흔들린다. 두 환경 모두 anchor_fallback 에 'accident' 가 있어
+      둘 다 이 경로를 탄다.
+
+    왜 난수 짝짓기를 고치지 않고 순서를 고정하는가
+      난수 소비 순서를 건드리면 그 뒤의 모든 draw 가 밀려 A1 세션의 생체·일몰
+      실현값까지 바뀐다(9차 A5 사고와 같은 유형). 그리고 애초에 **모델이 JSON
+      줄 순서에 의존할 이유가 없다.** 근거 없는 의존을 없애는 쪽이 맞다.
+
+    정렬 키는 좌표를 1cm(7자리)로 끊어 잡는다 — 부동소수점 끝자리가 순서를
+    흔들면 정규화한 의미가 없다. 좌표가 같은 점은 종류·증거·이름으로 가른다.
+    """
+    def key(h):
+        return (round(float(h.get("lat", 0.0)), 7),
+                round(float(h.get("lon", 0.0)), 7),
+                str(h.get("hazard_type", "")),
+                str(h.get("evidence", "")),
+                str(h.get("poi_name", "")))
+    return sorted(points, key=key)
+
+
 def _hazard_trail_indices(trail_lat, trail_lon, hz_lat, hz_lon, max_m=250.0):
     """지정로에서 max_m 안에 위험점이 있는 지정로 인덱스 목록(중복 제거·정렬)."""
     out = set()
@@ -332,6 +389,7 @@ def load_geo_context(data_dir="data"):
     p = os.path.join(data_dir, "hazard_poi.json")
     if os.path.exists(p):
         hp = json.load(open(p, encoding="utf-8"))
+        hp = canonical_poi_order(hp)
         ctx["hz_lat"] = np.array([h["lat"] for h in hp], float)
         ctx["hz_lon"] = np.array([h["lon"] for h in hp], float)
         ctx["hz_type"] = [h.get("hazard_type", "cliff") for h in hp]
@@ -465,13 +523,17 @@ def load_geo_context(data_dir="data"):
     p = os.path.join(data_dir, "accident_cluster_anchor.json")
     if os.path.exists(p):
         anc = json.load(open(p, encoding="utf-8"))
-        ctx["cl_joint"] = [(float(j["density"]), float(j["severity"])) for j in anc["joint"]]
+        # ⚠️ 파일 순서와 무관한 정규 순서로 세운다 — 아래 sample_cluster_attrs 가
+        #    인덱스로 뽑기 때문에 joint 439개의 순서가 곧 학습셋을 바꾼다.
+        #    (11차 실측: joint 만 셔플해도 all_sessions.csv md5 가 갈린다)
+        _joint = canonical_cluster_order(anc["joint"])
+        ctx["cl_joint"] = [(float(j["density"]), float(j["severity"])) for j in _joint]
         # 10차: 실좌표 매핑용. cl_joint 와 **같은 인덱스**를 유지해 속성-위치 결합을 보존한다.
         ctx["cl_geo"] = [(float(j.get("center_lat", float("nan"))),
                           float(j.get("center_lon", float("nan"))),
                           float(j.get("elev_mean", float("nan"))),
                           float(j.get("slope_mean_deg", float("nan"))),
-                          str(j.get("mountain", ""))) for j in anc["joint"]]
+                          str(j.get("mountain", ""))) for j in _joint]
         # '다발 지역' 정의용 임계 — 실측 밀도 상위 10%. 점수·컷오프에서 역산한 값이 아니다.
         ctx["cl_density_p90"] = float(np.percentile(
             [d for d, _ in ctx["cl_joint"]], CLUSTER_CORE_PCTL))

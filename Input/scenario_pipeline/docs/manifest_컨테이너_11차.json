@@ -86,7 +86,7 @@
       "cols": 57,
       "x_cols": 57,
       "y_cols": 0,
-      "md5": "cbbccf82b6f6f59fc21e70656a4a19b9"
+      "md5": "b35dbd8377f46276b2b608045610e71c"
     },
     "train_ready.csv": {
       "present": true,
@@ -94,11 +94,11 @@
       "cols": 203,
       "x_cols": 152,
       "y_cols": 51,
-      "md5": "9fe4ec92afed3ef841dd4fa2f501b4cc",
+      "md5": "0f0c562bcf5064a02075569c2e4d55bd",
       "label_dist": {
-        "주의": 55570,
+        "주의": 55572,
         "경고": 28963,
-        "정상": 7523,
+        "정상": 7521,
         "위험": 2091
       }
     }
