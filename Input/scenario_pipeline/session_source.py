@@ -264,18 +264,34 @@ class DbSessionSource(SessionSource):
         if g.get("accident_cluster"):
             nc = D.nearest_cluster(lat, lon, ctx.get("cl_geo"), ctx.get("cl_joint"),
                                    r_outer=A5P.R_CLUSTER_OUTER)
-            if nc is not None:
-                spatial["dist_to_accident_cluster_m"] = nc[0]
-                spatial["accident_cluster_density"] = nc[1]
-                spatial["accident_severity"] = nc[2]
+            if nc is None:
+                # 🔴 게이트는 통과했는데 좌표가 없어 계산이 안 되는 경우.
+                #    구버전 accident_cluster_anchor.json 에는 center_lat/lon 이 없다
+                #    (10차 이전 판본). 그러면 헤더에는 컬럼이 있는데 값이 전부 빈칸인
+                #    CSV 가 나온다 — **선언과 실제가 어긋나는 조용한 누락**이고,
+                #    이 프로젝트가 반복해서 잡아 온 바로 그 유형이다.
+                #    → 조용히 넘기지 않고 명시적으로 실패시킨다.
+                raise RuntimeError(
+                    "accident_cluster 정박점은 있다고 나오는데 클러스터 좌표를 읽을 수 "
+                    "없습니다 (center_lat/lon 부재 — 구버전 앵커 파일).\n"
+                    "  → python accident_cluster.py 를 다시 실행해 앵커를 재생성하세요.\n"
+                    f"  현재 anchor_origin: {ctx.get('anchor_origin', {}).get('accident_cluster')}")
+            spatial["dist_to_accident_cluster_m"] = nc[0]
+            spatial["accident_cluster_density"] = nc[1]
+            spatial["accident_severity"] = nc[2]
 
         # 하산 속도 — 합성과 같은 함수
         speed = np.array([r["speed_mean_mpm"] for r in f1_rows], float)
         desc_speed, _ = D.observed_descent_speed(speed, window_min=3)
 
         cols = set(self.emitted_cols())
+        # ⚠️ resolve_profile 은 users.age_group 을 **null 그대로** 반환한다
+        #    (PERSONA 대체를 하지 않는 것이 규약). 실측 age_group 은 99.99% null 이다.
+        #    없는 나이를 0 으로 채우면 모델이 '0세'라는 실수를 그대로 먹는다 —
+        #    결측 표현 규약(test_missing_representation)이 금지하는 바로 그 형태다.
+        #    → 없으면 빈칸으로 둔다. 나이가 필요한 축은 이 소스에서 방출하지 않는다.
         age_group = str(meta.get("age_group") or "")
-        age_num = int(age_group[:2]) + 5 if age_group[:2].isdigit() else 0
+        age_num = int(age_group[:2]) + 5 if age_group[:2].isdigit() else ""
         pname = f"db_{str(session_id)[:8]}"
         pv = f"db-source|span={meta.get('span_policy', {}).get('action', '?')}"
 
@@ -303,6 +319,15 @@ class DbSessionSource(SessionSource):
             for k, arr in spatial.items():
                 row[k] = round(float(arr[i]), 4)
             out.append({k: v for k, v in row.items() if k in cols})
+        # 선언(emitted_cols)과 실제 행 키가 어긋나면 즉시 실패한다.
+        # 어긋난 채로 CSV 를 쓰면 헤더에는 컬럼이 있고 값은 빈칸인 표가 나가고,
+        # 하류는 그것을 '방출됐다'고 읽는다.
+        if out:
+            missing = sorted(cols - set(out[0].keys()))
+            if missing:
+                raise RuntimeError(
+                    f"방출 선언과 실제 행이 어긋납니다. 선언했으나 값이 없는 컬럼: "
+                    f"{missing}\n  → 정박점 게이트와 계산 경로가 불일치합니다.")
         return out
 
     # ── DB 경로 ────────────────────────────────────────────

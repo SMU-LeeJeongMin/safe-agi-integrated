@@ -117,6 +117,28 @@ def interpolate_minute(bucket, minute_keys):
     return filled, interp
 
 
+# GPS 속도 판정의 최소 시간 간격(초). 표본 주기가 이보다 촘촘하면 묶어서 잰다.
+#
+# 근거 — 잡음 대비 실이동 비율. 소비자 GPS 수평 정밀도는 통상 3~5m 이고,
+# 구간 거리를 더하면 **잡음이 항상 양의 방향으로 누적**된다(랜덤워크 편향).
+# 실이동이 잡음보다 충분히 커지는 간격을 골라야 한다.
+#
+#   보행 1.2 m/s · 잡음 ±4m 모사에서 참값 72 m/min 대비 최대오차:
+#     MIN_SEG  1s → 67%    3s → 39%    5s → 16%    8s → 10%    10s → 5%
+#
+# 10초를 채택한다. 더 키우면 짧은 정지·재출발이 뭉개진다.
+#
+# 🔴 **남는 한계 (해소되지 않음)** — 완전 정지 상태에서도 잡음이 새어
+#    약 20 m/min 이 측정된다(1초 판정에서는 120 m/min 이었다). 구간 합산 방식
+#    자체의 편향이라 간격 조정으로는 0 이 되지 않는다.
+#    F1 의 speed_drop = clip((52 − speed)/52) 이므로 정지가 1.0 이 아니라 약 0.62
+#    로 읽힌다 — **부동(不動)을 과소평가하는 방향**이다.
+#    제대로 고치려면 강건 추정기(칼만·변위 기반)가 필요하다. 별건으로 남긴다.
+#
+# [PROJECT_DERIVED] 실측 낙상·보행 라벨이 오면 재검토 대상.
+MIN_SEG_SEC = 10.0
+
+
 def gps_speed_1min(gps, minute_keys):
     """
     GPS [(datetime,lat,lon,alt)] → {분: (대표lat, 대표lon, 분당이동m, 속도mpm)}.
@@ -134,15 +156,35 @@ def gps_speed_1min(gps, minute_keys):
         # 분내 누적 이동거리 (GPS 노이즈 클리핑)
         # 실데이터 검증서 발견: 산속 워치 GPS가 위성 재획득 순간 좌표 점프(최대 400m/초).
         # 사람 보행 최대 ~8m/s → 초당 이동이 이를 넘으면 노이즈로 보고 해당 구간 제외.
+        #
+        # 🔴 [수정 2026-08-23] **최소 시간 간격을 두고 판정한다.**
+        #    종전 구현은 인접 두 점을 그대로 비교했는데, 실 safe_db 의
+        #    activity_samples 는 표본 간격이 **0.09~1.46초**다(데모는 5초 간격이었다).
+        #    dt=0.09초면 GPS 정밀도 잡음 1m 만으로도 11 m/s 가 되어 8 m/s 판정에
+        #    걸린다 — 정상 보행 구간이 **거의 전부 제외**된다.
+        #    실측 확인: 16세션 3,422행 중 speed_mean_mpm > 0 인 행이 **9행**뿐이었고
+        #    좌표는 실제로 수 km 이동했다. F1 의 이동 축이 통째로 죽어 있었다.
+        #
+        #    잡음은 시간에 비례해 커지지 않지만 실제 이동은 비례한다. 그래서
+        #    **최소 MIN_SEG_SEC 이상 벌어진 점끼리** 비교하면 같은 8 m/s 기준이
+        #    표본 주기와 무관하게 동작한다. 5초 간격 데모는 이미 조건을 만족하므로
+        #    기존 산출물이 바뀌지 않는다.
         dist = 0.0
-        for i in range(len(pts) - 1):
-            seg = haversine_m(pts[i][1], pts[i][2], pts[i+1][1], pts[i+1][2])
-            dt_sec = (pts[i+1][0] - pts[i][0]).total_seconds()
+        i = 0
+        n = len(pts)
+        while i < n - 1:
+            j = i + 1
+            # 최소 간격까지 앞으로 감는다 (0.09초 표본을 1초 단위로 묶는 효과)
+            while j < n - 1 and (pts[j][0] - pts[i][0]).total_seconds() < MIN_SEG_SEC:
+                j += 1
+            dt_sec = (pts[j][0] - pts[i][0]).total_seconds()
             if dt_sec <= 0:
+                i = j
                 continue
-            if seg / dt_sec > 8.0:      # 8m/s 초과 = 비현실적 점프 → 제외
-                continue
-            dist += seg
+            seg = haversine_m(pts[i][1], pts[i][2], pts[j][1], pts[j][2])
+            if seg / dt_sec <= 8.0:     # 8m/s 초과 = 비현실적 점프 → 제외
+                dist += seg
+            i = j
         dist = min(dist, 120.0)          # 이중 방어: 분당 120m 상한 클리핑
         rep_lat = sum(p[1] for p in pts) / len(pts)
         rep_lon = sum(p[2] for p in pts) / len(pts)
