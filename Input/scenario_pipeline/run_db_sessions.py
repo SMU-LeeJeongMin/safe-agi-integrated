@@ -52,23 +52,67 @@ import session_source as SS  # noqa: E402
 OUT = os.path.join(_HERE, "out")
 
 
-def pick_sessions(engine, limit, min_hr, env="real"):
-    """심박 표본이 충분한 실세션을 고른다. 많은 순."""
+def pick_sessions(engine, limit, min_hr, env="real", near_poi_m=500.0):
+    """심박 표본이 충분하고 **실제로 산에 있는** 실세션을 고른다.
+
+    🔴 `near_poi_m` 필터가 없으면 산행이 아닌 세션이 섞인다.
+       실측 확인 (2026-08-23 · 상위 16세션):
+
+         산 POI ≤500m    9세션 · 심박 33,560건 (52%)
+         3km 초과        6세션 · 심박 30,253건 (**47%**)
+           41fb1bee 5.8km · e7b4bef1 10.2km · 34329280 16.7km …
+
+       하필 심박 상위 세션들이었다. 이걸 넣고 만든 F1 라벨 분포는
+       **절반이 산행이 아닌 데이터**로 만들어진 것이라 해석할 수 없다.
+
+       판별은 세션 GPS 중심점에서 **가장 가까운 POI(전체 16,000점)** 까지의
+       거리로 한다. `mountains` 테이블에는 좌표가 없어 POI 로 대리한다.
+
+    ⚠️ 중심점 거리는 근사다. 능선을 길게 종주한 세션은 중심점이 산 밖으로
+       나갈 수 있다. 500m 는 [PROJECT_DERIVED] — 실측 분포가 ≤500m 와 >3km 로
+       뚜렷이 갈려 그 사이 아무 데나 잡아도 결과가 같았다.
+    """
     sql = """
-        SELECT h.session_id, count(*) AS n_hr
-        FROM heart_rate_intervals h
-        WHERE h.env = :env AND h.value_bpm > 0
-          AND EXISTS (SELECT 1 FROM hiking_sessions s WHERE s.session_id = h.session_id)
-          AND EXISTS (SELECT 1 FROM activity_samples a
-                       WHERE a.session_id = h.session_id AND a.gps_lat IS NOT NULL)
-        GROUP BY h.session_id
-        HAVING count(*) >= :min_hr
-        ORDER BY n_hr DESC LIMIT :lim
+        WITH sess AS (
+          SELECT h.session_id, count(*) AS n_hr
+          FROM heart_rate_intervals h
+          WHERE h.env = :env AND h.value_bpm > 0
+            AND EXISTS (SELECT 1 FROM hiking_sessions s
+                         WHERE s.session_id = h.session_id)
+            AND EXISTS (SELECT 1 FROM activity_samples a
+                         WHERE a.session_id = h.session_id AND a.gps_lat IS NOT NULL)
+          GROUP BY h.session_id
+          HAVING count(*) >= :min_hr
+          ORDER BY n_hr DESC LIMIT :scan
+        ), cen AS (
+          SELECT s.session_id, s.n_hr,
+                 avg(a.gps_lat) AS lat, avg(a.gps_lon) AS lon
+          FROM sess s JOIN activity_samples a
+            ON a.session_id = s.session_id AND a.gps_lat IS NOT NULL
+          GROUP BY 1, 2
+        )
+        SELECT c.session_id, c.n_hr, m.mountain_name AS nearest_mtn,
+               (6371000*2*asin(sqrt(
+                  power(sin(radians(p.lat - c.lat)/2), 2) +
+                  cos(radians(c.lat))*cos(radians(p.lat))*
+                  power(sin(radians(p.lon - c.lon)/2), 2)))) AS poi_dist_m
+        FROM cen c
+        CROSS JOIN LATERAL (
+          SELECT pp.mountain_id, pp.lat, pp.lon FROM pois pp
+          ORDER BY power(pp.lat - c.lat, 2) + power(pp.lon - c.lon, 2)
+          LIMIT 1) p
+        LEFT JOIN mountains m ON m.mountain_id = p.mountain_id
+        ORDER BY c.n_hr DESC
     """
     with engine.connect() as conn:
-        rows = conn.execute(text(sql),
-                            {"env": env, "min_hr": min_hr, "lim": limit}).all()
-    return [(r[0], int(r[1])) for r in rows]
+        rows = [dict(r._mapping) for r in conn.execute(
+            text(sql), {"env": env, "min_hr": min_hr, "scan": max(limit * 4, 40)})]
+    kept, dropped = [], []
+    for r in rows:
+        d = float(r["poi_dist_m"])
+        rec = (r["session_id"], int(r["n_hr"]), r["nearest_mtn"], round(d, 0))
+        (kept if d <= near_poi_m else dropped).append(rec)
+    return kept[:limit], dropped
 
 
 def main(argv=None):
@@ -78,24 +122,36 @@ def main(argv=None):
                     help="심박 표본 하한 (기본 250 — 1분 격자에 의미가 있으려면)")
     ap.add_argument("--session", default=None, help="특정 session_id 만")
     ap.add_argument("--env", default="real")
+    ap.add_argument("--near-poi-m", type=float, default=500.0,
+                    help="세션 중심점에서 가장 가까운 POI 까지 이 거리 이내만 "
+                         "산행으로 본다 (기본 500m · 0 이면 필터 해제)")
     ap.add_argument("--out", default=os.path.join(OUT, "db_sessions.csv"))
     a = ap.parse_args(argv)
 
     from db_adapter import make_engine
     eng = make_engine()
 
+    dropped = []
     if a.session:
-        picked = [(a.session, -1)]
+        picked = [(a.session, -1, None, None)]
     else:
-        picked = pick_sessions(eng, a.limit, a.min_hr, a.env)
+        picked, dropped = pick_sessions(eng, a.limit, a.min_hr, a.env, a.near_poi_m)
         if not picked:
-            print(f"조건에 맞는 세션이 없습니다 (env={a.env} · 심박 ≥ {a.min_hr}).")
+            print(f"조건에 맞는 세션이 없습니다 "
+                  f"(env={a.env} · 심박 ≥ {a.min_hr} · POI ≤ {a.near_poi_m:.0f}m).")
             return 1
-    print(f"대상 세션 {len(picked)}건")
-    for sid, n in picked[:10]:
-        print(f"  {sid}  심박 {n if n >= 0 else '?'}")
+    print(f"대상 세션 {len(picked)}건  (산 POI {a.near_poi_m:.0f}m 이내)")
+    for sid, n, mtn, d in picked[:10]:
+        print(f"  {sid}  심박 {n if n >= 0 else '?':>6}  {str(mtn or '?'):<6} {d or 0:>6.0f}m")
     if len(picked) > 10:
         print(f"  … 외 {len(picked) - 10}건")
+    if dropped:
+        # 🔴 조용히 버리지 않는다 — 무엇을 왜 뺐는지 보인다.
+        print(f"\n제외 {len(dropped)}건 (산에서 멀어 산행으로 볼 수 없음):")
+        for sid, n, mtn, d in dropped[:8]:
+            print(f"  {sid[:8]}  심박 {n:>6,}  {str(mtn or '?'):<6} {d:>7,.0f}m")
+        if len(dropped) > 8:
+            print(f"  … 외 {len(dropped) - 8}건")
 
     src = SS.DbSessionSource(eng, [p[0] for p in picked])
 
@@ -113,6 +169,17 @@ def main(argv=None):
         meta = src.stream(w.writerow)
 
     meta["status"] = src.status(meta)
+    meta["session_filter"] = {
+        "near_poi_m": a.near_poi_m,
+        "basis": ("세션 GPS 중심점 ↔ 최근접 POI(pois 전체). mountains 에 좌표가 "
+                  "없어 POI 로 대리한다."),
+        "kept": [{"session_id": s, "n_hr": n, "mountain": m, "poi_dist_m": d}
+                 for s, n, m, d in picked],
+        "dropped": [{"session_id": s, "n_hr": n, "mountain": m, "poi_dist_m": d}
+                    for s, n, m, d in dropped],
+        "note": ("산행이 아닌 세션이 섞이면 F1 라벨 분포를 해석할 수 없다. "
+                 "실측에서 심박 표본의 47% 가 산에서 3km 밖이었다."),
+    }
     with open(os.path.splitext(a.out)[0] + "_meta.json", "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=1, default=str)
 
