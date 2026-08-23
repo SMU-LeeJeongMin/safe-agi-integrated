@@ -382,9 +382,14 @@ class DbSessionSource(SessionSource):
         done, skipped = [], []
         for sid in self.session_ids:
             try:
+                # 🔴 실측 경로는 **그 세션의 실제 날짜·시각** 기상을 쓴다.
+                #    데모 기본값(2023-08-04 폭염일)을 2026년 세션에 주입하면
+                #    heat_index 중위가 35.6℃ 로 올라가 env 항이 부풀고
+                #    F1 라벨 분포가 정상 41.7% → 32.3% 로 밀린다(민감도 분석).
                 f1_rows, report = run(self.engine, sid,
                                       heatwave_date=self.heatwave_date,
-                                      weather_hour=self.weather_hour)
+                                      weather_hour=self.weather_hour,
+                                      use_session_time=True)
             except Exception as e:                     # 세션 하나가 전체를 막지 않게
                 skipped.append({"session_id": sid, "reason": f"{type(e).__name__}: {e}"[:160]})
                 continue
