@@ -26,6 +26,17 @@ DB 접속이 없는 환경(CI·다른 팀원)에서도 돌아야 하므로, DB r
   [5] 공간 신호가 실제로 계산됐는가 (상수·0 이 아니다)
 
   [6] status() 가 부분 방출을 READY 강등으로 반영하는가
+
+  [7] 전국 위험 POI 집합(hazard_poi_all.json)을 단일 산 파일보다 우선하는가
+
+  [8] 위험 POI 가 **없는 산**의 세션은 결측(NaN)으로 내는가  ← 핵심
+      전국 집합에도 없는 산이 있다(화왕산·내연산·광교산 0점 · 산행 9세션 중 3).
+      그 세션에서 거리를 계산하면 '가장 가까운 다른 산까지 272km' 가 나오고,
+      R_OUTER 정규화에서 prox=0 → **'위험 없음'** 으로 읽힌다. 더 나쁘게는
+      approaching_flag 가 272km 밖 위험점을 향해 1 로 켜진다.
+      **'모른다' 와 '안전하다' 를 같은 값으로 내지 않는다.**
+      [1][2] 의 정박점 게이팅(키 삭제)과는 다른 처리다 — 정박점은 있고 이 세션만
+      커버가 안 되므로, 컬럼은 유지하고 값만 비운다.
 """
 from __future__ import annotations
 
@@ -53,14 +64,17 @@ def check(cond, label, detail=""):
         _fails.append(label)
 
 
-def _make_f1_rows(src):
+def _make_f1_rows(src, at=None):
     """실 DB 세션을 모사한 시계열 → 검증된 F1 엔진 → 23컬럼 행.
 
     궤적은 **실측 위험 POI 근처**에 놓는다. 엉뚱한 곳에 두면 공간 신호가
     전부 포화(clip)돼 [5] 가 아무것도 검증하지 못한다.
     """
-    ctx = src.geo_context()
-    hz_lat, hz_lon = float(ctx["hz_lat"][0]), float(ctx["hz_lon"][0])
+    if at is None:
+        ctx = src.geo_context()
+        hz_lat, hz_lon = float(ctx["hz_lat"][0]), float(ctx["hz_lon"][0])
+    else:
+        hz_lat, hz_lon = at
     t0 = datetime(2026, 8, 12, 4, 10)                 # naive = UTC (SAFE_TS_TZ=utc)
     n = 40
     hr, spo2, step, gps = [], [], [], []
@@ -193,6 +207,95 @@ def main():
               f"{len(hz[0])}점")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+    print("\n[8] 위험 POI 가 없는 산 → NaN(모른다), 먼 거리(안전하다) 아님  ← 핵심")
+    # 실측 확인 (2026-08-23 · 산행 9세션): 위험 POI 는 67개 산 608점이지만
+    # 화왕산·내연산·광교산은 **0점**이고, 9세션 중 3세션이 그 산에 있다.
+    # 게이트가 없으면 dist_to_hazard_m 이 '가장 가까운 다른 산까지 수십 km' 로
+    # 나오고, R_OUTER 300m 정규화에서 prox=0 → **위험 없음** 으로 읽힌다.
+    # 안전 시스템에서 '모른다' 와 '안전하다' 를 같은 값으로 내면 안 된다.
+    import json as _j2, tempfile as _tf2, shutil as _sh2
+    tmp2 = _tf2.mkdtemp()
+    try:
+        _sh2.copytree(os.path.join(_HERE, "data"), os.path.join(tmp2, "data"),
+                      dirs_exist_ok=True)
+        with open(os.path.join(tmp2, "data", "hazard_poi_all.json"), "w",
+                  encoding="utf-8") as f:
+            _j2.dump([{"lat": 37.66, "lon": 126.98, "hazard_type": "cliff",
+                       "evidence": "EXPLICIT", "mountain": "북한산"}],
+                     f, ensure_ascii=False)
+        d2 = os.path.join(tmp2, "data")
+        meta = {"age_group": "60s", "span_policy": {"action": "ok"}}
+
+        cov = SS.DbSessionSource(engine=None, session_ids=["s"], data_dir=d2,
+                                 session_mountain={"s": "북한산"})
+        unc = SS.DbSessionSource(engine=None, session_ids=["s"], data_dir=d2,
+                                 session_mountain={"s": "화왕산"})
+        check(cov.hazard_mountains() == {"북한산"},
+              "hazard_mountains() 가 실제 보유 산만 돌려준다",
+              f"{sorted(cov.hazard_mountains())}")
+
+        # 궤적은 **그 POI 바로 옆**에 둔다. 멀리 두면 커버/미커버 모두 먼 거리가
+        # 나와 (c)·(d) 가 아무것도 가르지 못한다.
+        f1r = _make_f1_rows(cov, at=(37.66, 126.98))
+        r_cov = cov.rows_from_f1("s", f1r, meta)
+        r_unc = unc.rows_from_f1("s", f1r, meta)
+
+        # (a) 컬럼은 **살아 있어야** 한다 — 정박점 게이팅(키 삭제)과 다른 처리다.
+        #     정박점이 없으면 그 신호는 전 세션에서 의미가 없으니 키를 지운다.
+        #     여기는 정박점은 있고 **이 세션만** 커버가 안 되므로 결측으로 남긴다.
+        check("dist_to_hazard_m" in r_unc[0],
+              "(a) 미커버 세션도 컬럼은 유지 — 결측이지 미방출이 아니다")
+
+        # (b) 미커버 = 전 행 빈칸
+        blanks = [r["dist_to_hazard_m"] for r in r_unc]
+        check(all(v == "" for v in blanks), "(b) 미커버 세션은 전 행 빈칸(NaN)",
+              f"고유값 {sorted(set(map(str, blanks)))[:3]}")
+        check(all(r["approaching_flag"] == "" for r in r_unc),
+              "(b) approaching_flag 도 함께 빈칸 — 반쪽만 결측이면 더 위험하다")
+
+        # (c) 커버 세션은 그대로 숫자 — 게이트가 정상 경로를 막지 않는다
+        vals = [r["dist_to_hazard_m"] for r in r_cov]
+        check(all(isinstance(v, float) for v in vals) and len(set(vals)) > 1,
+              "(c) 커버 세션은 숫자로, 분마다 변한다",
+              f"{min(vals):.1f} ~ {max(vals):.1f} m")
+        check(min(vals) < 300.0,
+              "(c) 커버 세션은 R_OUTER 300m 안까지 들어온다 (공간축이 살아 있다)",
+              f"최소 {min(vals):.1f} m")
+
+        # (d) 🔴 결함 주입 — 게이트를 끄면(=커버로 오인) 무엇이 나오는가.
+        #     '먼 거리' 라는 **판정처럼 보이는 숫자**가 나와야 한다. 그것이
+        #     이 게이트가 막는 대상이다. 나오지 않으면 이 검사가 무의미하다.
+        #     궤적은 **실제 화왕산 좌표**(35.55,128.53)에 둔다 — POI 는 북한산에만
+        #     있으므로 게이트를 끄면 수백 km 가 나온다.
+        f1r_far = _make_f1_rows(unc, at=(35.552, 128.535))
+        r_gated = unc.rows_from_f1("s", f1r_far, meta)
+        check(all(r["dist_to_hazard_m"] == "" for r in r_gated),
+              "(d) 화왕산 궤적 + 게이트 ON → 빈칸")
+        bad = SS.DbSessionSource(engine=None, session_ids=["s"], data_dir=d2,
+                                 session_mountain={"s": "화왕산"})
+        bad.hazard_mountains = lambda: {"북한산", "화왕산"}     # 결함 주입
+        v_bad = [r["dist_to_hazard_m"] for r in bad.rows_from_f1("s", f1r_far, meta)]
+        check(all(isinstance(v, float) for v in v_bad) and min(v_bad) > 100_000,
+              "(d) 게이트 OFF → 100km 넘는 '먼 거리' 가 채워진다 (결함 재현)",
+              f"{min(v_bad)/1000:.0f} ~ {max(v_bad)/1000:.0f} km — "
+              f"R_OUTER 300m 정규화에서 prox=0, 즉 '위험 없음' 으로 읽힌다")
+        af_bad = {r["approaching_flag"] for r in bad.rows_from_f1("s", f1r_far, meta)}
+        check(1.0 in af_bad or 1 in af_bad,
+              "(d) 게이트 OFF → 272km 밖 위험점을 향해 '접근 중(1)' 이 켜진다",
+              f"{sorted(af_bad)} — 거리 신호보다 이쪽이 더 나쁘다: "
+              f"없는 위험에 대한 능동 판정이 만들어진다")
+
+        # (e) 보고에 남는가 — 조용히 결측을 만들면 하류에서 원인을 못 찾는다.
+        #     meta["hazard_coverage"]["sessions_uncovered"] 와 같은 식을 여기서 재현한다.
+        hm = unc.hazard_mountains()
+        uncovered = [sid for sid, m in unc.session_mountain.items() if m and m not in hm]
+        check(uncovered == ["s"], "(e) 미커버 세션이 보고 대상으로 잡힌다",
+              f"{uncovered} · 보유 산 {sorted(hm)}")
+        covered_none = [sid for sid, m in cov.session_mountain.items() if m and m not in hm]
+        check(covered_none == [], "(e) 커버 세션은 보고에 오르지 않는다")
+    finally:
+        _sh2.rmtree(tmp2, ignore_errors=True)
 
     print("\n" + "=" * 62)
     print(f" 결과: {'전항 PASS' if not _fails else f'{len(_fails)}건 실패 — {_fails}'}")

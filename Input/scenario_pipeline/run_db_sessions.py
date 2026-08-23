@@ -153,7 +153,9 @@ def main(argv=None):
         if len(dropped) > 8:
             print(f"  … 외 {len(dropped) - 8}건")
 
-    src = SS.DbSessionSource(eng, [p[0] for p in picked])
+    # 세션별 '어느 산인가' 를 넘긴다 — A1 위험 POI 커버리지 판정에 쓴다.
+    src = SS.DbSessionSource(eng, [p[0] for p in picked],
+                             session_mountain={p[0]: p[2] for p in picked})
 
     print("\n정박점 게이트:")
     for k, v in src.gate_report().items():

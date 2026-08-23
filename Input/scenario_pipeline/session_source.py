@@ -183,9 +183,13 @@ class DbSessionSource(SessionSource):
     }
 
     def __init__(self, engine, session_ids, *, data_dir="data",
-                 heatwave_date="2023-08-04", weather_hour=14):
+                 heatwave_date="2023-08-04", weather_hour=14,
+                 session_mountain=None):
         self.engine = engine
         self.session_ids = list(session_ids)
+        # {session_id: 산이름}. A1 위험 POI 커버리지 판정용.
+        self.session_mountain = dict(session_mountain or {})
+        self._hz_mtn = None                 # hazard_mountains() 캐시
         self.data_dir = data_dir
         self.heatwave_date = heatwave_date
         self.weather_hour = weather_hour
@@ -238,6 +242,39 @@ class DbSessionSource(SessionSource):
             return self._hz
         self._hz = ()
         return None
+
+    def hazard_mountains(self):
+        """위험 POI 를 **실제로 가진** 산 이름 집합.
+
+        실측 확인 (2026-08-23 · 산행 9세션):
+
+            북한산 55점 · 관악산 8 · 수리산 6 · 청계산 5 · 지리산 1 · 한라산 1
+            **화왕산 0 · 내연산 0 · 광교산 0**   ← 9세션 중 3세션이 여기다
+
+        위험 POI 가 없는 산에서 `dist_to_hazard_m` 을 내면 **다른 산까지의
+        거리**(수십 km)가 나온다. R_OUTER 300m 정규화에서 prox=0 이 되므로
+        오작동은 아니지만, **"위험 정보가 없다" 와 "안전하다" 가 구분되지 않는다.**
+        안전 시스템에서 이 둘을 섞으면 안 된다 — 전자는 미지, 후자는 판정이다.
+        """
+        if getattr(self, "_hz_mtn", None) is not None:
+            return self._hz_mtn
+        if self.hazard_set() is None:
+            self._hz_mtn = set()
+            return self._hz_mtn
+        p_all = os.path.join(self.data_dir, "hazard_poi_all.json")
+        got = None
+        if os.path.exists(p_all):
+            try:
+                with open(p_all, encoding="utf-8") as f:
+                    got = {str(h.get("mountain", "")) for h in json.load(f)
+                           if h.get("mountain")}
+            except Exception:
+                got = None
+        if got is None:
+            ctx = self.geo_context()
+            got = {str(ctx.get("target_mountain") or "")}
+        self._hz_mtn = got
+        return got
 
     @staticmethod
     def _anchor_ok(origin):
@@ -292,7 +329,16 @@ class DbSessionSource(SessionSource):
 
         # 공간 신호 — 정박점이 있는 것만
         spatial = {}
-        if g.get("hazard_poi"):
+        # 🔴 이 세션이 있는 산에 위험 POI 가 있는가.
+        #    없으면 dist_to_hazard_m 을 **NaN 으로 방출**한다 — 0 이나 먼 거리로
+        #    채우면 '위험 없음' 으로 읽힌다. NaN 은 '모른다' 이고, 그게 사실이다.
+        #    (spo2 미측정과 같은 처리 — 윈도우 엔진이 NaN 을 세어 보고한다)
+        mtn = self.session_mountain.get(session_id)
+        covered = (mtn is None) or (mtn in self.hazard_mountains())
+        if g.get("hazard_poi") and not covered:
+            spatial["dist_to_hazard_m"] = np.full(len(lat), np.nan)
+            spatial["approaching_flag"] = np.full(len(lat), np.nan)
+        elif g.get("hazard_poi"):
             hz_lat, hz_lon, hz_type, _hz_src = self.hazard_set()
             a1 = D.a1_spatial(
                 lat, lon, np.zeros(len(lat)),          # 고도 없음 → slope 는 미방출
@@ -363,7 +409,8 @@ class DbSessionSource(SessionSource):
                 "accident_prior": r["accident_prior"],
             }
             for k, arr in spatial.items():
-                row[k] = round(float(arr[i]), 4)
+                v = float(arr[i])
+                row[k] = "" if v != v else round(v, 4)      # NaN → 빈칸(결측)
             out.append({k: v for k, v in row.items() if k in cols})
         # 선언(emitted_cols)과 실제 행 키가 어긋나면 즉시 실패한다.
         # 어긋난 채로 CSV 를 쓰면 헤더에는 컬럼이 있고 값은 빈칸인 표가 나가고,
@@ -411,6 +458,15 @@ class DbSessionSource(SessionSource):
             "sessions": done, "skipped": skipped,
             "emitted_cols": self.emitted_cols(),
             "anchor_gates": self.gate_report(),
+            "hazard_coverage": {
+                "mountains_with_hazard_poi": sorted(self.hazard_mountains())[:20],
+                "sessions_uncovered": [
+                    {"session_id": sid, "mountain": m}
+                    for sid, m in self.session_mountain.items()
+                    if m and m not in self.hazard_mountains()],
+                "note": ("위험 POI 가 없는 산의 세션은 dist_to_hazard_m 을 NaN 으로 "
+                         "낸다. '위험 없음'이 아니라 '모른다'이기 때문이다."),
+            },
             "anchor_runtime": dict(self.geo_context().get("anchor_origin") or {}),
             "note": ("정박점이 폴백인 신호는 방출하지 않았다. "
                      "_scenario_status 가 그만큼 READY 를 자동 강등한다."),
