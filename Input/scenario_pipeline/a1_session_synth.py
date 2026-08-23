@@ -42,6 +42,15 @@ from geo_engine import (haversine_m, bearing_deg, slope_deg_from_track,
                         age_risk_weight)
 import a1_params as AP
 
+# ── 심박 baseline 정본 ─────────────────────────────────────
+# hr_z_personal·hr_rest·hr_std 의 정본은 F1 파이프라인이 쓰는 그 표다.
+# 합성이 자체 상수(rest = 62 + (age-45)*0.12, std = 8.0)를 들고 있으면
+# 같은 컬럼 이름으로 다른 것을 재게 된다 — 9차 max_hr(Fox/Tanaka) 와 같은 부류.
+_F1_DIR = os.path.abspath(os.path.join(_HERE, "..", "F1"))
+if _F1_DIR not in sys.path:
+    sys.path.insert(0, _F1_DIR)
+from features.baseline_reference import get_baseline as _BASELINE  # noqa: E402
+
 # ── 대체 정박점 (실측 파일 부재 시) ────────────────────────
 # [10차 통합] 산별 파라미터를 mountain_registry 에서 가져온다. 종전에는 청계산
 # 좌표가 이 파일 모듈 상수로 하드코딩돼 있어서 "어떤 산으로 학습셋을 만들었는지"
@@ -753,22 +762,95 @@ def max_hr_from_age(age, method=None):
     raise ValueError(f"알 수 없는 MAX_HR_METHOD: {m}")
 
 
-def build_biometrics(rng, age, dist_m, off_m, n_min):
+# ══════════════════════════════════════════════════════════
+#  산행 강도 심박 정박점  (PAMAP2)
+# ══════════════════════════════════════════════════════════
+# 출발점: ANCHOR_LEDGER "PAMAP2 — 6활동 (등산 근사 110~130bpm)".
+#   추출 경로 F1/research/extract_pamap2_hr.py (walking · nordic_walking ·
+#   ascending/descending_stairs). 노르딕워킹이 등산 근사 최상.
+#   종전 합성은 walk = rest + U(28,42) = 90~104bpm 으로 정박점이 없었다.
+#
+# ── 하단 정정 (11차 · safe_db 실측) ─────────────────────────────
+# hrband2 측정: near-POI 500m 산행 필터 통과 **9세션 · 2,467분**의
+# 세션별 중위심박 (부트스트랩 20,000회).
+#
+#     p25  118.2  95%CI [117.0, 138.2]
+#     p50  128.0  95%CI [118.0, 142.1]
+#     p75  141.9  95%CI [121.2, 161.2]
+#     전체 분 단위 p50 = 124.6
+#
+#   · **하단 110 은 기각된다** — p25 의 95%CI 밖이고, 9세션 중 세션 중위의
+#     최솟값이 117.0(광교산 76분)이다. 실측 산행은 110 까지 내려오지 않는다.
+#   · **상단은 판정하지 않는다** — p75 의 CI 가 [121, 161] 이라 9세션으로는
+#     어떤 값도 배제할 수 없다. 측정값 141.9 를 그대로 쓰면 표본 잡음을
+#     정박점으로 승격시키는 것이다. PAMAP2 130 을 유지한다.
+#
+# 결과 밴드 중점 123.5 vs 실측 분 단위 중위 124.6 — 정합.
+# 표본이 늘면(산행 세션 30건 이상) 상단을 다시 잰다: hrband2.py.
+HIKE_HR_LO, HIKE_HR_HI = 117.0, 130.0
+HIKE_HR_ANCHOR = ("MEASURED:safe_db 산행 9세션 하단 117 "
+                  "+ EXTERNAL_ANCHORED:PAMAP2 상단 130 (표본 부족 · 미판정)")
+
+
+def age_band_of(age):
+    """나이 → KNHANES 연령대 라벨. 정본: F1/research/extract_baseline_knhanes.age_band."""
+    a = int(age)
+    if a < 20:
+        return "10s"
+    if a >= 80:
+        return "80s"
+    return f"{a // 10 * 10}s"
+
+
+def build_biometrics(rng, age, gender, dist_m, off_m, n_min):
     """
     접근 시 생체 반응 (확신도 보조). 위험 접근·이탈에 비례해 심박 상승.
     hr_z_personal 은 노이즈 주입 전 값으로 계산 (기존 F1 파이프라인 원칙 계승).
+
+    ══ hr_z_personal 정의 — 정본을 따른다 ══════════════════════════════
+    정본은 F1/features/build_features.py:77 이다.
+
+        hr_z_personal = (hr - hr_rest) / hr_std        ← **안정시 심박 대비**
+
+    분모 hr_std 는 KNHANES 2020-2024 연령대x성별 안정심박 표준편차이고,
+    분자 기준점 hr_rest 는 같은 표의 평균이다 (baseline_reference.get_baseline).
+    실측 DB 경로(db_adapter.resolve_baseline)가 쓰는 값이 바로 이것이다.
+
+    종전 합성은 이렇게 계산했다.
+
+        walk = rest + U(28,42)
+        hr_z = (hr - walk) / 8.0                       ← **걷는 중 대비** ❌
+
+    기준점이 '안정시' 가 아니라 '이미 걷고 있는 상태' 였다. 그래서 정상 산행
+    구간의 hr_z 가 0 근처로 눌렸다. 실측은 같은 구간에서 (120-58.4)/13.5 ≈ 4.6
+    이 나온다. 분모 8.0 도 근거 없는 상수였다 — KNHANES std 는 연령대x성별로
+    11.2~23.9 로 갈린다.
+
+    합성과 실측이 **같은 컬럼 이름으로 다른 것을 재고 있었다.** 두 소스를 섞은
+    학습셋에서 이 축은 소스 판별자가 되고, 합성으로 학습한 컷오프는 실측에서
+    전부 상단 포화한다. 정의를 정본에 맞춘다.
+
+    ⚠️ 이 변경은 학습셋 라벨 분포를 이동시킨다. 재학습이 필요하다.
     """
-    rest = 62 + (age - 45) * 0.12
+    band = age_band_of(age)
+    b = _BASELINE(band, gender)
+    rest = float(b["resting_hr"])          # KNHANES 연령대x성별 안정심박 평균
+    std = float(b["resting_std"])          # KNHANES 연령대x성별 안정심박 std
     maxhr = max_hr_from_age(age)
-    walk = rest + rng.uniform(28, 42)
+    # 산행 강도 심박 — PAMAP2 정박 (개인 최대심박이 허용하는 범위로 제한)
+    walk = float(rng.uniform(HIKE_HR_LO, HIKE_HR_HI))
+    walk = min(walk, maxhr * 0.80)
     # 접근 자극: 반경 밖에서 0, R_INNER 부근에서 최대
     arouse = np.clip(1.0 - dist_m / 200.0, 0.0, 1.0) ** 1.6
     arouse += np.clip(off_m / 40.0, 0.0, 1.0) * 0.5
-    hr_clean = walk + np.arange(n_min) * rng.uniform(0.08, 0.25) + 26.0 * arouse
+    # 심박 드리프트 — **평균 0 으로 중심화**한다. 종전처럼 0 에서 시작해 올리면
+    # 세션 평균이 walk 보다 드리프트 절반만큼 높아져 PAMAP2 밴드 위로 밀린다
+    # (측정: on_trail 중위 125.2 — 밴드 상단 130 에 붙는다).
+    # PAMAP2 는 활동 **중** 심박이므로 세션 평균이 밴드에 앉아야 정박이 맞다.
+    drift = (np.arange(n_min) - (n_min - 1) / 2.0) * rng.uniform(0.08, 0.25)
+    hr_clean = walk + drift + 26.0 * arouse
     hr_clean = np.minimum(hr_clean, maxhr * 0.97)
-    # KNHANES 연령대 std 규모(8bpm)로 개인 z 산출 — 노이즈 주입 전 값 기준
-    personal_std = 8.0
-    hr_z = (hr_clean - walk) / personal_std
+    hr_z = (hr_clean - rest) / std                   # 정본 식
     hr = hr_clean + rng.normal(0, 2.2, n_min)        # 측정 노이즈
     return hr, hr_z, maxhr
 
@@ -808,7 +890,7 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/a1_sessions.csv",
                                    radius_m=ACC_RADIUS_M, cap=ACC_DENSITY_CAP)
             agew = float(age_risk_weight(age, ctx["age_risk_table"])[0])
 
-            hr, hr_z, maxhr = build_biometrics(rng, age, dist, off, n_min)
+            hr, hr_z, maxhr = build_biometrics(rng, age, gender, dist, off, n_min)
             heat = float(rng.uniform(18, 34))
             spo2 = np.clip(98.0 - 2.4 * np.clip(hr_z / 6.0, 0, 1)
                            + rng.normal(0, 0.6, n_min), 86, 100)

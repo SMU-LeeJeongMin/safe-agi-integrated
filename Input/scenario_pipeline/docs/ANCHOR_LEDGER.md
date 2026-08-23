@@ -53,13 +53,15 @@
 
 | 축 | 등급 | 근거 / 사유 | 교체 지점 |
 |---|---|---|---|
-| `hr_mean_bpm` · `hr_z_personal` | `EXTERNAL_ANCHORED` | KNHANES 안정심박·표준편차 | `baseline_reference.py` |
+| `hr_mean_bpm` 산행 대역 | `MEASURED` 하단 / `EXTERNAL_ANCHORED` 상단 | **117~130bpm**. 하단 117 = safe_db 산행 9세션 세션중위 최솟값 (PAMAP2 110 은 부트스트랩 p25 CI [117.0, 138.2] 밖 → 기각). 상단 130 = PAMAP2 유지 — p75 CI 가 [121, 161] 이라 9세션으로는 판정 불가. 종전 합성 90~104 는 정박점 없음 | `a1_session_synth.HIKE_HR_LO/HI` · `hrband2.py` |
+| `hr_z_personal` | `EXTERNAL_ANCHORED` | KNHANES 안정심박 평균·표준편차. **정본 식 `(hr − hr_rest)/hr_std`** — 11차에 합성을 정본에 맞췄다 (종전: 걷는 중 대비 ÷8.0) | `baseline_reference.py` |
 | `hr_ratio_maxhr` 분모 | `OFFICIAL_DERIVED` | **Tanaka 208−0.7·age** (Fox 220−age 에서 전환 — 고연령 오경보 51%→24%) | `baseline_reference.MAX_HR_METHOD` |
 | `spo2_min_pct` | `EXTERNAL_ANCHORED` | Non-EEG 정상 분포 (경고·위험 하강은 상황축) | `spo2_baseline.py` |
+| 생체축 정규화 (A1·A2·E1·E2·F2) | `MEASURED` + `EXTERNAL_ANCHORED` | **정상 산행 대역 117~165bpm 을 기준점·상한으로.** z 3.99~7.32. 종전 `Z_MAX=3.0` 은 정본이 아닌 합성 분포에서 유도된 값이라 정상 산행이 포화했다. F1 은 소관이 달라 미적용(B 영역) | `hr_axis.py` |
 | `heat_index` | `MEASURED` | Open-Meteo archive 실측 (폭염일) | weather provider |
 | `accident_prior` | `MEASURED` | 사고 33,380건 여름·탈진 비율 0.31 | — |
 | `steps_1min` · `speed_mean_mpm` | `SCENARIO_VIRTUAL` | 시나리오 주입 — **판정 주축이 아님** | — |
-| 컷오프 0.50/0.65/0.85 | 규격 승계 | DTO 규격서 (승인 완료) | — |
+| 컷오프 0.50/0.65/0.85 | 규격 승계 | DTO 규격서 (승인 완료). 🔴 **11차 경고 — 실측 정상 산행 e1 0.47~0.52 가 주의컷 0.50 을 가로지른다.** `on_trail` 오경보 71.9%. 재역산안: `docs/F1컷오프_실측정렬_11차.md` (B 영역 결정) | `Model/f1_model.py` |
 
 ### A1 — 낭떠러지·낙석 접근 · `READY`
 
