@@ -53,6 +53,7 @@
 
 | 축 | 등급 | 근거 / 사유 | 교체 지점 |
 |---|---|---|---|
+| `off_trail_dist_m` (A1) | `MEASURED` (격자 적재 시) | 실측 GPS 궤적 유도 등산로 격자. `session_gps_tracks` env=real 89,520,895점 · 46,132세션. 임계는 **서로 다른 세션 수** — 한 사람의 이탈(1세션)과 여럿이 다닌 길을 가른다. 격자 파일이 없으면 종전대로 미방출(합성 능선으로는 통과시키지 않는다) | `build_trail_grid.py` · `session_source.trail_grid()` |
 | `hr_mean_bpm` 산행 대역 | `MEASURED` 하단 / `EXTERNAL_ANCHORED` 상단 | **117~130bpm**. 하단 117 = safe_db 산행 9세션 세션중위 최솟값 (PAMAP2 110 은 부트스트랩 p25 CI [117.0, 138.2] 밖 → 기각). 상단 130 = PAMAP2 유지 — p75 CI 가 [121, 161] 이라 9세션으로는 판정 불가. 종전 합성 90~104 는 정박점 없음 | `a1_session_synth.HIKE_HR_LO/HI` · `hrband2.py` |
 | `hr_z_personal` | `EXTERNAL_ANCHORED` | KNHANES 안정심박 평균·표준편차. **정본 식 `(hr − hr_rest)/hr_std`** — 11차에 합성을 정본에 맞췄다 (종전: 걷는 중 대비 ÷8.0) | `baseline_reference.py` |
 | `hr_ratio_maxhr` 분모 | `OFFICIAL_DERIVED` | **Tanaka 208−0.7·age** (Fox 220−age 에서 전환 — 고연령 오경보 51%→24%) | `baseline_reference.MAX_HR_METHOD` |

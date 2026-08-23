@@ -190,6 +190,7 @@ class DbSessionSource(SessionSource):
         # {session_id: 산이름}. A1 위험 POI 커버리지 판정용.
         self.session_mountain = dict(session_mountain or {})
         self._hz_mtn = None                 # hazard_mountains() 캐시
+        self._grid = None                   # trail_grid() 캐시
         self.data_dir = data_dir
         self.heatwave_date = heatwave_date
         self.weather_hour = weather_hour
@@ -276,6 +277,51 @@ class DbSessionSource(SessionSource):
         self._hz_mtn = got
         return got
 
+    def trail_grid(self):
+        """등산로 격자 — 실측 GPS 궤적에서 유도한 '지나간 자리' 의 집합.
+
+        `build_trail_grid.py` 가 만드는 `trail_grid_all.json` 을 읽는다.
+        없으면 None 이고, 그러면 `trail` 게이트가 종전대로 합성 능선
+        (PLACEHOLDER)에 걸려 `off_trail_dist_m` 이 방출되지 않는다.
+
+        왜 폴리라인이 아니라 격자인가 — derive.nearest_cell_dist_m 참조.
+        수백 세션이 겹쳐 만든 점 집합에는 경로 순서가 없다.
+
+        반환: {산이름: (lat배열, lon배열)} · 없으면 None
+        """
+        if self._grid is not None:
+            return self._grid or None
+        import numpy as np
+        p = os.path.join(self.data_dir, "trail_grid_all.json")
+        if not os.path.exists(p):
+            self._grid = {}
+            return None
+        try:
+            with open(p, encoding="utf-8") as f:
+                obj = json.load(f)
+        except Exception:
+            self._grid = {}
+            return None
+        got = {}
+        for gd in obj.get("grids", []):
+            cells = gd.get("cells") or []
+            if not cells:
+                continue
+            got[str(gd.get("mountain"))] = (
+                np.array([c[0] for c in cells], float),
+                np.array([c[1] for c in cells], float))
+        self._grid = got
+        return got or None
+
+    def trail_grid_origin(self):
+        """격자 출처 문자열. 없으면 종전 합성 능선 상태를 그대로 돌려준다."""
+        gd = self.trail_grid()
+        if gd is None:
+            return None
+        n = sum(len(v[0]) for v in gd.values())
+        return (f"MEASURED:trail_grid_all.json ({n:,}칸 · {len(gd)}개 산 · "
+                f"session_gps_tracks env=real 궤적 유도 — 고도 없음)")
+
     @staticmethod
     def _anchor_ok(origin):
         """폴백이면 False. PLACEHOLDER·PENDING 접두가 판정 기준이다
@@ -289,6 +335,10 @@ class DbSessionSource(SessionSource):
             self._gates = {k: self._anchor_ok(ao.get(k)) for k in self._GATED}
             # 위험 POI 는 전국 집합이 있으면 그쪽 상태를 따른다
             self._gates["hazard_poi"] = self.hazard_set() is not None
+            # 등산로는 실측 격자가 있으면 통과한다. 합성 능선(PLACEHOLDER)은
+            # 실 세션 좌표와 프레임이 다르므로 그것으로는 통과시키지 않는다.
+            if self.trail_grid() is not None:
+                self._gates["trail"] = True
         return self._gates
 
     def emitted_cols(self):
@@ -304,6 +354,9 @@ class DbSessionSource(SessionSource):
         hz = self.hazard_set()
         if hz is not None:
             ao["hazard_poi"] = hz[3]          # 실제로 쓴 집합의 출처
+        tg = self.trail_grid_origin()
+        if tg:
+            ao["trail"] = tg
         return {k: {"emitted": bool(self.gates().get(k)),
                     "signals": v,
                     "anchor_origin": str(ao.get(k))}
@@ -349,10 +402,24 @@ class DbSessionSource(SessionSource):
                 acc_radius_m=200.0, acc_density_cap=ctx.get("acc_density_cap") or 19.0)
             spatial["dist_to_hazard_m"] = a1["dist_to_hazard_m"]
             spatial["approaching_flag"] = a1["approaching_flag"]
-            if g.get("trail"):
-                spatial["off_trail_dist_m"] = a1["off_trail_dist_m"]
             if g.get("accident"):
                 spatial["accident_density"] = a1["accident_density"]
+
+        # 🔴 등산로 이탈 — 실측 격자로만 낸다.
+        #    a1_spatial 이 낸 off_trail_dist_m 은 **합성 능선** 기준이라 실
+        #    세션 좌표와 프레임이 다르다(수십 km 가 나온다). 쓰지 않는다.
+        #    위험 POI 와 같은 이유로 **산별 커버리지**를 본다 — 격자가 없는
+        #    산의 세션은 NaN 이다. '이탈 안 함'(0)과 '모른다'는 다르다.
+        if g.get("trail"):
+            gd = self.trail_grid() or {}
+            cells = gd.get(mtn) if mtn else None
+            if cells is None and len(gd) == 1 and mtn is None:
+                cells = next(iter(gd.values()))   # 산 미지정 + 격자 1개면 그것
+            if cells is None:
+                spatial["off_trail_dist_m"] = np.full(len(lat), np.nan)
+            else:
+                spatial["off_trail_dist_m"] = D.nearest_cell_dist_m(
+                    lat, lon, cells[0], cells[1])
         if g.get("accident_cluster"):
             nc = D.nearest_cluster(lat, lon, ctx.get("cl_geo"), ctx.get("cl_joint"),
                                    r_outer=A5P.R_CLUSTER_OUTER)

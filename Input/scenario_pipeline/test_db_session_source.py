@@ -37,6 +37,13 @@ DB 접속이 없는 환경(CI·다른 팀원)에서도 돌아야 하므로, DB r
       **'모른다' 와 '안전하다' 를 같은 값으로 내지 않는다.**
       [1][2] 의 정박점 게이팅(키 삭제)과는 다른 처리다 — 정박점은 있고 이 세션만
       커버가 안 되므로, 컬럼은 유지하고 값만 비운다.
+
+  [9] 등산로 격자로 `off_trail_dist_m` 을 내는가  ← 핵심
+      종전에는 합성 능선(PLACEHOLDER) 기준이라 실 세션과 프레임이 달라 방출을
+      막고 있었다. 실측 궤적(session_gps_tracks env=real · 89.5M점 · 46,132세션)
+      에서 유도한 격자가 있으면 방출하고 출처를 MEASURED 로 바꾼다.
+      격자는 **점 집합**이지 폴리라인이 아니다 — 순서를 붙여 선분으로 이으면
+      갈래 사이 골짜기가 '등산로 위' 가 된다((e) 가 그것을 재현한다).
 """
 from __future__ import annotations
 
@@ -296,6 +303,86 @@ def main():
         check(covered_none == [], "(e) 커버 세션은 보고에 오르지 않는다")
     finally:
         _sh2.rmtree(tmp2, ignore_errors=True)
+
+    print("\n[9] 등산로 격자 — 실측 궤적으로 off_trail_dist_m 을 낸다  ← 핵심")
+    # 종전 off_trail_dist_m 은 **합성 능선**(PLACEHOLDER) 기준이라 실 세션과
+    # 프레임이 달랐고, 그래서 방출 자체를 막고 있었다. db_probe6 이 실측 궤적
+    # (session_gps_tracks env=real · 89.5M점 · 46,132세션)으로 등산로를 유도할
+    # 수 있음을 확인했다 — 청계산 10m 격자 15,055칸 · 점/칸 6.7.
+    import json as _j3, tempfile as _tf3, shutil as _sh3
+    tmp3 = _tf3.mkdtemp()
+    try:
+        _sh3.copytree(os.path.join(_HERE, "data"), os.path.join(tmp3, "data"),
+                      dirs_exist_ok=True)
+        d3 = os.path.join(tmp3, "data")
+        with open(os.path.join(d3, "hazard_poi_all.json"), "w",
+                  encoding="utf-8") as f:
+            _j3.dump([{"lat": 37.66, "lon": 126.98, "hazard_type": "cliff",
+                       "evidence": "EXPLICIT", "mountain": "북한산"}],
+                     f, ensure_ascii=False)
+        # 북한산에만 격자를 둔다 (남북 방향 400m 선)
+        cells = [[round(37.66 + i * 0.00009, 6), 126.98, 12] for i in range(40)]
+        with open(os.path.join(d3, "trail_grid_all.json"), "w",
+                  encoding="utf-8") as f:
+            _j3.dump({"mountains": ["북한산"],
+                      "grids": [{"mountain": "북한산", "cells": cells}]},
+                     f, ensure_ascii=False)
+        meta3 = {"age_group": "60s", "span_policy": {"action": "ok"}}
+
+        # (a) 격자가 없으면 종전대로 미방출 — 합성 능선으로는 통과시키지 않는다
+        bare = SS.DbSessionSource(engine=None, session_ids=["s"],
+                                  data_dir=os.path.join(_HERE, "data"))
+        check("off_trail_dist_m" not in bare.emitted_cols(),
+              "(a) 격자 파일이 없으면 off_trail_dist_m 미방출 (합성 능선 불가)")
+
+        # (b) 격자가 있으면 게이트가 열리고 출처가 MEASURED 로 바뀐다
+        on = SS.DbSessionSource(engine=None, session_ids=["s"], data_dir=d3,
+                                session_mountain={"s": "북한산"})
+        check(on.gates()["trail"], "(b) 격자가 있으면 trail 게이트 통과")
+        org = on.gate_report()["trail"]["anchor_origin"]
+        check(org.startswith("MEASURED:"), "(b) 출처가 MEASURED 로 바뀐다", org[:56])
+        check("off_trail_dist_m" in on.emitted_cols(), "(b) 신호가 방출 목록에 든다")
+
+        # (c) 값이 실제로 계산된다 — 상수도 0 도 아니다
+        f1_on = _make_f1_rows(on, at=(37.6605, 126.9803))
+        v = [r["off_trail_dist_m"] for r in on.rows_from_f1("s", f1_on, meta3)]
+        check(all(isinstance(x, float) for x in v) and len(set(v)) > 1,
+              "(c) 분마다 변하는 실수", f"{min(v):.1f} ~ {max(v):.1f} m")
+
+        # (d) 격자가 없는 산의 세션은 NaN — 위험 POI 와 같은 처리
+        off = SS.DbSessionSource(engine=None, session_ids=["s"], data_dir=d3,
+                                 session_mountain={"s": "화왕산"})
+        v2 = [r["off_trail_dist_m"] for r in
+              off.rows_from_f1("s", _make_f1_rows(on, at=(35.552, 128.535)), meta3)]
+        check(all(x == "" for x in v2),
+              "(d) 격자 없는 산은 빈칸(NaN) — '이탈 안 함'(0) 과 다르다",
+              f"고유값 {sorted(set(map(str, v2)))[:3]}")
+
+        # (e) 🔴 결함 주입 — 격자를 폴리라인으로 다루면 어떻게 되는가.
+        #     점 집합에 임의 순서를 붙여 선분으로 이으면 산을 가로지르는 가짜
+        #     선분이 생기고, 그 선분에 붙은 점은 거리가 작아진다.
+        #     실제 등산로망은 **여러 갈래**다. 나란한 두 능선을 두고 그 사이
+        #     골짜기에 점을 놓는다 — 아무도 지나가지 않은 자리다.
+        import numpy as _np
+        import derive as _D
+        br = [(37.66 + i * 0.00009, 126.980) for i in range(40)] + \
+             [(37.66 + i * 0.00009, 126.9834) for i in range(40)]   # 약 300m 간격
+        cl = _np.array([b[0] for b in br]); co = _np.array([b[1] for b in br])
+        lat_t = _np.array([37.6618]); lon_t = _np.array([126.9817])  # 두 갈래 사이
+        d_cell = float(_D.nearest_cell_dist_m(lat_t, lon_t, cl, co)[0])
+        # 순서를 섞어 폴리라인으로 오인시킨다 → 두 갈래를 잇는 가짜 선분이 생긴다
+        idx = _np.array([(i * 37) % len(cl) for i in range(len(cl))])
+        d_poly = float(_D.point_to_polyline_dist_m(lat_t, lon_t, cl[idx], co[idx])[0])
+        check(d_cell > d_poly + 20.0,
+              "(e) 갈래를 선분으로 이으면 골짜기가 '등산로 위' 가 된다 (결함 재현)",
+              f"격자 {d_cell:.1f}m vs 가짜 폴리라인 {d_poly:.1f}m — "
+              f"아무도 지나가지 않은 자리인데 이탈이 사라진다")
+
+        # (f) 빈 격자는 NaN 으로 (조용히 0 이 되지 않는다)
+        e = _D.nearest_cell_dist_m(lat_t, lon_t, _np.array([]), _np.array([]))
+        check(bool(_np.isnan(e).all()), "(f) 빈 격자 → NaN (0 아님)")
+    finally:
+        _sh3.rmtree(tmp3, ignore_errors=True)
 
     print("\n" + "=" * 62)
     print(f" 결과: {'전항 PASS' if not _fails else f'{len(_fails)}건 실패 — {_fails}'}")
