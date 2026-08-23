@@ -30,8 +30,9 @@ db_probe6: 광교산 상위 10% 격자가 점의 68.1% 를 갖는다. 정상·�
 구간에 점이 몰린다. 점 수로 임계를 잡으면 **한 사람이 20분 쉰 자리**가
 등산로가 되고, 여러 사람이 빠르게 지나간 능선은 탈락한다.
 
-세션 수로 잡는다. 한 사람의 이탈은 1세션이고, 등산로는 여러 세션이 겹친다.
-기본 임계는 정하지 않고 **분포를 뽑아 보고** 고른다 (`--min-sessions auto`).
+세션 수로 잡고 **3 으로 고정**한다 — 둘은 우연히 같은 샛길일 수 있고 셋은
+길이다. 산마다 다른 임계를 쓰면 `off_trail_dist_m` 의 뜻이 산마다 달라진다.
+임계 후보별 잔존 분포는 매 실행에 출력하니 근거는 눈으로 확인할 수 있다.
 
 ## 한계 — 정직하게
 
@@ -41,6 +42,11 @@ db_probe6: 광교산 상위 10% 격자가 점의 68.1% 를 갖는다. 정상·�
     그 샛길이 등산로가 된다. 공식 등산로 데이터와 대조하면 그 차이를 잰다.
   · GPS 오차(±10~20m)가 선을 2~4칸 폭으로 번지게 한다. 그래서 격자가
     등산로 실폭보다 넓다 — `off_trail_dist_m` 이 **안전측(작게)** 으로 나온다.
+  · 표본이 얇은 산은 격자가 등산로를 다 못 덮는다. 그러면 반대로
+    `off_trail_dist_m` 이 **과대**해진다(길 위인데 이탈로 읽힌다).
+    실측 1회차 관악산이 그렇다 — 칸당 최대 세션수 13, 점 잔존 33.9%.
+    `coverage_confidence: "LOW"` 로 표시하고, 하류가 그 사실을 볼 수 있게 한다.
+    100대명산인 산은 공식 GPX 로 대조해 임계를 확정하는 것이 다음 단계다.
 
 ## 사용
 
@@ -157,17 +163,39 @@ def sweep_report(cells):
     return rows
 
 
-def pick_threshold(rows):
-    """자동 임계 — '한 사람의 이탈' 을 떨어뜨리되 등산로는 남기는 지점.
+# ── 임계 ──────────────────────────────────────────────────────
+# **3 으로 고정한다.** 규칙: 둘은 우연히 같은 샛길일 수 있고, 셋은 길이다.
+#
+# 처음에는 '남는 격자가 50% 아래로 처음 떨어지는 임계' 를 자동으로 골랐다.
+# 폐기한다 — 50% 에 물리적 의미가 없고, 실측에서 관악산만 2 를 받았다.
+# 산마다 다른 임계를 쓰면 `off_trail_dist_m` 의 뜻이 산마다 달라진다.
+#
+# 상대 임계(세션 수 비례)도 검토하고 버렸다. 실측 1회차:
+#
+#     광교산 381세션 · 칸당 최대  196 → 임계 3 에서 칸 45.7% · 점 93.5%
+#     청계산 157세션 · 칸당 최대   43 →              31.9% ·      71.3%
+#     북한산  89세션 · 칸당 최대   31 →              34.0% ·      74.6%
+#     관악산  97세션 · 칸당 최대   13 →              16.7% ·      33.9%
+#
+# 관악산은 **자료가 얇다**. 칸당 최대가 13 이라 임계 5 면 점의 16%, 10 이면
+# 1.5% 만 남는다. 어떤 임계도 못 살린다 — 임계 문제가 아니라 표본 문제다.
+# 임계를 산마다 바꾸는 것은 그 사실을 감추는 것이다. 고정하고, 얇으면
+# 얇다고 기록한다.
+DEFAULT_MIN_SESSIONS = 3
 
-    규칙: 남는 격자가 전체의 50% 아래로 처음 떨어지는 임계.
-    한 세션만 지나간 칸이 절반을 넘는 것이 정상이고(GPS 오차 꼬리 + 개인 이탈),
-    그것을 걷어낸 뒤가 '여럿이 다닌 길' 이다. 값이 아니라 규칙을 적어 둔다.
-    """
-    for r in rows:
-        if r["cells_pct"] < 50.0:
-            return r["min_sessions"]
-    return SWEEP[-1]
+# 점 잔존율이 이 아래면 격자가 등산로를 다 못 덮은 것으로 본다.
+# 덜 덮이면 `off_trail_dist_m` 이 **과대**하게 나온다 — 실제로는 길 위인데
+# 이탈로 읽힌다. 과경보 쪽이라 위험 방향은 아니지만, 숨기면 안 된다.
+LOW_COVERAGE_PTS_PCT = 50.0
+
+
+def coverage_confidence(rows, k):
+    """채택 임계에서의 점 잔존율로 신뢰도를 매긴다."""
+    r = next((x for x in rows if x["min_sessions"] == k), None)
+    if r is None:
+        return "UNKNOWN", None
+    pct = r["pts_pct"]
+    return ("LOW" if pct < LOW_COVERAGE_PTS_PCT else "OK"), pct
 
 
 def build(conn, name, radius_km, cell_m, min_sessions):
@@ -189,12 +217,22 @@ def build(conn, name, radius_km, cell_m, min_sessions):
         print(f"    {r['min_sessions']:>4d} {r['cells']:>8d} "
               f"{r['cells_pct']:>5.1f}% {r['pts_pct']:>5.1f}%")
 
-    k = pick_threshold(rows) if min_sessions == "auto" else int(min_sessions)
+    k = DEFAULT_MIN_SESSIONS if min_sessions == "auto" else int(min_sessions)
     kept = [c for c in cells if c[2] >= k]
-    how = "자동(칸 50% 미만이 되는 첫 임계)" if min_sessions == "auto" else "지정"
-    print(f"    → 임계 {k} [{how}] · 채택 {len(kept)}칸")
+    how = "기본(서로 다른 3세션)" if min_sessions == "auto" else "지정"
+    conf, pts_pct = coverage_confidence(rows, k)
+    print(f"    → 임계 {k} [{how}] · 채택 {len(kept)}칸 · 점 잔존 {pts_pct}% · 신뢰도 {conf}")
+    if conf == "LOW":
+        print(f"    ⚠️ 점 잔존율이 {LOW_COVERAGE_PTS_PCT:.0f}% 미만이다. 격자가 등산로를 "
+              f"다 못 덮었을 수 있고, 그러면 off_trail_dist_m 이 과대해진다.")
+        print(f"       칸당 최대 세션수 {max(c[2] for c in cells)} — 표본이 얇다는 뜻이다.")
 
     n_sess_max = max(c[2] for c in cells)
+    # 총연장 거친 추정 — 채택 칸을 50m 격자로 접는다. GPS 오차(±15m)가 선을
+    # 30~50m 폭으로 번지게 하므로 50m 칸 하나가 대략 등산로 50m 다.
+    c50 = {(round(c[0] / (5 * sla)), round(c[1] / (5 * slo))) for c in kept}
+    trail_km = round(len(c50) * 50 / 1000, 1)
+    print(f"       총연장 추정 {trail_km}km (50m 격자 {len(c50)}칸 · 거친 값)")
     return {
         "mountain": name,
         "center": [round(lat, 6), round(lon, 6)],
@@ -202,6 +240,9 @@ def build(conn, name, radius_km, cell_m, min_sessions):
         "cell_m": cell_m,
         "min_sessions": k,
         "min_sessions_rule": how,
+        "coverage_confidence": conf,
+        "pts_retained_pct": pts_pct,
+        "trail_km_est": trail_km,
         "n_cells": len(kept),
         "n_cells_before": len(cells),
         "max_sessions_in_a_cell": n_sess_max,
@@ -229,7 +270,7 @@ def main(argv=None):
     ap.add_argument("--radius-km", type=float, default=3.0)
     ap.add_argument("--cell-m", type=float, default=10.0)
     ap.add_argument("--min-sessions", default="auto",
-                    help="'auto' 또는 정수. auto 는 분포에서 유도한다.")
+                    help="'auto'(기본 {}) 또는 정수.".format(DEFAULT_MIN_SESSIONS))
     ap.add_argument("--out", default=DATA_DIR)
     a = ap.parse_args(argv)
 
@@ -259,9 +300,11 @@ def main(argv=None):
         print(f"\nwrote {allp}  ({os.path.getsize(allp)/1024:.0f} KB)")
         print("\n요약")
         for b in built:
+            mark = "  ⚠️ 표본 얇음" if b["coverage_confidence"] == "LOW" else ""
             print(f"  {b['mountain']:6s} 임계 {b['min_sessions']:>2d} · "
-                  f"{b['n_cells']:>6d}칸 / {b['n_cells_before']:>6d}칸 "
-                  f"· 최대 세션수 {b['max_sessions_in_a_cell']}")
+                  f"{b['n_cells']:>6d}칸 / {b['n_cells_before']:>6d}칸 · "
+                  f"총연장 ~{b['trail_km_est']:>5.1f}km · 점잔존 {b['pts_retained_pct']:>5.1f}% · "
+                  f"칸당최대 {b['max_sessions_in_a_cell']:>3d}{mark}")
         print("\n⚠️ 이 파일은 기하만 준다. altitude_m·slope_deg 는 여전히 없다.")
     return 0
 

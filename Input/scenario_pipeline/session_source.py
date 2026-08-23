@@ -191,6 +191,7 @@ class DbSessionSource(SessionSource):
         self.session_mountain = dict(session_mountain or {})
         self._hz_mtn = None                 # hazard_mountains() 캐시
         self._grid = None                   # trail_grid() 캐시
+        self._grid_low = []                 # 표본 얇은 산
         self.data_dir = data_dir
         self.heatwave_date = heatwave_date
         self.weather_hour = weather_hour
@@ -302,25 +303,37 @@ class DbSessionSource(SessionSource):
         except Exception:
             self._grid = {}
             return None
-        got = {}
+        got, low = {}, []
         for gd in obj.get("grids", []):
             cells = gd.get("cells") or []
             if not cells:
                 continue
-            got[str(gd.get("mountain"))] = (
-                np.array([c[0] for c in cells], float),
-                np.array([c[1] for c in cells], float))
+            mn = str(gd.get("mountain"))
+            got[mn] = (np.array([c[0] for c in cells], float),
+                       np.array([c[1] for c in cells], float))
+            if gd.get("coverage_confidence") == "LOW":
+                low.append(f"{mn}(점잔존 {gd.get('pts_retained_pct')}%)")
         self._grid = got
+        self._grid_low = low
         return got or None
 
     def trail_grid_origin(self):
-        """격자 출처 문자열. 없으면 종전 합성 능선 상태를 그대로 돌려준다."""
+        """격자 출처 문자열. 없으면 종전 합성 능선 상태를 그대로 돌려준다.
+
+        표본이 얇은 산(`coverage_confidence: LOW`)은 출처에 함께 적는다.
+        격자가 등산로를 다 못 덮으면 `off_trail_dist_m` 이 **과대**해진다 —
+        길 위인데 이탈로 읽힌다. 조용히 넘기면 하류에서 원인을 못 찾는다.
+        """
         gd = self.trail_grid()
         if gd is None:
             return None
         n = sum(len(v[0]) for v in gd.values())
-        return (f"MEASURED:trail_grid_all.json ({n:,}칸 · {len(gd)}개 산 · "
-                f"session_gps_tracks env=real 궤적 유도 — 고도 없음)")
+        s = (f"MEASURED:trail_grid_all.json ({n:,}칸 · {len(gd)}개 산 · "
+             f"session_gps_tracks env=real 궤적 유도 — 고도 없음)")
+        low = getattr(self, "_grid_low", None) or []
+        if low:
+            s += f" ⚠️ 표본 얇음: {', '.join(low)} — off_trail 과대 가능"
+        return s
 
     @staticmethod
     def _anchor_ok(origin):
