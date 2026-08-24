@@ -2,13 +2,14 @@
 [MODEL SPEC SIGNATURE]
 파일: Model/training/tune_f1.py
 작성: 주효준 (B파트/Model) · 2026-08-23 · branch: feat/model-engine-v1
-역할: OPTUNA 하이퍼파라미터 튜닝 (objective=val macro-F1, 튜닝은 val만 사용)
-입력: window feature 33종 (식별자 7·라벨 6 제외, feature_columns.json 순서)
-출력: risk_level(4클래스) + e1/e2(0~1)
-학습데이터: Input/F1/synth/windows/window_dataset_sample.csv (100,000 windows, 세션단위 분할)
-손실함수: CrossEntropy(class weight) + SmoothL1 — 라벨이 4등급 다중분류이므로 CE 적용
-비고: 규칙 기반 라벨의 학습 기반 근사(distillation 계열). 정본 168컬럼 학습셋 수급 시 재학습 예정.
+역할: 시나리오 공용 OPTUNA 튜닝 (--scenario, objective=val macro-F1, 튜닝은 val만 사용)
+입력: 시나리오별 X 피처 102종 = 집계 97 + window_size 원핫 5 (135컬럼 규칙, {시나리오}_feature_columns.json 순서)
+출력: 시나리오별 등급 분류 + 회귀 타깃(0~1)
+학습데이터: Input/scenario_pipeline/out/all_windows_full.csv (93,842 windows, 세션단위 층화 분할)
+손실함수: CrossEntropy(class weight) + SmoothL1 — 라벨이 다중분류 등급이므로 CE 적용
+비고: 규칙 기반 라벨의 학습 기반 근사(distillation 계열). F1 '위험'은 DNNEngine 규칙 게이트 담당.
 """
+import argparse
 import os
 import sys
 
@@ -16,16 +17,20 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 import optuna
 
-from Model.training.dataset import prepare
+from Model.training.dataset import load_dataset
 from Model.training.train_f1 import SEED, save_artifacts, train_model
 
-STUDY_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "optuna_study_f1.csv")
-N_TRIALS = 30
-TIMEOUT_SEC = 1800
+_HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def main():
-    data = prepare(seed=SEED)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scenario", default="F1")
+    ap.add_argument("--n-trials", type=int, default=20)
+    ap.add_argument("--timeout", type=int, default=1200)
+    a = ap.parse_args()
+
+    data = load_dataset(scenario=a.scenario, seed=SEED)
 
     def objective(trial):
         params = {
@@ -43,11 +48,13 @@ def main():
     study = optuna.create_study(direction="maximize",
                                 sampler=optuna.samplers.TPESampler(seed=SEED),
                                 pruner=optuna.pruners.MedianPruner(n_warmup_steps=5))
-    study.optimize(objective, n_trials=N_TRIALS, timeout=TIMEOUT_SEC, show_progress_bar=False)
+    study.optimize(objective, n_trials=a.n_trials, timeout=a.timeout,
+                   show_progress_bar=False)
 
     # trial별 파라미터+점수 전부 저장
-    study.trials_dataframe().to_csv(STUDY_CSV, index=False, encoding="utf-8-sig")
-    print(f"[study] {len(study.trials)} trials → {STUDY_CSV}")
+    study_csv = os.path.join(_HERE, f"optuna_study_{a.scenario.lower()}.csv")
+    study.trials_dataframe().to_csv(study_csv, index=False, encoding="utf-8-sig")
+    print(f"[study] {len(study.trials)} trials → {study_csv}")
     print(f"[best] val macro-F1 {study.best_value:.4f}, params {study.best_params}")
 
     # best params로 최종 재학습 → artifacts 저장
