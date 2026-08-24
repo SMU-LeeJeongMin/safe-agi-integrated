@@ -321,17 +321,25 @@ def judge(scenario_id: str, row: pd.Series | dict, overrides: dict[str, float] |
 
 
 def zones(scenario_id: str) -> list[tuple[float, str]]:
-    """위험 게이지 축용 (컷오프, 등급명) 목록. params 값 단일 출처"""
+    """위험 게이지 축용 (컷오프, 등급명) 목록. params 값 단일 출처
+
+    등급명을 여기 적지 않고 params 표에서 뽑는다.
+      Input 12차에 라벨 문자열이 저장소에 5벌 있던 것이 grade_labels 정본
+      한 벌로 모였고, params가 그것을 참조한다. 대시보드가 문자열을 베껴 쓰면
+      그 사본이 6벌째가 되어 Input이 라벨을 고쳐도 화면만 낡는다 —
+      이 프로젝트가 반복해 잡아 온 '한쪽만 고치는 것'과 같은 형태다
+    """
     sid = scenario_id.upper()
     p = params(sid)
     if sid == "F4":
+        # F4만 짧은 형태를 씀 — params는 "완화 코스 추천"이나 게이지 축 폭이 좁아
+        #   두 칸이 겹침. 출처는 p.ACTION_LABEL이며 표기만 줄인 것임
         return [(p.CUT_EASE, "완화 코스"), (p.CUT_DESCEND, "하산 코스")]
-    if sid == "E1":
-        return [(p.CUT_L1, "워치 진동"), (p.CUT_L2, "앱 팝업"), (p.CUT_L3, "보호자 문자")]
-    if sid == "E2":
-        # 등급명은 params의 ESCALATION_LABEL에서 가져옴 (문구 복사 금지)
-        table = p.ESCALATION_LABEL
-        return [(p.CUT_L1, table[1]), (p.CUT_L2, table[2]), (p.CUT_L3, table[3])]
-    if sid == "F3":
-        return [(p.CUT_CAUTION, "하산 준비"), (p.CUT_WARNING, "지금 하산"), (p.CUT_DANGER, "즉시 하산")]
-    return [(p.CUT_CAUTION, "주의"), (p.CUT_WARNING, "경고"), (p.CUT_DANGER, "위험")]
+    # 에스컬레이션 체계(E1, E2)는 ESCALATION_LABEL과 CUT_L1~L3,
+    #   그 밖(A1, A2, A5, F2, F3)은 LEVEL_LABEL과 CUT_CAUTION~DANGER를 씀
+    table = getattr(p, "ESCALATION_LABEL", None) or p.LEVEL_LABEL
+    if sid in ("E1", "E2"):
+        cuts = (p.CUT_L1, p.CUT_L2, p.CUT_L3)
+    else:
+        cuts = (p.CUT_CAUTION, p.CUT_WARNING, p.CUT_DANGER)
+    return [(cut, table[level]) for level, cut in enumerate(cuts, start=1)]
