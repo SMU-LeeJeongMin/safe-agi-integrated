@@ -254,3 +254,63 @@ def test_anchor_sets_are_independent(tmp_path, monkeypatch):
     assert (a / "hazard_poi.json").read_text(encoding="utf-8") == before
     assert BAS.SETS["cheonggye"]["data"] != BAS.SETS["bukhan"]["data"]
     assert BAS.SETS["cheonggye"]["out"] != BAS.SETS["bukhan"]["out"]
+
+
+def _reversed_gpx(path, mountain="테스트산", n=400, step_m=12.0):
+    """정상 → 들머리 방향으로 기록된 GPX (실제로 흔한 경우)."""
+    import math as _m
+    nodes, links = [], []
+    lat0, lon0 = 37.65, 126.98
+    for i in range(n):
+        # 고도가 **내려가는** 트랙 — 정상에서 출발해 하산하며 기록했다
+        nodes.append({"node_id": f"N{i}",
+                      "lat": round(lat0 + (i * step_m) / 111_320.0, 6),
+                      "lon": round(lon0 + 40.0 * _m.sin(i / 30.0) / 111_320.0, 6),
+                      "altitude_m": round(500.0 - 300.0 * i / n, 1),
+                      "node_type": "1"})
+        if i:
+            links.append({"link_id": f"L{i}", "start_node_id": f"N{i-1}",
+                          "end_node_id": f"N{i}", "length_m": step_m,
+                          "course_type": "1", "difficulty": None})
+    json.dump({"mountain": mountain, "trail_nodes": nodes, "trail_links": links},
+              open(path, "w", encoding="utf-8"), ensure_ascii=False)
+
+
+def test_polyline_is_oriented_by_measured_trailhead(tmp_path):
+    """⚠️ GPX 트랙 방향은 기록자에 달려 있다 — **가정하지 않고 정박한다.**
+
+    _trail_arc_length 가 index 0 을 들머리로 간주하므로, 정상에서 시작하는
+    트랙을 그대로 쓰면 descent_dist_m('들머리까지 남은 거리')가 거꾸로 나온다."""
+    d = tmp_path / "orient"
+    d.mkdir()
+    _reversed_gpx(str(d / "trail_gpx_테스트산.json"))
+    raw = json.load(open(d / "trail_gpx_테스트산.json", encoding="utf-8"))
+    last = raw["trail_nodes"][-1]          # 실제 들머리(가장 낮은 곳)
+    json.dump({"mountain": "테스트산",
+               "trailheads": [{"lat": last["lat"], "lon": last["lon"],
+                               "poi_name": "입구", "altitude_m": last["altitude_m"]}],
+               "summits": []},
+              open(d / "trailhead_poi.json", "w", encoding="utf-8"),
+              ensure_ascii=False)
+    BTN.build("테스트산", str(d), str(d))
+    tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
+    assert tn["orientation"] == "reversed", (
+        "정상에서 시작하는 트랙인데 뒤집지 않았습니다 — "
+        "descent_dist 가 거꾸로 계산됩니다.")
+    assert tn["orientation_origin"].startswith("MEASURED"), tn["orientation_origin"]
+    # index 0 이 실제 들머리에 가까운가
+    assert abs(tn["lat"][0] - last["lat"]) < 1e-6
+
+
+def test_orientation_without_trailhead_says_it_is_a_proxy(tmp_path):
+    """들머리 POI 가 없으면 고도로 대리하되 **그렇다고 말해야** 한다.
+
+    같은 값이라도 '실측으로 정했다' 와 '고도로 짐작했다' 는 다른 주장이다."""
+    d = tmp_path / "noth"
+    d.mkdir()
+    _reversed_gpx(str(d / "trail_gpx_테스트산.json"))
+    BTN.build("테스트산", str(d), str(d))
+    tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
+    assert tn["orientation"] == "reversed"      # 고도로도 같은 결론
+    assert tn["orientation_origin"].startswith("PLACEHOLDER"), (
+        "근거가 고도 대리인데 MEASURED 라고 말합니다.")

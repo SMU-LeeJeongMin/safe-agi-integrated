@@ -76,6 +76,47 @@ def pick_longest_course(gpx):
     return best, by[best], lens
 
 
+def _orient(lat, lon, alt, search_dirs, mountain):
+    """폴리라인의 어느 끝이 들머리인가. 반환: ("kept"|"reversed", 근거 문자열)
+
+    ⚠️ 무엇으로 판정했는지를 **함께** 돌려준다. 실측 들머리로 정한 것과
+       고도로 짐작한 것은 같은 값이라도 다른 주장이다."""
+    import math
+    # 들머리 파일은 **산출 폴더 → 원본 폴더** 순으로 찾는다. 정박점 세트를 나눠
+    # 만들 때 GPX 원본은 data/ 에 있고 들머리는 세트 폴더에 있기 때문이다.
+    th = []
+    for _d in search_dirs:
+        p = os.path.join(_d, "trailhead_poi.json")
+        if os.path.exists(p):
+            try:
+                th = json.load(open(p, encoding="utf-8")).get("trailheads") or []
+            except Exception:
+                th = []
+            if th:
+                break
+    if True:
+        if th:
+            def near(la, lo):
+                best = float("inf")
+                for t in th:
+                    dy = (t["lat"] - la) * 111_320.0
+                    dx = (t["lon"] - lo) * 111_320.0 * math.cos(math.radians(la))
+                    best = min(best, math.hypot(dx, dy))
+                return best
+            d0, d1 = near(lat[0], lon[0]), near(lat[-1], lon[-1])
+            keep = d0 <= d1
+            return (("kept" if keep else "reversed"),
+                    f"MEASURED:들머리 POI {len(th)}점 — 시작점 {d0:.0f}m / "
+                    f"끝점 {d1:.0f}m 중 가까운 쪽을 index 0 으로")
+    av = [a for a in alt if a is not None]
+    if len(av) >= 2 and alt[0] is not None and alt[-1] is not None:
+        keep = float(alt[0]) <= float(alt[-1])
+        return (("kept" if keep else "reversed"),
+                f"PLACEHOLDER:고도 대리 — 시작 {alt[0]:.0f}m / 끝 {alt[-1]:.0f}m "
+                "(들머리가 더 낮다는 가정. trailhead_poi.json 이 있으면 그것을 쓴다)")
+    return ("kept", "PLACEHOLDER:판정 근거 없음 — GPX 파일 순서를 그대로 둔다")
+
+
 def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
     gpx = _load_gpx(mountain, data_dir)
     nodes = {n["node_id"]: n for n in (gpx.get("trail_nodes") or [])}
@@ -104,6 +145,19 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
         alt.append(None if e.get("altitude_m") is None else float(e["altitude_m"]))
         prev_end = l["end_node_id"]
 
+    # ── 방향 정박 ────────────────────────────────────────────
+    # ⚠️ _trail_arc_length 는 **index 0 을 들머리로 간주**한다. 그런데 GPX 트랙의
+    #    방향은 기록한 사람이 어느 쪽으로 걸었는지에 달려 있다. 정상에서 내려오며
+    #    기록했다면 index 0 이 정상이고, 그러면 descent_dist_m("들머리까지 남은
+    #    거리")가 정확히 거꾸로 나온다.
+    #    **가정하지 않고 정박한다** — safe_db pois.cate_cd=100000(들머리) 실측 좌표
+    #    에 어느 끝이 가까운지 본다. 그 파일이 없으면 고도로 대리하되(들머리가 낮다)
+    #    등급을 낮춰 **말한다**. 조용히 가정하지 않는다.
+    orient, orient_origin = _orient(lat, lon, alt, (out_dir, data_dir), mountain)
+    if orient == "reversed":
+        lat, lon, alt = lat[::-1], lon[::-1], alt[::-1]
+    print(f"  방향: {orient}  ({orient_origin})")
+
     n_alt = sum(1 for a in alt if a is not None)
     print(f"  폴리라인 점 {len(lat):,} · 고도 있음 {n_alt:,}"
           f" ({100.0*n_alt/max(len(alt),1):.1f}%)")
@@ -114,6 +168,7 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
 
     obj = {"lat": lat, "lon": lon, "altitude_m": alt,
            "mountain": mountain, "course_type": course,
+           "orientation": orient, "orientation_origin": orient_origin,
            "length_m": round(total_m, 1),
            "anchor_origin": (f"MEASURED:공식 GPX {mountain} 최장 코스 "
                              f"#{course} ({total_m/1000:.2f} km · 점 {len(lat)})"),

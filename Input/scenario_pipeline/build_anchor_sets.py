@@ -96,6 +96,9 @@ def build_bukhan(d):
     """북한산 실측 4종. DB 접속(.env)과 공식 GPX 가 있어야 한다."""
     _run(["build_anchor_poi_db.py", "--mountain", "북한산", "--out", d], "북한산 POI(DB)")
     _run(["build_accident_points.py", "--mountain", "북한산", "--out", d], "사고 실좌표")
+    # ⚠️ 들머리 정박점을 **지정로보다 먼저** 만든다. 지정로의 방향(어느 끝이
+    #    들머리인가)을 그것으로 정하기 때문이다 — 순서를 바꾸면 고도 대리로 떨어진다.
+    _run(["build_trailhead_poi.py", "--mountain", "북한산", "--out", d], "들머리·정상 POI")
     _run(["build_trail_network.py", "--mountain", "북한산",
           "--data-dir", "data", "--out", d], "공식 GPX 지정로")
     _copy_shared(d)
