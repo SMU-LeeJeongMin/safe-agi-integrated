@@ -32,8 +32,11 @@ RISK_CLASSES = ["정상", "주의", "경고", "위험"]                    # 4�
 RISK_TO_IDX = {c: i for i, c in enumerate(RISK_CLASSES)}
 
 # ── 정본 통합 학습셋 (Input/scenario_pipeline 파이프라인 산출물) ──
+# train_ready.csv = READY 스펙 6종 정식 산출물 (135컬럼: 식별자7+X97+y30+flag1).
+# all_windows_full.csv(203컬럼)와 행 수·피처 집합·값이 동일함을 검증 완료
+# (make_train_ready.py) — X는 어차피 135컬럼 규칙으로 동일 97종이 됨.
 FULL_CSV_PATH = os.path.join(REPO_ROOT, "Input", "scenario_pipeline",
-                             "out", "all_windows_full.csv")
+                             "out", "train_ready.csv")
 
 _STATS = ["mean", "max", "min", "std", "slope"]
 # 135컬럼 규칙: 격리 시나리오(A2/E1/E2) 관련 X 47종 제외
@@ -56,9 +59,11 @@ assert len(EXCLUDED_X_COLUMNS) == 47, len(EXCLUDED_X_COLUMNS)
 # 시나리오 → 라벨 컬럼 매핑 (정박점 6종 — A2/E1/E2는 격리로 학습 제외)
 # classes=None이면 데이터의 정수 등급을 정렬해 그대로 사용
 SCENARIO_LABELS = {
-    # F1: 신규 정본에 '위험' 0건 → DNN은 3클래스로 학습.
-    #     '위험' 판정은 DNNEngine의 규칙 게이트(rule e1 ≥ 0.85 오버라이드)가 담당.
-    "F1": {"class_col": "y_risk_level", "classes": ["정상", "주의", "경고"],
+    # F1: 4클래스 구조 유지. '위험'은 현재 정본에 0건(실측 반영 과정의 일시적
+    #     부작용 — 성현님 수정 예정)이라 class weight가 자동으로 0이 되지만,
+    #     데이터가 채워지면 weight만 복원되어 4클래스가 그대로 동작한다.
+    #     그때까지 '위험' 판정은 DNNEngine 규칙 게이트(rule e1 ≥ 0.85)가 담당.
+    "F1": {"class_col": "y_risk_level", "classes": RISK_CLASSES,
            "reg_cols": ("y_e1", "y_e2")},
     # A1: y_a1_level(5등급)이 아니라 y_a1_label 사용 — 설계자가 level 3·4를
     #     '위험'으로 병합해둔 컬럼이므로 임의 병합이 아님 (level 3은 10건뿐).

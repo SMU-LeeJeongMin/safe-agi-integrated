@@ -21,10 +21,20 @@ import torch
 from sklearn.metrics import confusion_matrix, f1_score, precision_recall_fscore_support
 
 from Model.engines.dnn_engine import DNNEngine, RULE_OVERRIDE_THRESHOLD
-from Model.training.dataset import load_dataset
+from Model.training.dataset import FULL_CSV_PATH, load_dataset
 from Model.training.train_f1 import SEED
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def align_features(X: np.ndarray, feats: list, target_order: list) -> np.ndarray:
+    """열 순서를 artifacts의 feature_columns 순서로 재배열.
+    (train_ready.csv와 all_windows_full.csv는 피처 집합은 같지만 열 순서가 달라,
+    학습 당시 순서(artifacts json)에 맞춰야 배치 추론이 정합)"""
+    missing = [c for c in target_order if c not in feats]
+    assert not missing, f"데이터에 없는 학습 피처: {missing}"
+    perm = [feats.index(c) for c in target_order]
+    return X[:, perm]
 
 
 def batch_dnn_predict(engine: DNNEngine, X_scaled: np.ndarray):
@@ -65,7 +75,8 @@ def main():
     n_cls = len(classes)
 
     engine = DNNEngine(s)
-    dnn_pred, dnn_regs = batch_dnn_predict(engine, test["X"])
+    X_test = align_features(test["X"], feats, engine.feature_columns)
+    dnn_pred, dnn_regs = batch_dnn_predict(engine, X_test)
 
     # ── 분류 지표 (support 0 클래스는 macro에서 제외 표시) ──
     prec, rec, f1c, support = precision_recall_fscore_support(
@@ -117,7 +128,8 @@ def main():
         gate_lines = [
             "## 하이브리드 규칙 게이트 (F1 전용)",
             "",
-            f"- DNN은 정상/주의/경고 3클래스 학습. '위험'은 RuleEngine e1 ≥ "
+            f"- DNN은 4클래스 구조(정본에 '위험' 0건 → class weight 0, 데이터 수급 시 "
+            f"weight 자동 복원). 그때까지 '위험'은 RuleEngine e1 ≥ "
             f"{RULE_OVERRIDE_THRESHOLD} 오버라이드가 담당 (`rule_override` flag).",
             f"- 게이트는 DNN e1 회귀 출력을 사용하지 않음 — 학습 데이터 y_e1 최대 0.72라 "
             f"임계 도달 불가.",
@@ -134,7 +146,7 @@ def main():
     lines = [
         f"# {s} DNN v1 평가 리포트",
         "",
-        f"- 데이터: `Input/scenario_pipeline/out/all_windows_full.csv` "
+        f"- 데이터: `{os.path.relpath(FULL_CSV_PATH, os.path.dirname(os.path.dirname(_HERE))).replace(os.sep, '/')}` "
         f"({len(df):,} windows, 세션 단위 층화 70/15/15 분할, seed={SEED})",
         f"- 라벨: `{lcol}` ({n_cls}클래스: {classes}) · 회귀: {reg_cols}",
         f"- 피처: {len(feats)}종 (135컬럼 규칙 — A2/E1/E2 관련 47종 제외)",

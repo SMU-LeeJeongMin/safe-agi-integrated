@@ -1,7 +1,7 @@
 # F2 DNN v1 평가 리포트
 
 - 데이터: `Input/scenario_pipeline/out/all_windows_full.csv` (93,842 windows, 세션 단위 층화 70/15/15 분할, seed=42)
-- 라벨: `y_f2_level` (4클래스: [np.int64(0), np.int64(1), np.int64(2), np.int64(3)]) · 회귀: ['y_f2_risk', 'y_f2_combined']
+- 라벨: `y_f2_level` (4클래스: [0, 1, 2, 3]) · 회귀: ['y_f2_risk', 'y_f2_combined']
 - 피처: 102종 (135컬럼 규칙 — A2/E1/E2 관련 47종 제외)
 - test set: 14,422 windows
 - 학습 파라미터: `{'hidden_dim': 128, 'n_layers': 3, 'lr': 0.001061440575412438, 'dropout': 0.27999079399658844, 'batch_size': 256, 'epochs': 30, 'patience': 5}`
