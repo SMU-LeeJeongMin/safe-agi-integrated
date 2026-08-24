@@ -26,3 +26,6 @@ Input/scenario_pipeline/out_*/
 Input/scenario_pipeline/data/*.json
 Input/scenario_pipeline/data_*/
 !Input/scenario_pipeline/data/.gitkeep
+# ── 진단·조사 산출물 (재생성 가능) ──
+Input/F1/outputs/
+Input/anchors/out/
