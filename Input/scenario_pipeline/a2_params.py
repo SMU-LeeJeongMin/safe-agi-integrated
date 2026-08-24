@@ -23,6 +23,8 @@ a2_params.py — A2(야생동물 출몰 지역 진입) 상수 단일 출처
   하드 룰: 출몰 반경 진입 → 무조건 경고 이상 (프론트 통과 기준)
 """
 
+import grade_labels as GL      # 라벨 문자열 정본
+
 import hr_axis as HA
 A2_PARAM_VERSION = "a2-v0-structural-20260804"
 A2_ANCHOR_STATUS = (
@@ -106,7 +108,7 @@ CUT_CAUTION_V0_ADDITIVE = 0.25
 CUT_CAUTION = 0.15
 CUT_WARNING = 0.50
 CUT_DANGER = 0.70
-LEVEL_LABEL = {0: "정상", 1: "주의", 2: "경고", 3: "위험"}
+LEVEL_LABEL = GL.as_level_map(GL.RISK4)      # 정본: grade_labels.RISK4
 
 HARD_RULE_SIGHT_RADIUS = True   # R_SIGHT_INNER 진입 → level ≥ 2(경고)
 

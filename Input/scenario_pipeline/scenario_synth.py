@@ -43,6 +43,7 @@ import derive as D                      # 파생 신호 계산층 (합성·DB �
 import hr_axis as HA
 import a1_session_synth as A1S
 import anchor_map as AM
+import grade_labels as GL               # 라벨·등급 표시명 정본
 import a1_params as AP
 import f4_params as FP
 import f1_params as F1P
@@ -1121,7 +1122,10 @@ def main():
         print("  근거 등급 (가장 약한 정박점이 정한다):")
         for sid, e in ev.items():
             mark = "" if not e["ungrounded"] else f"  ← 근거없음 {e['ungrounded']}"
-            print(f"    {sid:<3} {e['grade']:<17}{mark}")
+            # 리터럴과 한글을 **함께** 찍는다. 리터럴만 찍으면 비전공자가 못 읽고,
+            # 한글만 찍으면 코드·검증과 대조할 수 없다.
+            ko = GL.anchor_grade_ko(e["grade"])
+            print(f"    {sid:<3} {e['grade']:<17} {ko:<14}{mark}")
         if meta.get("evidence_caveated"):
             print(f"  ⚠️ 학습은 되지만 **근거가 없는 정박점을 포함**: "
                   f"{meta['evidence_caveated']}")

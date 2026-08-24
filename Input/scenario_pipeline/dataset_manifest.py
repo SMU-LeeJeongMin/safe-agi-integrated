@@ -48,6 +48,8 @@ import json
 import os
 import sys
 
+import grade_labels as _GL      # 등급 한글 표시명 정본
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
@@ -287,7 +289,10 @@ def print_manifest(man: dict) -> None:
             print("■ 근거 등급 (가장 약한 정박점이 정한다)")
             for sid, e in ev.items():
                 mark = "" if not e.get("ungrounded") else f"  ← 근거없음 {e['ungrounded']}"
-                print(f"   - {sid:<3} {e['grade']:<17}{mark}")
+                # 리터럴 + 한글을 함께. 리터럴만이면 비전공자가 못 읽고,
+                # 한글만이면 코드·검증과 대조할 수 없다.
+                ko = _GL.anchor_grade_ko(e["grade"])
+                print(f"   - {sid:<3} {e['grade']:<17} {ko:<14}{mark}")
 
 
 def verify(man: dict, ref: dict) -> int:

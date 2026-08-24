@@ -33,6 +33,8 @@ DTO-5 호환 논거: 대시보드·규격이 소비하는 것은 level/label 이
 호환은 level 단계에서 유지된다.
 """
 
+import grade_labels as GL      # 라벨 문자열 정본
+
 import hr_axis as HA
 
 A1_PARAM_VERSION = "a1-v1.0-timeline-calibrated-CONFIRMED-20260810"
@@ -155,7 +157,9 @@ HARD_RULE_INNER_REQUIRES_OFFTRAIL = False
 OFFTRAIL_MIN_M = 10.0             # 등산로 격자 셀 크기 — 이 밖이면 이탈
 HARD_RULE_AWAY_DOWNGRADE = True   # approaching_flag=false → 1단 하향
 
-LEVEL_LABEL = {0: "정상", 1: "주의", 2: "경고", 3: "위험", 4: "위험"}
+# ⚠️ 라벨 문자열은 grade_labels 가 정본이다 — 종전에는 이 튜플이 저장소에 5벌 있었다.
+#    level 4(하드룰)는 3 과 같은 라벨을 쓴다(의도. test_grade_reachability 참조).
+LEVEL_LABEL = GL.as_level_map(GL.RISK4, collapse_tail_to=3)
 
 
 def use_profile(name):

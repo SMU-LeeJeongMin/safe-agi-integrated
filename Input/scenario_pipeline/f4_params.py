@@ -21,6 +21,8 @@ f4_params.py — F4(개인 체력 기반 코스 실시간 재추천) 상수 단�
 ⚠️ [PENDING] fitness_level 의 실측 정박점(국민체력100 체력분포) 미확인.
    현재는 연령·과거부하로 유도한 대체값이며 확인 후 재생성 필요.
 """
+
+import grade_labels as GL      # 라벨 문자열 정본
 F4_PARAM_VERSION = "f4-v1-cutoff-backderived-20260820"
 
 # ── demand (잔여 코스가 요구하는 부하) ────────────────────
@@ -129,7 +131,7 @@ CUT_REFERENCE = {"remaining_dist_m": REMAIN_REF_M, "trail_difficulty": 0.5,
                  "fitness_level": 0.50, "past_load": 0.30,
                  "cumulative_min": 60.0, "hr_ratio_maxhr": 0.50,
                  "spo2_min_pct": 98.0}
-ACTION_LABEL = {0: "유지", 1: "완화 코스 추천", 2: "하산 코스 추천"}
+ACTION_LABEL = GL.as_level_map(GL.F4_ACTION)
 
 # ── 하드 룰 ───────────────────────────────────────────────
 # [CONFIRMED] 규격: SpO2 위험(90 미만)이면 코스 완화가 아니라 하산.

@@ -19,6 +19,8 @@ a5_params.py — A5(과거 사고 다수 발생 지역 진입 감지) 상수 단
   사고 다발 '클러스터'는 이 좌표를 군집화해 유도한다(로드맵 2번 반경 근거표와 동일 소스).
   [10차 완료] 클러스터 산출 + 실좌표 정박까지 끝났다 → READY 전환.
 """
+
+import grade_labels as GL      # 라벨 문자열 정본
 A5_PARAM_VERSION = "a5-v1-cutoff-backderived-20260820"
 A5_ANCHOR_STATUS = ("MEASURED:accident_cluster (사고 31,526행 → DBSCAN 439 클러스터 · "
                     "density·severity·center_lat/lon·elev·slope 결합분포). "
@@ -177,6 +179,6 @@ CUT_CAUTION = 0.2550
 CUT_WARNING = 0.4800
 CUT_DANGER = 0.6474
 CUT_V0_PROVISIONAL = {"caution": 0.25, "warning": 0.50, "danger": 0.70}  # 클러스터 산출 전 잠정값(롤백)
-LEVEL_LABEL = {0: "정상", 1: "주의", 2: "경고", 3: "위험"}
+LEVEL_LABEL = GL.as_level_map(GL.RISK4)      # 정본: grade_labels.RISK4
 
 HARD_RULE_CLUSTER_RADIUS = True   # R_CLUSTER_INNER 진입 → level ≥ 2(경고)

@@ -43,6 +43,8 @@ stress_index 정의 [결정 9차 Phase 2 · 2026-08-12]
      상관을 먼저 측정하고, 상관이 과도하면 가중(0.20)을 재조정한다.
 """
 
+import grade_labels as GL      # 라벨 문자열 정본
+
 import hr_axis as HA
 F2_PARAM_VERSION = "f2-v0.4-proposal-20260812"
 
@@ -178,10 +180,10 @@ SWEEP_FIXTURE = {"hr_ratio_maxhr": (HR_OVER_LO, round(155.0 / HA.MAXHR_REF, 4)),
 #   6점 격자는 한 칸이 그보다 넓어 대역을 건너뛴다 — 등급 [0,2,3]. E2 스윕에서
 #   같은 일이 있었고(10차) 거기서도 컷을 격자에 맞추지 않고 격자를 촘촘히 했다.
 #   재는 것은 '오라클이 4등급을 다 지나는가' 이지 '격자 해상도' 가 아니다.
-LEVEL_LABEL = {0: "정상", 1: "주의", 2: "경고", 3: "위험"}
+LEVEL_LABEL = GL.as_level_map(GL.RISK4)      # 정본: grade_labels.RISK4
 # 임계 초과(주의 이상) → 회복 산행 안내. y_f2_advice 로 방출한다(9차 Phase 2 연결).
 RECOVERY_ADVISE_LEVEL = 1
-ADVICE_LABEL = {0: "유지", 1: "회복 산행 권고"}
+ADVICE_LABEL = GL.as_level_map(GL.F2_ADVICE)
 
 # ── 아키타입 목표 — 컷오프에서 유도 (F3 MARGIN_AT_CUT_* 패턴) ──────
 # ⚠️ 목표 점수를 하드코딩하지 않는다. 컷오프가 Phase 3 역산으로 바뀌면 세션 설계가
