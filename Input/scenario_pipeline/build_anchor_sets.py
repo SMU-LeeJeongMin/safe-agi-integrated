@@ -63,11 +63,18 @@ def _child_env():
     return env
 
 
+# 자식 출력 중 **반드시 사람이 봐야 하는** 줄. 여기 없으면 조용히 지나간다.
+KEEP_LINES = ("방향:", "⚠️", "wrote data", "점 ")
+
+
 def _run(args, why):
     print(f"  $ {' '.join(args)}")
     r = subprocess.run([sys.executable] + args, cwd=_HERE,
                        capture_output=True, text=True,
                        encoding="utf-8", errors="replace", env=_child_env())
+    for line in (r.stdout or "").splitlines():
+        if any(k in line for k in ("방향:", "⚠️")):
+            print("     " + line.strip())
     if r.returncode != 0:
         print((r.stdout or "")[-1500:])
         print((r.stderr or "")[-1500:])

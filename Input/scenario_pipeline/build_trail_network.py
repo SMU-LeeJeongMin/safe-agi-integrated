@@ -170,8 +170,17 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
            "mountain": mountain, "course_type": course,
            "orientation": orient, "orientation_origin": orient_origin,
            "length_m": round(total_m, 1),
-           "anchor_origin": (f"MEASURED:공식 GPX {mountain} 최장 코스 "
-                             f"#{course} ({total_m/1000:.2f} km · 점 {len(lat)})"),
+           # ⚠️ 방향 판정을 **정박점 문자열에 넣는다.** 산출물에만 적으면
+           #    아무도 안 본다 — 실제로 11차에 방향이 '고도 대리' 인지 '실측
+           #    들머리' 인지 모른 채로 지나갔다. 등급도 방향 근거를 따라간다:
+           #    들머리를 짐작한 지정로는 MEASURED 라고 말할 수 없다.
+           "anchor_origin": ((f"MEASURED:공식 GPX {mountain} 최장 코스 "
+                              f"#{course} ({total_m/1000:.2f} km · 점 {len(lat)})"
+                              f" · 방향 {orient}({orient_origin.split(':')[0]})")
+                             if orient_origin.startswith("MEASURED") else
+                             (f"PLACEHOLDER:들머리 방향 미정박 — 공식 GPX "
+                              f"{mountain} 최장 코스 #{course} "
+                              f"({total_m/1000:.2f} km) · {orient_origin}")),
            "note": ("한 코스만 쓴다. 여러 코스를 이으면 코스 사이에 없는 길이 "
                     "생기고 세션이 그 위를 걷는다."),
            "altitude_note": ("고도는 실려 있지만 파이프라인이 쓰는지는 별개다 — "

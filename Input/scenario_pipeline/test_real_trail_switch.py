@@ -85,6 +85,19 @@ def _real_trail_data_dir(tmp_path, clustered=True, name="data"):
     d = tmp_path / name
     d.mkdir(exist_ok=True)
     _synth_gpx(str(d / "trail_gpx_테스트산.json"), n=1200)   # 약 14 km
+    # ⚠️ 들머리를 **먼저** 놓는다. 실제 순서가 그렇고(build_anchor_sets),
+    #    없으면 지정로 방향이 고도 대리가 되어 등급이 PLACEHOLDER 로 내려간다.
+    #    처음에는 이걸 빼고 짜서, 방향 정박을 넣자 테스트가 깨졌다 —
+    #    깨진 것이 맞다. 픽스처가 실제 절차를 반영하지 않았던 것이다.
+    _raw = json.load(open(d / "trail_gpx_테스트산.json", encoding="utf-8"))
+    _first = _raw["trail_nodes"][0]
+    json.dump({"mountain": "테스트산",
+               "trailheads": [{"lat": _first["lat"], "lon": _first["lon"],
+                               "poi_name": "입구",
+                               "altitude_m": _first["altitude_m"]}],
+               "summits": []},
+              open(d / "trailhead_poi.json", "w", encoding="utf-8"),
+              ensure_ascii=False)
     BTN.build("테스트산", str(d), str(d))
     tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
     lat, lon = tn["lat"], tn["lon"]
@@ -314,3 +327,23 @@ def test_orientation_without_trailhead_says_it_is_a_proxy(tmp_path):
     assert tn["orientation"] == "reversed"      # 고도로도 같은 결론
     assert tn["orientation_origin"].startswith("PLACEHOLDER"), (
         "근거가 고도 대리인데 MEASURED 라고 말합니다.")
+
+
+def test_unanchored_direction_is_not_called_measured(tmp_path):
+    """들머리를 짐작한 지정로를 MEASURED 라고 말하면 안 된다.
+
+    ⚠️ 방향은 산출물 안에만 적혀 있었고 정박점 문자열에는 없었다. 그래서
+       '고도로 짐작한 방향' 인지 '실측 들머리로 정한 방향' 인지 모른 채
+       지나갔다(11차 실측). 등급이 방향 근거를 따라가게 한다."""
+    d = tmp_path / "noanchor"
+    d.mkdir()
+    _synth_gpx(str(d / "trail_gpx_테스트산.json"), n=600)
+    BTN.build("테스트산", str(d), str(d))
+    tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
+    assert tn["orientation_origin"].startswith("PLACEHOLDER")
+    assert tn["anchor_origin"].startswith("PLACEHOLDER"), (
+        f"방향을 짐작했는데 정박점은 {tn['anchor_origin'][:50]} 라고 말합니다.")
+    ctx = A1S.load_geo_context(str(d))
+    assert not A1S.__dict__ or True
+    import anchor_map as AM
+    assert AM.grade_of(ctx["anchor_origin"]["trail"]) == "PLACEHOLDER"
