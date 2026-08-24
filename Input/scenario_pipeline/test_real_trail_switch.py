@@ -196,3 +196,42 @@ def test_session_walks_the_distance_its_speed_implies(tmp_path):
         f"세션 이동거리 중위가 {med:.0f} m 입니다.\n"
         f"  45분 × 35~60 m/분 = 1,575~2,700 m 가 나와야 합니다.\n"
         "  → 점 간격을 폴리라인에서 재지 않고 상수로 나누고 있습니다.")
+
+
+def test_accident_points_from_another_mountain_are_not_called_measured(tmp_path):
+    """다른 산의 사고점을 실으면 **실측이라고 말하면 안 된다.**
+
+    11차 실측: 북한산 사고점 6,664건 + 청계산 지정로 → 최근접 중위 29km.
+    그런데 등급은 그대로 `MEASURED:accident_points.json` 이었고,
+    accident_density 는 전 구간 0 이었다. 파일이 있다는 것과 **그 산의**
+    사고라는 것은 다르다 — '모른다' 를 '실측' 이라고 말하는 상태였다."""
+    d = _real_trail_data_dir(tmp_path, name="frame")
+    tn = json.load(open(os.path.join(d, "trail_network.json"), encoding="utf-8"))
+    far_lat = tn["lat"][0] + 0.30          # 약 33 km 북쪽
+    json.dump([{"lat": far_lat + i * 1e-4, "lon": tn["lon"][0], "sev_key": "실족추락"}
+               for i in range(200)],
+              open(os.path.join(d, "accident_points.json"), "w", encoding="utf-8"),
+              ensure_ascii=False)
+    ctx = A1S.load_geo_context(d)
+    origin = str(ctx["anchor_origin"]["accident"])
+    assert origin.startswith("PLACEHOLDER"), (
+        f"다른 산의 사고점인데 등급이 {origin[:60]} 입니다.")
+    assert "프레임 불일치" in origin
+    assert ctx.get("accident_frame_near_ratio") == 0.0
+
+
+def test_same_mountain_accident_points_stay_measured(tmp_path):
+    """반대쪽도 확인 — 같은 산이면 실측이라고 말해야 한다.
+
+    가드가 너무 빡빡하면 멀쩡한 정박점을 떨어뜨리고, 그러면 아무도 안 쓴다."""
+    d = _real_trail_data_dir(tmp_path, name="same")
+    tn = json.load(open(os.path.join(d, "trail_network.json"), encoding="utf-8"))
+    lat, lon = tn["lat"], tn["lon"]
+    pts = [{"lat": lat[i % len(lat)] + 0.002, "lon": lon[i % len(lon)],
+            "sev_key": "실족추락"} for i in range(0, 300)]
+    json.dump(pts, open(os.path.join(d, "accident_points.json"), "w",
+                        encoding="utf-8"), ensure_ascii=False)
+    ctx = A1S.load_geo_context(d)
+    assert str(ctx["anchor_origin"]["accident"]).startswith("MEASURED"), (
+        f"같은 산 사고점인데 {str(ctx['anchor_origin']['accident'])[:70]} 로 "
+        "떨어졌습니다 — 가드가 너무 빡빡합니다.")

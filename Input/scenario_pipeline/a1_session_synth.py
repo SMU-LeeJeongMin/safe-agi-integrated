@@ -70,6 +70,10 @@ TARGET_MOUNTAIN = _MT.name
 REF_LAT, REF_LON = _MT.ref_lat, _MT.ref_lon
 TRAIL_LEN_M = _MT.trail_len_m
 TRAIL_STEP_M = 50.0
+# 사고점이 지정로에서 이보다 멀면 '같은 산' 이라고 보지 않는다.
+# 산 하나의 등산 구역이 대략 이 규모다(북한산 사고점 경계상자 약 16 x 9 km).
+ACC_FRAME_MAX_M = 5000.0
+ACC_FRAME_MIN_RATIO = 0.30   # 이 비율 미만이면 프레임이 어긋난 것으로 본다
 BASE_ALT_M = _MT.base_alt_m
 ALT_GRADE = _MT.alt_grade   # 능선 평균 종단경사 — 대체 프레임 전용(레지스트리 유래)
 # 실좌표 정박 세션의 능선 기복 파장. [PROJECT_DERIVED] 국내 능선 봉우리 간격
@@ -511,6 +515,31 @@ def load_geo_context(data_dir="data"):
         ctx["acc_lat"] = np.array([a["lat"] for a in ap_], float)
         ctx["acc_lon"] = np.array([a["lon"] for a in ap_], float)
         ctx["anchor_origin"]["accident"] = "MEASURED:accident_points.json"
+        # ── 프레임 일치 검사 ────────────────────────────────
+        # ⚠️ [11차] 파일이 있다는 것과 **그 산의** 사고라는 것은 다르다.
+        #    다른 산의 사고점을 실으면 지정로에서 수십 km 떨어지고
+        #    accident_density 가 전 구간 0 이 된다 — 그런데 종전에는 등급을
+        #    그대로 MEASURED 라고 말했다(북한산 사고점 + 청계산 지정로 실측:
+        #    최근접 중위 29km · 밀도 상한 붕괴).
+        #    "모른다" 를 "실측" 이라고 말하는 상태다. 재서 말한다.
+        _n_near = 0
+        if len(ctx["acc_lat"]):
+            _tl, _tn = ctx["trail_lat"], ctx["trail_lon"]
+            _step = max(1, len(ctx["acc_lat"]) // 400)      # 표본으로 충분하다
+            for _i in range(0, len(ctx["acc_lat"]), _step):
+                _d = haversine_m(np.full(len(_tl), ctx["acc_lat"][_i]),
+                                 np.full(len(_tn), ctx["acc_lon"][_i]), _tl, _tn)
+                if float(np.min(_d)) <= ACC_FRAME_MAX_M:
+                    _n_near += 1
+            _n_chk = len(range(0, len(ctx["acc_lat"]), _step))
+            _ratio = _n_near / max(_n_chk, 1)
+            ctx["accident_frame_near_ratio"] = round(_ratio, 4)
+            if _ratio < ACC_FRAME_MIN_RATIO:
+                ctx["anchor_origin"]["accident"] = (
+                    f"PLACEHOLDER:프레임 불일치 — 사고점의 {100*_ratio:.1f}% 만 "
+                    f"지정로 {ACC_FRAME_MAX_M/1000:.0f}km 안에 있다 "
+                    f"(다른 산의 사고점일 수 있다). accident_density 가 전 구간 "
+                    f"0 에 가까워진다.")
     else:
         rng = np.random.default_rng(20260804)
         # 위험 POI 주변 집중 + 능선 전반 산포 (실족·추락 상시 다발)

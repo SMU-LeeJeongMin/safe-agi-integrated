@@ -73,6 +73,24 @@ def _gated_by_anchor():
 GATED_BY_ANCHOR = _gated_by_anchor()
 
 
+# ── 정적 표 항목 중 **런타임이 진실인** 것 ──────────────────
+# ⚠️ [11차] 정적 ANCHORS 표에는 런타임 정박점과 같은 것을 가리키는 항목이 있다.
+#    예: "A1_accident": "PLACEHOLDER (사고데이터 좌표 로딩 대기)".
+#    실제로 사고 좌표를 적재하면 런타임 anchor_origin["accident"] 는 MEASURED 가
+#    되는데 **정적 표는 그대로 남아** A1 을 계속 근거없음이라고 말한다.
+#    (북한산 이설 직후 실제로 이 상태가 나왔다.)
+#    같은 것을 두 곳이 말하면 늘 한쪽이 낡는다 — 런타임이 있으면 그쪽이 정본이다.
+STATIC_SUPERSEDED_BY_RUNTIME = {
+    "A1_hazard_poi": "hazard_poi",
+    "A1_accident": "accident",
+    "A1_age_risk": "age_risk",
+    "A5_cluster_attr": "accident_cluster",
+    "A5_cluster_coord": "accident_cluster",
+    "A5_cluster_radius": "accident_cluster",
+    "F3_sunset": "sunset",
+}
+
+
 def anchors_for_signals(signals):
     """신호 목록 → 그것들이 기대는 정박점 집합(정렬)."""
     out = set()

@@ -971,16 +971,29 @@ def label_evidence(scenario_ids=None, runtime=None):
     rt = dict(runtime or {})
     out = {}
     for sid in (scenario_ids or list(SS.REGISTRY)):
-        static = {k: AM.grade_of(v) for k, v in ANCHORS.items()
-                  if k.split("_")[0] == sid}
         rkeys = anchor_gate().get(sid, ())
         run = {k: AM.grade_of(rt[k]) for k in rkeys if k in rt}
+        # ⚠️ 같은 정박점을 정적 표와 런타임이 둘 다 말하면 **런타임이 정본**이다.
+        #    정적 표는 '무엇을 기대하는가' 이고 런타임은 '이번에 실제로 붙은 것' 이다.
+        #    실제로 사고 좌표 6,664점을 적재한 뒤에도 정적 표의
+        #    "A1_accident: PLACEHOLDER (좌표 로딩 대기)" 가 남아 A1 을 계속
+        #    근거없음이라고 말했다(북한산 이설 직후 실측).
+        superseded = {}
+        static = {}
+        for k, v in ANCHORS.items():
+            if k.split("_")[0] != sid:
+                continue
+            rk = AM.STATIC_SUPERSEDED_BY_RUNTIME.get(k)
+            if rk and rk in run:
+                superseded[k] = rk
+                continue
+            static[k] = AM.grade_of(v)
         allg = list(static.values()) + list(run.values())
         worst = (max(allg, key=lambda g: AM.GRADE_RANK[g]) if allg else "STRUCTURAL")
         ungrounded = ([f"{k}(정적)" for k, g in static.items() if g in AM.UNGROUNDED]
                       + [f"{k}(런타임)" for k, g in run.items() if g in AM.UNGROUNDED])
         out[sid] = {"grade": worst, "static": static, "runtime": run,
-                    "ungrounded": sorted(ungrounded)}
+                    "superseded": superseded, "ungrounded": sorted(ungrounded)}
     return out
 
 
