@@ -529,7 +529,33 @@ MARKER = ('<svg width="0" height="0" style="position:absolute"><defs>'
           'fill="currentColor" style="fill:var(--axis)"/></marker></defs></svg>')
 
 
-def render(A, sess, win, L, args):
+def far_note(far):
+    """오경보율을 **이 환경에서 재서** 문장에 넣는다. 못 재면 그렇다고 적는다."""
+    if not far:
+        return " (오경보율은 <code>python false_alarm.py</code> 로 재십시오)"
+    sizes = sorted(far, key=int)
+    lo, hi = far[sizes[0]], far[sizes[-1]]
+    ratio = (hi / lo) if lo > 0 else None
+    r = f" · {ratio:.1f}배" if ratio else ""
+    return (f" — <strong>이 환경 실측: {sizes[0]}분 {lo*100:.3f}% → "
+            f"{sizes[-1]}분 {hi*100:.3f}%{r}</strong>")
+
+
+def read_far(out_dir):
+    """윈도우 크기별 오경보율. 정의는 false_alarm 이 정본이다(사본을 만들지 않는다)."""
+    try:
+        import false_alarm as FA
+        df = FA.load_with_archetype(os.path.join(out_dir, "train_ready.csv"),
+                                    os.path.join(out_dir, "all_sessions.csv"))
+        rep = FA.report(df, order_col="window_id")
+        return {k: v["window"]["rate"] for k, v in rep["by_size"].items()
+                if v["window"]["rate"] == v["window"]["rate"]}
+    except Exception:
+        return {}
+
+
+def render(A, sess, win, L, args, FAR=None):
+    FAR = FAR or {}
     map_svg, ev_counts = fig_anchor_map(A, sess)
     clu_svg, n_clu = fig_cluster_map(A)
     fallback = [k for k, v in A["origin"].items()
@@ -610,10 +636,14 @@ def render(A, sess, win, L, args):
       + "".join(f'<li><span class="sw sq" style="background:{c}"></span>{k}</li>'
                 for k, c in STATUS.items())
       + "</ul></div>")
-    a('<p class="note">아래 띠에서 <strong>같은 분이 윈도우 크기마다 다르게 읽히는 것</strong>'
-      '을 볼 수 있다. 대표값이 최댓값이라 큰 윈도우는 그 안에 1분이라도 높은 값이 있으면 '
-      '전체가 그 등급이 된다. 오경보율을 말할 때 <strong>어느 윈도우인지 함께 말해야 하는 '
-      '이유</strong>가 이것이다(측정: 1분 0.081% → 13분 1.433%).</p>')
+    # 🔴 수치를 문장에 박지 않는다. **이 환경에서 재서** 넣는다.
+    #    종전에 "1분 0.081% → 13분 1.433%" 를 박아 뒀는데 그건 폴백 정박점 환경의
+    #    값이었고, 실 정박점 환경에서는 2.061% → 13.554% 였다(25배 차이).
+    #    정박점이 다르면 수치도 다르다 — 그걸 문장에 적으면 거짓말이 된다.
+    a(f'<p class="note">아래 띠에서 <strong>같은 분이 윈도우 크기마다 다르게 읽히는 것'
+      f'</strong>을 볼 수 있다. 대표값이 최댓값이라 큰 윈도우는 그 안에 1분이라도 높은 '
+      f'값이 있으면 전체가 그 등급이 된다. 오경보율을 말할 때 <strong>어느 윈도우인지 '
+      f'함께 말해야 하는 이유</strong>가 이것이다{far_note(FAR)}</p>')
 
     a("</div>")
     return "\n".join(P)
@@ -631,10 +661,11 @@ def main(argv=None):
     sess = read_session(a.out_dir, a.session_situation)
     win = read_windows(a.out_dir, sess["session_id"]) if sess else None
     L = read_lineage(a.out_dir)
+    FAR = read_far(a.out_dir)
 
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as fp:
-        fp.write(render(A, sess, win, L, a))
+        fp.write(render(A, sess, win, L, a, FAR))
     print(f"wrote {os.path.relpath(a.out, _HERE)}  "
           f"(POI {len(A['poi'])}점 · 클러스터 {len(A['clusters'])}개"
           + (f" · 예시 세션 {sess['session_id']}" if sess else "") + ")")
