@@ -1,0 +1,198 @@
+# -*- coding: utf-8 -*-
+"""
+test_real_trail_switch.py — **실측 지정로를 넣어도 A1 이 죽지 않는가**
+====================================================================
+정박점을 실측으로 올리는 일에는 숨은 함정이 있었다.
+
+`hz_trail_idx`(A1 세션을 위험 구간에 놓는 지정로 인덱스)가 종전에는
+`anchor_trail_to_hazard` **안**, 즉 지정로가 PLACEHOLDER 일 때만 계산됐다.
+실측 `trail_network.json` 을 넣으면 그 분기를 타지 않으므로 인덱스가 None 이
+되고, `build_track` 이 A1 세션을 균등 추첨으로 놓는다 → 위험점이 멀리 있는
+세션이 생기고 → 이탈 역산이 한계에 걸려 **A1 아키타입이 조용히 침묵한다.**
+
+즉 "정박점을 좋게 만들면 시나리오가 죽는" 상태였다. 그 함정을 여기서 잡는다.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+import numpy as np
+import pytest
+
+import a1_session_synth as A1S
+import build_trail_network as BTN
+
+
+def _synth_gpx(path, mountain="테스트산", n=400, step_m=12.0, courses=2):
+    """실측 GPX 파일 모양의 최소 픽스처 (build_trail_gpx 산출 스키마)."""
+    nodes, links = [], []
+    lat0, lon0 = 37.65, 126.98
+    nid = 0
+    for c in range(courses):
+        prev = None
+        # 코스마다 길이를 다르게 — 최장 코스 선택이 실제로 동작하는지 보려면 필요
+        cnt = n if c == 0 else n // 3
+        for i in range(cnt):
+            la = lat0 + c * 0.05 + (i * step_m) / 111_320.0
+            lo = lon0 + c * 0.05 + 40.0 * math.sin(i / 30.0) / 111_320.0
+            nodes.append({"node_id": f"N{nid}", "lat": round(la, 6),
+                          "lon": round(lo, 6),
+                          "altitude_m": round(200.0 + 300.0 * i / cnt, 1),
+                          "node_type": "1"})
+            if prev is not None:
+                links.append({"link_id": f"L{nid}", "start_node_id": prev,
+                              "end_node_id": f"N{nid}", "length_m": step_m,
+                              "course_type": str(c + 1), "difficulty": None})
+            prev = f"N{nid}"
+            nid += 1
+    json.dump({"mountain": mountain, "trail_nodes": nodes, "trail_links": links},
+              open(path, "w", encoding="utf-8"), ensure_ascii=False)
+
+
+def test_longest_course_is_chosen_and_polyline_is_continuous(tmp_path):
+    d = tmp_path / "data"
+    d.mkdir()
+    _synth_gpx(str(d / "trail_gpx_테스트산.json"))
+    BTN.build("테스트산", str(d), str(d))
+    tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
+    assert tn["course_type"] == "1", "가장 긴 코스를 고르지 않았습니다."
+    lat, lon = tn["lat"], tn["lon"]
+    assert len(lat) == len(lon) >= 100
+    # 연속성 — 코스를 이어 붙여 '없는 길'을 만들지 않았는가
+    step = [A1S.haversine_m(lat[i], lon[i], lat[i + 1], lon[i + 1])
+            for i in range(len(lat) - 1)]
+    assert max(step) < 100.0, (
+        f"폴리라인에 {max(step):.0f}m 점프가 있습니다 — 코스가 섞였습니다. "
+        "세션이 없는 길 위를 걷게 됩니다.")
+    assert sum(1 for a in tn["altitude_m"] if a is not None) == len(lat)
+
+
+def _real_trail_data_dir(tmp_path, clustered=True, name="data"):
+    """실측 지정로 + 그 위의 위험 POI.
+
+    ⚠️ POI 를 노선 전체에 **흩뿌리면 안 된다.** 그러면 A1 세션을 균등 추첨으로
+       놓아도 우연히 위험점 근처에 떨어져, hz_trail_idx 를 없애는 결함 주입에도
+       테스트가 통과한다(처음에 그렇게 짜서 장식이 됐다).
+       실측 POI 는 실제로 **한 구간에 뭉쳐 있다**(청계산 43점 중 250m 내 7점).
+       그 모양을 그대로 쓴다."""
+    d = tmp_path / name
+    d.mkdir(exist_ok=True)
+    _synth_gpx(str(d / "trail_gpx_테스트산.json"), n=1200)   # 약 14 km
+    BTN.build("테스트산", str(d), str(d))
+    tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
+    lat, lon = tn["lat"], tn["lon"]
+    fracs = ((0.80, 0.815, 0.83, 0.845, 0.86, 0.875) if clustered
+             else (0.15, 0.3, 0.45, 0.6, 0.75, 0.9))
+    idxs = [int(len(lat) * f) for f in fracs]
+    poi = [{"lat": lat[i] + 70.0 / 111_320.0, "lon": lon[i],
+            "hazard_type": "cliff", "evidence": "EXPLICIT",
+            "poi_name": "위험지", "mountain": "테스트산"} for i in idxs]
+    json.dump(poi, open(d / "hazard_poi.json", "w", encoding="utf-8"),
+              ensure_ascii=False)
+    return str(d)
+
+
+def test_hz_trail_idx_survives_a_measured_trail(tmp_path):
+    """결함 주입 지점 — 실측 지정로에서도 인덱스가 계산되는가."""
+    ctx = A1S.load_geo_context(_real_trail_data_dir(tmp_path))
+    assert str(ctx["anchor_origin"]["trail"]).startswith("MEASURED"), \
+        "픽스처가 실측 지정로 경로를 타지 않았습니다 — 테스트가 헛돕니다."
+    assert ctx.get("hz_trail_idx"), (
+        "실측 지정로에서 hz_trail_idx 가 비었습니다.\n"
+        "  → A1 세션이 균등 배치되어 위험점 근처에 가지 않습니다. "
+        "정박점을 실측으로 올리면 A1 이 조용히 죽습니다.")
+
+
+def test_a1_sessions_actually_approach_hazards_on_a_measured_trail(tmp_path):
+    """분포를 적지 말고 **재라** — A1 세션이 실제로 위험점에 접근하는가."""
+    import csv as _csv
+    from scenario_synth import build_sessions
+    data_dir = _real_trail_data_dir(tmp_path)
+    out = str(tmp_path / "s.csv")
+    build_sessions(80, 45, out, data_dir, 20260804)
+    rows = list(_csv.DictReader(open(out, encoding="utf-8")))
+    a1 = [r for r in rows if r.get("active_scenario") == "A1"]
+    assert a1, "A1 아키타입 세션이 없습니다."
+    per = {}
+    for r in a1:
+        v = r.get("dist_to_hazard_m")
+        if v not in (None, ""):
+            per.setdefault(r["session_id"], []).append(float(v))
+    assert per, "dist_to_hazard_m 가 방출되지 않았습니다."
+    closest = sorted(min(v) for v in per.values())
+    near = sum(1 for c in closest if c <= 300.0)
+    assert near >= 0.5 * len(closest), (
+        f"A1 세션 {len(closest)}건 중 위험점 300m 안에 든 것이 {near}건뿐입니다.\n"
+        f"  최근접 거리 중위 {closest[len(closest)//2]:.0f}m · "
+        f"최대 {closest[-1]:.0f}m\n"
+        "  → A1 아키타입이 위험 구간에 놓이지 않았습니다(hz_trail_idx 미적용).")
+
+
+def test_missing_hazard_near_trail_is_said_out_loud(tmp_path):
+    """위험점이 지정로에서 멀면 **조용히 넘기지 않는가**.
+
+    A1 이 성립하지 않는 상태를 침묵으로 두면 '학습 가능' 딱지가 그대로 붙는다."""
+    d = tmp_path / "far"
+    d.mkdir()
+    _synth_gpx(str(d / "trail_gpx_테스트산.json"))
+    BTN.build("테스트산", str(d), str(d))
+    tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
+    # ⚠️ 지정로 **진행 방향**으로 밀면 안 된다. 이 픽스처의 지정로는 북쪽으로
+    #    4.8km 뻗어 있어서, 위도를 0.045 더하면 '멀리' 가 아니라 끝점 220m 옆이
+    #    된다(처음에 이렇게 짜서 테스트가 틀렸다). 노선에 **수직**으로 민다.
+    far_lon = tn["lon"][0] + 0.05          # 약 4.4 km 동쪽
+    poi = [{"lat": tn["lat"][len(tn["lat"]) // 2], "lon": far_lon,
+            "hazard_type": "cliff", "evidence": "EXPLICIT", "mountain": "테스트산"}]
+    json.dump(poi, open(d / "hazard_poi.json", "w", encoding="utf-8"),
+              ensure_ascii=False)
+    ctx = A1S.load_geo_context(str(d))
+    assert not ctx.get("hz_trail_idx")
+    origin = str(ctx["anchor_origin"]["hazard_poi"])
+    assert origin.startswith("PLACEHOLDER"), (
+        f"위험점이 지정로 250m 안에 0점인데 등급이 그대로입니다: {origin[:80]}")
+    assert "0점" in origin
+
+
+def test_session_walks_the_distance_its_speed_implies(tmp_path):
+    """세션이 **말한 속도만큼 실제로 걷는가** — 실측 지정로에서.
+
+    build_track 은 speed(m/분) ÷ 점간격 으로 '분당 인덱스'를 구한다. 종전에는
+    분모가 상수 50m 였는데, 그건 합성 능선을 그 간격으로 만들었기 때문에
+    맞았던 값이다. 공식 GPX 는 실측 12m 라 상수를 쓰면 45분 세션이 **4배 짧게**
+    걷는다 — 정박점을 실측으로 올릴수록 거리·속도 신호가 더 틀리는 상태였다.
+
+    ⚠️ 기대 거리를 적어 두지 않는다. 속도는 세션마다 추첨(35~60 m/분)이므로
+       **그 범위가 함의하는 구간**과 실제 이동 거리를 맞대는 것으로 잰다."""
+    import csv as _csv
+    from geo_engine import haversine_m
+    from scenario_synth import build_sessions
+    data_dir = _real_trail_data_dir(tmp_path, name="walk")
+    out = str(tmp_path / "w.csv")
+    build_sessions(60, 45, out, data_dir, 20260804)
+    rows = list(_csv.DictReader(open(out, encoding="utf-8")))
+    per = {}
+    for r in rows:
+        per.setdefault(r["session_id"], []).append(
+            (float(r["user_lat"]), float(r["user_lon"])))
+    dists = []
+    for pts in per.values():
+        if len(pts) < 2:
+            continue
+        d = sum(haversine_m(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1])
+                for i in range(len(pts) - 1))
+        dists.append(float(d))
+    assert dists
+    med = sorted(dists)[len(dists) // 2]
+    # 45분 × 35~60 m/분 = 1,575~2,700 m. 이탈·체류가 있으므로 하한을 넉넉히 잡되,
+    # 상수 50m 를 쓸 때 나오던 약 500m 대역과는 확실히 갈라지게 둔다.
+    assert 1000.0 <= med <= 4000.0, (
+        f"세션 이동거리 중위가 {med:.0f} m 입니다.\n"
+        f"  45분 × 35~60 m/분 = 1,575~2,700 m 가 나와야 합니다.\n"
+        "  → 점 간격을 폴리라인에서 재지 않고 상수로 나누고 있습니다.")
