@@ -42,12 +42,34 @@ OUT = os.path.join(_HERE, "docs", "REFERENCES.md")
 STATUS_MARK = {"적재됨": "✅", "경로개통": "🟡", "미적재": "⬜", "기각": "🔴"}
 
 
+# 🔴 [정정] 텍스트 파일은 **줄바꿈을 정규화한 뒤** 지문을 낸다.
+#    Windows 체크아웃은 LF 를 CRLF 로 바꾼다(git autocrlf). 원바이트를 그대로
+#    해싱하면 같은 파일이 플랫폼마다 다른 md5·크기로 기록되고, 그러면
+#    "생성물이 등재부와 일치한다" 는 검사가 **줄바꿈 때문에** 실패한다.
+#    실측: dist_summary_knhanes.csv 가 Linux 21,094 bytes / Windows 21,271 bytes.
+#    지문은 **내용의 지문**이어야 한다 — dataset_manifest 가 좌표 정규화로
+#    같은 문제를 이미 푼 것과 같은 처리다.
+_TEXT_EXT = (".csv", ".json", ".md", ".txt", ".tsv", ".prj", ".cpg", ".sql", ".py")
+
+
+def _is_text(path):
+    return path.lower().endswith(_TEXT_EXT)
+
+
 def _md5(path, limit=None):
-    h = hashlib.md5()
-    with open(path, "rb") as fp:
-        for chunk in iter(lambda: fp.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    """텍스트는 CRLF→LF 정규화 후, 바이너리는 원바이트로 해싱한다."""
+    data = open(path, "rb").read()
+    if _is_text(path):
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.md5(data).hexdigest()
+
+
+def _size(path):
+    """지문과 같은 기준의 크기 — 정규화 후 바이트 수."""
+    data = open(path, "rb").read()
+    if _is_text(path):
+        data = data.replace(b"\r\n", b"\n")
+    return len(data)
 
 
 def _license_from_file(path):
@@ -77,7 +99,8 @@ def artifact_rows(src):
                          "md5": None, "license_in_file": None})
             continue
         rows.append({"path": rel, "present": True,
-                     "bytes": os.path.getsize(p), "md5": _md5(p),
+                     "bytes": _size(p), "md5": _md5(p),
+                     "text": _is_text(p),
                      "license_in_file": _license_from_file(p)})
     return rows
 
@@ -170,8 +193,9 @@ def render():
             if rows:
                 for r in rows:
                     if r["present"]:
+                        norm = " (줄바꿈 정규화)" if r.get("text") else ""
                         A(f"| 산출 파일 | `{r['path']}` · "
-                          f"{r['bytes']:,} bytes · md5 `{r['md5']}` |")
+                          f"{r['bytes']:,} bytes · md5 `{r['md5']}`{norm} |")
                     else:
                         A(f"| 산출 파일 | `{r['path']}` · **없음** |")
             A("")

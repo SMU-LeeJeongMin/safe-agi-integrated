@@ -29,8 +29,8 @@
 | 확인 시점 | 2026-08 |
 | 정박하는 축 | hr_rest · hr_std · 체형 · 혈압 · 질환 유병 |
 | 결과 등급 | `EXTERNAL_ANCHORED` — 외부정박 |
-| 산출 파일 | `Input/F1/data_raw/dist_summary_knhanes.csv` · 21,094 bytes · md5 `af290c86806056ae25ae89f9324841e6` |
-| 산출 파일 | `Input/F1/data_raw/baseline_hr_reference.csv` · 1,146 bytes · md5 `82c4543c2cba9adc1c9d2eccb241e336` |
+| 산출 파일 | `Input/F1/data_raw/dist_summary_knhanes.csv` · 21,094 bytes · md5 `af290c86806056ae25ae89f9324841e6` (줄바꿈 정규화) |
+| 산출 파일 | `Input/F1/data_raw/baseline_hr_reference.csv` · 1,146 bytes · md5 `82c4543c2cba9adc1c9d2eccb241e336` (줄바꿈 정규화) |
 
 연령대x성별 16셀 176행 요약. 60대남 n=398. 혈압·고혈압은 페르소나 조정자로만 쓰고 정답 라벨에 넣지 않는다(순환참조 방지). 🔴 혈압 층별 안정심박은 요약표에 없다 — 개인 수준 보정 근거가 안 된다
 
@@ -44,7 +44,7 @@
 | 확인 시점 | 2026-08 |
 | 정박하는 축 | 산행 강도 심박 대역 · 정상 강도 상한 |
 | 결과 등급 | `EXTERNAL_ANCHORED` — 외부정박 |
-| 산출 파일 | `Input/F1/data_raw/dist_summary_pamap2.csv` · 939 bytes · md5 `d14917fbef865f564673e379b1dad7f5` |
+| 산출 파일 | `Input/F1/data_raw/dist_summary_pamap2.csv` · 939 bytes · md5 `d14917fbef865f564673e379b1dad7f5` (줄바꿈 정규화) |
 
 등산 근사 6활동 110~130bpm. 상한 165bpm 은 계단 p95(162) 근처. 🔴 165 는 60대 Tanaka 최대심박(163)보다 높다 — 개인 경로에서는 상단을 개인 최대심박으로 쓴다(hr_axis)
 
@@ -58,7 +58,7 @@
 | 확인 시점 | 2026-08 |
 | 정박하는 축 | SpO2 기저 분포 |
 | 결과 등급 | `EXTERNAL_ANCHORED` — 외부정박 |
-| 산출 파일 | `Input/F1/data_raw/dist_summary_noneeg.csv` · 831 bytes · md5 `e06df04b7e838fbca260aa07c63095bf` |
+| 산출 파일 | `Input/F1/data_raw/dist_summary_noneeg.csv` · 831 bytes · md5 `e06df04b7e838fbca260aa07c63095bf` (줄바꿈 정규화) |
 
 SpO2 95.9 / 1.71. ⚠️ 실 DB 는 env='real' SpO2 0건이라 '미측정' 이 실서비스 상시 경로다
 
@@ -72,8 +72,8 @@ SpO2 95.9 / 1.71. ⚠️ 실 DB 는 env='real' SpO2 0건이라 '미측정' 이 �
 | 확인 시점 | 2026-08 |
 | 정박하는 축 | 손목 PPG 심박 보간 검증 |
 | 결과 등급 | `EXTERNAL_ANCHORED` — 외부정박 |
-| 산출 파일 | `Input/F1/data_raw/dist_summary_wristppg.csv` · 413 bytes · md5 `452e9678a3e2870e188211b1256016eb` |
-| 산출 파일 | `Input/F1/data_raw/interp_validation_wristppg.csv` · 690 bytes · md5 `fea0e10f78f95f3d72538b867cd2154b` |
+| 산출 파일 | `Input/F1/data_raw/dist_summary_wristppg.csv` · 413 bytes · md5 `452e9678a3e2870e188211b1256016eb` (줄바꿈 정규화) |
+| 산출 파일 | `Input/F1/data_raw/interp_validation_wristppg.csv` · 690 bytes · md5 `fea0e10f78f95f3d72538b867cd2154b` (줄바꿈 정규화) |
 
 심박 보간 오차 검증용. ⚠️ 운동 중 손목 PPG 는 원신호 이상치율이 15~38% 로 높다(walking 기록 실측) — 필터 전후 오차가 ECG 대비 17~19bpm 이다. **실측 심박을 그대로 믿지 않는 근거**이고, 그래서 hr 에 측정 노이즈를 주입한다
 
@@ -87,8 +87,8 @@ SpO2 95.9 / 1.71. ⚠️ 실 DB 는 env='real' SpO2 0건이라 '미측정' 이 �
 | 확인 시점 | 2026-08 |
 | 정박하는 축 | accident · accident_cluster · 사고 동반 기상 |
 | 결과 등급 | `MEASURED` — 실측 |
-| 산출 파일 | `Input/F1/data_raw/현황데이터_필수선택_정제.csv` · 15,964,967 bytes · md5 `867d9ed418715b16ebd350a1699d7e98` |
-| 산출 파일 | `Input/F1/data_raw/dist_summary_weather.csv` · 3,329 bytes · md5 `96c80241d249e61d6d6eb5134ac230ea` |
+| 산출 파일 | `Input/F1/data_raw/현황데이터_필수선택_정제.csv` · 15,931,586 bytes · md5 `3c6e797ddc43f4aec8f3215f49f2a095` (줄바꿈 정규화) |
+| 산출 파일 | `Input/F1/data_raw/dist_summary_weather.csv` · 3,329 bytes · md5 `96c80241d249e61d6d6eb5134ac230ea` (줄바꿈 정규화) |
 
 전국 31,526건(좌표 유효분). 북한산 6,664 · 설악산 6,708 · 🔴 **청계산 0건**. 33컬럼에 **연령 항목이 없다** → age_risk 정박 불가
 
@@ -117,8 +117,8 @@ SpO2 95.9 / 1.71. ⚠️ 실 DB 는 env='real' SpO2 0건이라 '미측정' 이 �
 | 확인 시점 | 2026-08 |
 | 정박하는 축 | 경사 분포 대조 |
 | 결과 등급 | `EXTERNAL_ANCHORED` — 외부정박 |
-| 산출 파일 | `Input/A1/data_raw/dist_summary_dem_slope.csv` · 238 bytes · md5 `320bbc5bf530344c8adb1af771a349c8` |
-| 산출 파일 | `Input/A1/data_raw/steep_zone_stats.csv` · 252 bytes · md5 `42969b5b4f8840c610bfeb4b1df4a2ca` |
+| 산출 파일 | `Input/A1/data_raw/dist_summary_dem_slope.csv` · 238 bytes · md5 `320bbc5bf530344c8adb1af771a349c8` (줄바꿈 정규화) |
+| 산출 파일 | `Input/A1/data_raw/steep_zone_stats.csv` · 252 bytes · md5 `42969b5b4f8840c610bfeb4b1df4a2ca` (줄바꿈 정규화) |
 
 경사 요약만 적재. F3 terrain_shade(지형 차폐)는 **래스터가 필요**하고 GPX 고도는 선형 표본이라 지평선 고도각의 재료가 못 된다
 
@@ -132,7 +132,7 @@ SpO2 95.9 / 1.71. ⚠️ 실 DB 는 env='real' SpO2 0건이라 '미측정' 이 �
 | 확인 시점 | 2026-08 |
 | 정박하는 축 | weather_risk_score |
 | 결과 등급 | `OFFICIAL_DERIVED` — 공식유도 |
-| 산출 파일 | `Input/F1/data_raw/weather_anchor.json` · 3,584 bytes · md5 `7acf6428b3158410951c3deb277fb0e2` |
+| 산출 파일 | `Input/F1/data_raw/weather_anchor.json` · 3,584 bytes · md5 `7acf6428b3158410951c3deb277fb0e2` (줄바꿈 정규화) |
 
 강풍 14/21 · 호우 20/30mm·h · 한파 −12/−15 · 폭염 33/35. 주의보=0.5 · 경보=1.0
 

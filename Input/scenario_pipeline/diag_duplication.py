@@ -148,8 +148,14 @@ def scan(root=_ROOT):
             if any(s.strip("/\\") in rel for s in
                    ("test_", "__pycache__", "docs/")):
                 continue
+            # ⚠️ 파싱 경고를 억누른다. 남의 파일의 잘못된 escape 시퀀스
+            #    (예: 윈도우 경로가 문자열에 들어간 docstring)까지 보고할 필요는 없다 —
+            #    우리가 찾는 것은 복제이고, 그 경고는 노이즈다.
             try:
-                tree = ast.parse(open(p, encoding="utf-8").read())
+                import warnings
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    tree = ast.parse(open(p, encoding="utf-8").read())
             except Exception:
                 continue
             for node in tree.body:
