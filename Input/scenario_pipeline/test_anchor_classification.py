@@ -136,3 +136,50 @@ def test_no_scenario_is_ungrounded_only_by_stale_static_text():
 
 if __name__ == "__main__":
     sys.exit(pytest.main([os.path.abspath(__file__), "-q"]))
+
+
+# ══════════════════════════════════════════════════════════
+#  F3 지형 차폐 — 정박점 문장이 값에서 만들어지는가
+# ══════════════════════════════════════════════════════════
+def test_terrain_shade_status_is_computed_not_written():
+    """문장을 손으로 적으면 값과 어긋난다. 12차에 실제로 어긋났다 —
+    상수를 0 으로 내렸는데 표는 '−20분, 근거 없음' 이라고 적고 있었고,
+    그래서 **라벨에 들어가지 않는 값이 F3 전체 등급을 끌어내렸다.**"""
+    import f3_params as F3P
+    import scenario_synth as SY
+    assert SY.ANCHORS["F3_terrain_shade"] == \
+        F3P.terrain_shade_anchor_status(), (
+        "정박점 표가 f3_params 와 다릅니다 — 사본을 만들지 마십시오.")
+
+
+def test_terrain_shade_grade_follows_whether_it_is_applied():
+    """0분·함수 꺼짐이면 근거없음이 아니다. 적용되면 근거없음이다."""
+    import f3_params as F3P
+    v0, use0 = F3P.TERRAIN_SHADE_ADJ_MIN, F3P.USE_TERRAIN_SHADE_FN
+    try:
+        F3P.TERRAIN_SHADE_ADJ_MIN, F3P.USE_TERRAIN_SHADE_FN = 0.0, False
+        s = F3P.terrain_shade_anchor_status()
+        assert s.startswith("PROJECT_DERIVED:"), s
+        assert "미적용" in s and "DEM" in s, (
+            "적용하지 않는다는 사실과 DEM 미구현 사실이 문장에 남아야 합니다.")
+
+        F3P.TERRAIN_SHADE_ADJ_MIN = 20.0
+        s = F3P.terrain_shade_anchor_status()
+        assert s.startswith("PLACEHOLDER:"), s
+        assert "20" in s, "적용 중인 값이 문장에 나와야 합니다."
+
+        F3P.TERRAIN_SHADE_ADJ_MIN, F3P.USE_TERRAIN_SHADE_FN = 0.0, True
+        assert F3P.terrain_shade_anchor_status().startswith("PLACEHOLDER:"), (
+            "함수 경로를 켜면 DEM 미구현이므로 근거없음이어야 합니다.")
+    finally:
+        F3P.TERRAIN_SHADE_ADJ_MIN, F3P.USE_TERRAIN_SHADE_FN = v0, use0
+
+
+def test_terrain_shade_default_is_zero():
+    """되돌리려면 이 테스트를 지우지 말고 함께 바꾸십시오."""
+    import f3_params as F3P
+    assert float(F3P.TERRAIN_SHADE_ADJ_MIN) == 0.0, (
+        f"TERRAIN_SHADE_ADJ_MIN={F3P.TERRAIN_SHADE_ADJ_MIN} — 근거 없는 상수가 "
+        "다시 켜졌습니다. 12차 결정: F3 '즉시 하산' 의 42%를 이 상수가 만들고 "
+        "있었다.")
+    assert F3P.USE_TERRAIN_SHADE_FN is False

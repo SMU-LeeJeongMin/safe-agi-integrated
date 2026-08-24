@@ -71,8 +71,12 @@ def _grade_timeline():
     rep = np.maximum(sc["y_a1"], sc["y_a2"])
     lv = _a1_level(rep)
     # 분단위 검산이므로 window=1 과 동일: feats 를 즉석 구성
+    # ⚠️ 이탈량을 함께 넘긴다. 회의록 타임라인은 원래 이탈량을 갖고 있었다
+    #    (T3 = 반경 25m + 이탈 40m) — 하드룰의 이탈 조건은 이 규격을 그대로
+    #    읽은 것이지 새로 붙인 조건이 아니다.
     feats = {"approaching_flag__max": sig["approaching_flag"],
-             "dist_to_hazard_m__min": sig["dist_to_hazard_m"]}
+             "dist_to_hazard_m__min": sig["dist_to_hazard_m"],
+             "off_trail_dist_m__max": sig["off_trail_dist_m"]}
     labels = A1.override_fn({"y_a1_level": lv, "y_a1_label": _a1_label_from_level(lv)},
                             rep, feats, sc)
     return sc["y_a1"], sc["y_a2"], rep, labels["y_a1_label"]
@@ -110,21 +114,37 @@ def test_reachability():
 
 def test_hard_rules():
     print("\n[3] 규격 하드 룰")
-    # (a) R_inner 진입 → level 4, 점수가 낮아도 무조건
+    # (a) R_inner 진입 + **지정로 이탈** → level 4, 점수가 낮아도 무조건
+    #     ⚠️ 2026-08-24 이탈 조건이 켜졌다(a1_params.HARD_RULE_INNER_REQUIRES_OFFTRAIL).
+    #        픽스처에 이탈량을 넣지 않으면 규격 자체가 성립하지 않으므로
+    #        _require_feats 가 KeyError 를 던진다 — 그게 의도된 동작이다.
     rep = np.array([0.01, 0.01])
+    off_in = AP.OFFTRAIL_MIN_M + 30.0     # 이탈 40m — 회의록 T3 의 이탈량
     feats = {"approaching_flag__max": np.array([1.0, 0.0]),
-             "dist_to_hazard_m__min": np.array([20.0, 20.0])}
+             "dist_to_hazard_m__min": np.array([20.0, 20.0]),
+             "off_trail_dist_m__max": np.array([off_in, off_in])}
     lv = _a1_level(rep)
     out = A1.override_fn({"y_a1_level": lv, "y_a1_label": _a1_label_from_level(lv)},
                          rep, feats, {})
-    _check("R_inner 진입 → level 4 (접근 여부 무관)",
+    _check("R_inner 진입 + 이탈 → level 4 (접근 여부 무관)",
            list(out["y_a1_level"]) == [4, 4],
            f"level={list(out['y_a1_level'])}")
+
+    # (a') 같은 거리인데 **지정로 위**면 level 4 가 아니다 — 정상 통행이다.
+    feats_on = dict(feats)
+    feats_on["off_trail_dist_m__max"] = np.array([1.2, 1.2])   # 북한산 실측 중위
+    out_on = A1.override_fn({"y_a1_level": _a1_level(rep),
+                             "y_a1_label": _a1_label_from_level(_a1_level(rep))},
+                            rep, feats_on, {})
+    _check("R_inner 안이지만 지정로 위 → level 4 아님",
+           all(int(v) != 4 for v in out_on["y_a1_level"]),
+           f"level={list(out_on['y_a1_level'])}")
 
     # (b) approaching=false → 1단 하향, 단 반경 밖일 때만
     rep = np.array([0.90, 0.90, 0.55])
     feats = {"approaching_flag__max": np.array([0.0, 1.0, 0.0]),
-             "dist_to_hazard_m__min": np.array([500.0, 500.0, 500.0])}
+             "dist_to_hazard_m__min": np.array([500.0, 500.0, 500.0]),
+             "off_trail_dist_m__max": np.array([1.0, 1.0, 1.0])}
     lv = _a1_level(rep)
     out = A1.override_fn({"y_a1_level": lv, "y_a1_label": _a1_label_from_level(lv)},
                          rep, feats, {})
@@ -138,7 +158,8 @@ def test_hard_rules():
     # (c) level 0 에서 더 내려가지 않음
     rep = np.array([0.0])
     feats = {"approaching_flag__max": np.array([0.0]),
-             "dist_to_hazard_m__min": np.array([900.0])}
+             "dist_to_hazard_m__min": np.array([900.0]),
+             "off_trail_dist_m__max": np.array([1.0])}
     lv = _a1_level(rep)
     out = A1.override_fn({"y_a1_level": lv, "y_a1_label": _a1_label_from_level(lv)},
                          rep, feats, {})

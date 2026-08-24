@@ -124,6 +124,32 @@ def terrain_shade_min(lat, lon, sunset_azimuth_deg=None, dem=None):
         "DEM 음영 기반 지형 차폐 계산 미구현 — USE_TERRAIN_SHADE_FN 을 켜기 전에 "
         "horizon_angle_deg(dem, lat, lon, azimuth) 를 먼저 구현하십시오.")
 
+
+def terrain_shade_anchor_status():
+    """정박점 문장을 **값에서 만든다.** 손으로 적으면 값과 어긋난다.
+
+    ⚠️ 이 함수가 있는 이유: 12차에 상수를 20.0 → 0.0 으로 내렸는데
+       scenario_synth 의 정박점 표는 여전히 "상수 −20분, 근거 없음" 이라고
+       적고 있었다. 그래서 **라벨에 들어가지 않는 값 때문에 F3 전체 등급이
+       PLACEHOLDER 로 끌려내려갔다.** F4 가 마지막까지 PENDING 이었던 것과
+       같은 형태의 사고다(표가 코드보다 낡음).
+
+    등급 판정
+      보정이 실제로 적용되면(0 이 아니거나 함수 경로가 켜짐) → PLACEHOLDER.
+        근거 없는 숫자가 라벨에 들어가고 있으므로 그대로 말한다.
+      보정이 적용되지 않으면(0분 · 함수 경로 꺼짐) → PROJECT_DERIVED.
+        '보정하지 않는다' 는 근거 없는 추정이 아니라 우리가 내린 결정이다.
+        DEM 음영 미구현 사실은 문장에 남긴다 — 숨기지 않는다.
+    """
+    if USE_TERRAIN_SHADE_FN or float(TERRAIN_SHADE_ADJ_MIN) != 0.0:
+        return (f"PLACEHOLDER:지형 차폐 보정 상수 −{float(TERRAIN_SHADE_ADJ_MIN):.0f}분, "
+                "근거 없음 (DEM 음영 계산 미구현 · f3_params.terrain_shade_min 스텁)")
+    return ("PROJECT_DERIVED:지형 차폐 보정 미적용(0분) — 근거 없는 상수 "
+            f"{float(TERRAIN_SHADE_V0_UNSOURCED):.0f}분을 뺐다(2026-08-24 확정). "
+            "이 항은 라벨에 들어가지 않는다. DEM 음영 계산은 별건 미구현이며, "
+            "되살리려면 USE_TERRAIN_SHADE_FN 과 horizon_angle_deg 구현이 필요하다. "
+            "⚠️ GPX 고도는 선형 표본이라 이 계산의 재료가 못 된다")
+
 # 일몰 시각(자정 기준 분) 대표 범위. 수도권 하절기~초가을.
 # ⚠️ PLACEHOLDER: 계절 테이블이 아니라 범위 대체값. KASI 연결 시 교체.
 SUNSET_CLOCK_MIN_RANGE = (18 * 60 + 30, 19 * 60 + 50)

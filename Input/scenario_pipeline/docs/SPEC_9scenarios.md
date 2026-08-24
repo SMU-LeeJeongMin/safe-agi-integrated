@@ -270,7 +270,7 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 ### F2 — 복합 위험 → 회복 · `READY`
 
-> 복합 위험(심박·스트레스·기상·고도) → 회복 산행. y_e2(F1) 회피 위해 y_f2_* 사용. 컷오프 v0 역산 대기(Phase 3). PLACEHOLDER:stress_index (기기 산출 지표 — safe_db 스트레스 테이블 부재. 밴드 경계만 삼성헬스 UI 규격 0/25/50/75/100 준용, 운동 혼입 미검증) + PENDING:fitness_level(국민체력100) (f2-v0.4-proposal-20260812).
+> 복합 위험(심박·스트레스·기상·고도) → 회복 산행. y_e2(F1) 회피 위해 y_f2_* 사용. 컷오프 v0 역산 대기(Phase 3). MODELED:stress_index 2성분 모델(부하 결합분 + 독립 성분) — 계수는 우리가 정했다. 값 분포에 외부 정박점이 없다 + OUTCOME_PROXY:밴드 경계 0/25/50/75/100 삼성헬스 UI 규격 승계 + ⚠️ 커버리지: safe_db 스트레스 테이블 부재로 실데이터는 **미측정** 경로를 탄다. 운동 부하 혼입은 실측 수령 후 검증 과제 (f2-v0.4-proposal-20260812).
 
 | 항목 | 값 |
 |---|---|
@@ -315,7 +315,7 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 **정박점 상태**
 
-> PLACEHOLDER:stress_index (기기 산출 지표 — safe_db 스트레스 테이블 부재. 밴드 경계만 삼성헬스 UI 규격 0/25/50/75/100 준용, 운동 혼입 미검증) + PENDING:fitness_level(국민체력100)
+> MODELED:stress_index 2성분 모델(부하 결합분 + 독립 성분) — 계수는 우리가 정했다. 값 분포에 외부 정박점이 없다 + OUTCOME_PROXY:밴드 경계 0/25/50/75/100 삼성헬스 UI 규격 승계 + ⚠️ 커버리지: safe_db 스트레스 테이블 부재로 실데이터는 **미측정** 경로를 탄다. 운동 부하 혼입은 실측 수령 후 검증 과제
 
 ---
 
@@ -490,14 +490,14 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 | `A5_terrain` | MEASURED (클러스터 elev_mean 46~1,803m · slope_mean_deg 중위 19.2° 주입. 능선 기복 파장 800m 은 [PROJECT_DERIVED] — 실측인 것은 국소 경사 진폭이고 파장은 구조 선택이다) |
 | `A2_sighting_grade` | MEASURED:pois.cate_cd=700930 야생동물 출몰 표지 (60점 · build_anchor_poi_db) + MODELED:sighting_recency_h = 상시(표지판은 시각을 담지 않는다) |
 | `E1_impact` | OUTCOME_PROXY:충격 임계 = 실측 정상 활동 p999 x 1.25 (activity_samples 20만 표본 — 낙상 라벨은 없다) + MEASURED:app_response_log(emergency_triggers T-3 실측 1,272건) |
-| `E1_no_response` | MEASURED:app_response_log emergency_triggers T-3 실측 1,272건 + PLACEHOLDER:무응답 지속시간 임계(T-1/T-2 경계는 회의 합의값) |
+| `E1_no_response` | MEASURED:app_response_log emergency_triggers T-3 실측 1,272건 · 95세션 · trigger_value p50 정확히 300초 + PROJECT_DERIVED:T-1/T-2 경계는 회의 합의값 ⚠️ 참고 분포(T-1 143건 p50 44.2초 · T-2 21건 p50 53.0초)와 가정 T-2 120초가 어긋난다 — trigger_value 의미 확인 필요(DB 1회) |
 | `F1_fatigue` | OUTCOME_PROXY:규격 등급 경계(SpO2<90 위험 · MaxHR 과부하 대역) + 컷오프 도달 가능성 유도 (실측 위험 세션 0건 — 들어오면 교체) |
 | `F3_sunset` | OFFICIAL_DERIVED:NOAA Solar Calculator (좌표·날짜에서 계산 · API 키 불필요 · 오차 약 ±1분) |
 | `F3_civil_twilight` | OFFICIAL_DERIVED:태양 고도 −6도 직접 계산(NOAA) — 일몰+상수 근사가 아니다 |
-| `F3_terrain_shade` | PLACEHOLDER (지형 차폐 상수 −20분, 근거 없음. f3_params.terrain_shade_min 스텁 대기 — DEM 음영 별건) |
+| `F3_terrain_shade` | PROJECT_DERIVED:지형 차폐 보정 미적용(0분) — 근거 없는 상수 20분을 뺐다(2026-08-24 확정). 이 항은 라벨에 들어가지 않는다. DEM 음영 계산은 별건 미구현이며, 되살리려면 USE_TERRAIN_SHADE_FN 과 horizon_angle_deg 구현이 필요하다. ⚠️ GPX 고도는 선형 표본이라 이 계산의 재료가 못 된다 |
 | `F3_descent_speed` | PROJECT_DERIVED (GPS 관측 속도 × 1.0. GIS FLINK 방향별 소요시간 FW_TM/BW_TM 확인 전 배수 미적용) |
 | `F3_descent_dist` | PROJECT_DERIVED (등산로 폴리라인 호장 기준 들머리 잔여거리) |
-| `F2_stress` | PLACEHOLDER:stress_index (기기 산출 지표 — safe_db 스트레스 테이블 부재. 밴드 경계만 삼성헬스 UI 규격 0/25/50/75/100 준용, 운동 혼입 미검증) + PENDING:fitness_level(국민체력100) |
+| `F2_stress` | MODELED:stress_index 2성분 모델(부하 결합분 + 독립 성분) — 계수는 우리가 정했다. 값 분포에 외부 정박점이 없다 + OUTCOME_PROXY:밴드 경계 0/25/50/75/100 삼성헬스 UI 규격 승계 + ⚠️ 커버리지: safe_db 스트레스 테이블 부재로 실데이터는 **미측정** 경로를 탄다. 운동 부하 혼입은 실측 수령 후 검증 과제 |
 | `E2_weather` | OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) | 정점: PLACEHOLDER:정점 대역 실례 부재 — 관측 극한 미확보 (build_weather_extremes.py 로 ASOS 적재) |
 | `E2_lightning` | OFFICIAL_DERIVED:기상청 낙뢰연보 2023-2025 북한산 인접 4개 구 단위면적당 낙뢰 밀도 + 30-30 규칙 위험반경 10.2km + PROJECT_DERIVED:극한기상 세션 동반 모델(뇌우 대역이면 동반) |
 | `max_hr` | OFFICIAL_DERIVED:Tanaka 208−0.7·age (정본 baseline_reference.MAX_HR_METHOD, Fox 롤백 가능) |
