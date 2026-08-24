@@ -29,6 +29,8 @@ e1_params.py — E1(복합 생체·물리 이상 + 무응답 → 자동 구조) 
    윈도우 max 를 거친 뒤 하드 룰에서 사용한다.
 """
 
+import grade_labels as GL      # 라벨 문자열 정본
+
 import hr_axis as HA
 E1_PARAM_VERSION = "e1-v0-structural-20260804"
 E1_ANCHOR_STATUS = ("OUTCOME_PROXY:충격 임계 = 실측 정상 활동 p999 x 1.25 "
@@ -139,9 +141,9 @@ T3_NO_RESPONSE_MIN = 5.0    # 이상 → 구조 요청 단계
 MIN_ABNORMAL_FOR_EMERGENCY = 2   # [CONFIRMED] 프론트 통과 기준 "2개 이상"
 
 # level 0 정상 / 1 워치 진동 / 2 앱 팝업 / 3 보호자 문자 / 4 구조 요청
-ESCALATION_LABEL = {0: "정상", 1: "워치 진동", 2: "앱 팝업",
-                    3: "보호자 문자", 4: "구조 요청"}
-TRIGGER_TYPE = {0: "", 1: "", 2: "T-1", 3: "T-2", 4: "T-3"}
+ESCALATION_LABEL = GL.as_level_map(GL.E1_ESCALATION)
+# ⚠️ 발동 사유 표기다 — 등급이 아니므로 순서를 매기면 안 된다.
+TRIGGER_TYPE = GL.as_level_map(GL.E1_TRIGGER)
 
 # ── 점수 기반 컷오프 (하드 룰 이전 기본 등급) ─────────────
 CUT_L1 = 0.30

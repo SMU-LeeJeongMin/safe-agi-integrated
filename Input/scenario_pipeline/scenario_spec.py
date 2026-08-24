@@ -30,6 +30,8 @@ from typing import Callable, Sequence, Optional
 import os, sys
 import numpy as np
 
+import grade_labels as GL      # 라벨 문자열 정본
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _PARENT = os.path.dirname(_HERE)
 for _p in (_HERE, _PARENT):
@@ -140,15 +142,30 @@ def _f1_rep(ws):
     return np.maximum(ws["y_e1"], ws["y_e2"])
 
 
+# ⚠️ [12차] F1 은 9종 중 **유일하게 params 라벨 딕트가 없는** 시나리오였다.
+#    라벨 문자열과 컷오프가 둘 다 이 함수 본문에 박혀 있었고, 그래서
+#    {정상·주의·경고·위험} 이 저장소에 5벌이 되는 마지막 한 벌이 여기였다.
+#    라벨은 grade_labels 로 옮긴다. **컷오프 0.50/0.65/0.85 는 회의 확정값이므로
+#    값을 바꾸지 않고 이름만 붙인다** — 소관은 Model/f1_model.py(B 영역)다.
+F1_CUT_CAUTION, F1_CUT_WARNING, F1_CUT_DANGER = 0.50, 0.65, 0.85
+# 피로 상태는 위험 등급과 다른 축이다 — 컷이 2개뿐이고 주의 대역이 없다.
+F1_FATIGUE_CUT_REST, F1_FATIGUE_CUT_STOP = 0.65, 0.85
+
+
 def _grade_risk(rep):
-    lab = np.full(rep.shape, "정상", dtype=object)
-    lab[rep >= 0.50] = "주의"; lab[rep >= 0.65] = "경고"; lab[rep >= 0.85] = "위험"
+    normal, caution, warning, danger = GL.RISK4
+    lab = np.full(rep.shape, normal, dtype=object)
+    lab[rep >= F1_CUT_CAUTION] = caution
+    lab[rep >= F1_CUT_WARNING] = warning
+    lab[rep >= F1_CUT_DANGER] = danger
     return lab
 
 
 def _grade_fatigue(rep):
-    lab = np.full(rep.shape, "정상", dtype=object)
-    lab[rep >= 0.65] = "휴식 권고"; lab[rep >= 0.85] = "즉시 중단"
+    normal, rest, stop = GL.F1_FATIGUE
+    lab = np.full(rep.shape, normal, dtype=object)
+    lab[rep >= F1_FATIGUE_CUT_REST] = rest
+    lab[rep >= F1_FATIGUE_CUT_STOP] = stop
     return lab
 
 

@@ -181,3 +181,88 @@ def test_verify_separates_serialization_from_data(capsys):
     assert DM.verify(mine, _man2("B", "D", 94007, "m2")) == 2   # 내용부터 다름
     out = capsys.readouterr().out
     assert "직렬화" in out and "내용이 다릅니다" in out
+
+
+# ══════════════════════════════════════════════════════════
+#  [12차] 장치가 침묵했던 자리 — 그 침묵을 막는다
+# ══════════════════════════════════════════════════════════
+# 작업 PC(Windows)에서 실패하고 컨테이너(Linux)에서 통과한 일이 있었다.
+# 원인은 데이터가 아니라 git autocrlf 였고, 그 파일은
+#   ① 감시 목록에 없었고        (data/*.json 만 봤다)
+#   ② CSV 라 정규형 지문이 없었다 (_content_md5 가 JSON 만 처리했다)
+# 그래서 **매니페스트는 아무 말도 하지 않았다.** 아래가 그 두 구멍을 지킨다.
+
+def test_content_md5_is_blind_to_line_endings(tmp_path):
+    """🔴 이것이 그날 침묵의 직접 원인이다.
+
+    같은 내용이 LF/CRLF 로 오면 **같은 내용**이라고 말해야 한다.
+    바이트 md5 는 달라야 하고(그건 사실이다), 내용 지문은 같아야 한다."""
+    body = "a,b,c\n1,2,3\n4,5,6\n"
+    lf = tmp_path / "lf.csv"
+    crlf = tmp_path / "crlf.csv"
+    lf.write_bytes(body.encode())
+    crlf.write_bytes(body.replace("\n", "\r\n").encode())
+
+    assert DM._md5_file(str(lf)) != DM._md5_file(str(crlf)), (
+        "바이트 md5 는 달라야 합니다 — 실제로 파일이 다릅니다")
+    assert DM._content_md5(str(lf)) == DM._content_md5(str(crlf)), (
+        "줄바꿈만 다른 CSV 를 '내용이 다르다' 고 말하면 "
+        "멀쩡한 환경을 계속 의심하게 됩니다.")
+
+
+def test_content_md5_still_sees_real_csv_differences(tmp_path):
+    """반대쪽 — 정규화가 과해서 실제 차이를 덮으면 더 나쁘다."""
+    a = tmp_path / "a.csv"
+    b = tmp_path / "b.csv"
+    a.write_text("x,y\n1,2\n", encoding="utf-8")
+    b.write_text("x,y\n1,3\n", encoding="utf-8")
+    assert DM._content_md5(str(a)) != DM._content_md5(str(b))
+
+
+def test_content_md5_strips_bom_and_trailing_blank_lines(tmp_path):
+    """BOM 과 파일 끝 빈 줄은 내용이 아니다 — 실제 원본에 둘 다 있다."""
+    p1 = tmp_path / "p1.csv"
+    p2 = tmp_path / "p2.csv"
+    p1.write_bytes("x,y\n1,2\n".encode())
+    p2.write_bytes(b"\xef\xbb\xbf" + "x,y\n1,2\n\n\n".encode())
+    assert DM._content_md5(str(p1)) == DM._content_md5(str(p2))
+
+
+def test_content_md5_is_none_for_binary(tmp_path):
+    """못 쟀으면 None 이어야 한다 — '같다' 와 구별되어야 한다."""
+    p = tmp_path / "x.shp"
+    p.write_bytes(bytes(range(256)))
+    assert DM._content_md5(str(p)) is None
+
+
+def test_manifest_watches_the_input_originals():
+    """🔴 두 번째 구멍 — 정박점의 **원재료**가 감시 밖이었다.
+
+    data/*.json 만 보고 그것을 만든 KNHANES·소방청 CSV 는 안 봤다."""
+    raw, raw_md5 = DM._raw_inputs()
+    assert raw, ("입력 원재료를 하나도 감시하지 않습니다 — "
+                 "external_sources 등재부를 읽는지 확인하십시오")
+    assert raw_md5, "원재료 통합 지문이 없습니다"
+    for rel, e in raw.items():
+        assert e["source_id"], f"{rel}: 어느 등재 항목의 재료인지 없습니다"
+
+
+def test_raw_watch_list_comes_from_the_registry_not_a_copy():
+    """목록을 두 벌 만들면 한쪽이 낡는다 — 등재부가 정본이어야 한다."""
+    import external_sources as ES
+    registered = {rel for s in ES.SOURCES for rel in s.get("artifacts", ())}
+    raw, _ = DM._raw_inputs()
+    # 감시 중인 것은 전부 등재부에 있어야 한다(손으로 더한 것이 없다).
+    assert set(raw) <= registered, f"등재부에 없는 감시 대상: {set(raw) - registered}"
+    # 등재부에 있고 파일도 있는 것은 전부 감시돼야 한다(빠뜨린 것이 없다).
+    import os as _os
+    root = _os.path.abspath(_os.path.join(_HERE, "..", ".."))
+    should = {rel for rel in registered
+              if _os.path.exists(_os.path.join(root, rel))}
+    assert should == set(raw), f"감시에서 빠진 원재료: {should - set(raw)}"
+
+
+def test_manifest_includes_the_raw_section():
+    man = DM.build_manifest(data_dir=os.path.join(_HERE, "data"),
+                            out_dir=os.path.join(_HERE, "out"))
+    assert "raw" in man["anchors"] and "raw_content_md5" in man["anchors"]

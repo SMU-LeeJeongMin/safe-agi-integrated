@@ -35,6 +35,8 @@ v0 → v0.2 변경 (8차 스펙의 실측 결함 2건 수정)
      하드룰(margin ≤ 0 → level ≥ 2)이 먼저 걸려 level 1 이 사실상 도달 불가.
      → 수식에서 역산한 [제안] 값으로 교체, v0 값은 롤백용으로 보존.
 """
+
+import grade_labels as GL      # 라벨 문자열 정본
 F3_PARAM_VERSION = "f3-v0.2-proposal-20260811"
 
 # ══════════════════════════════════════════════════════════
@@ -65,7 +67,9 @@ W_F3 = {"margin": 0.80, "slow": 0.20}
 CUT_CAUTION = 0.25   # 하산 준비
 CUT_WARNING = 0.40   # 지금 하산
 CUT_DANGER = 0.65    # 즉시 하산
-LEVEL_LABEL = {0: "정상", 1: "하산 준비", 2: "지금 하산", 3: "즉시 하산"}
+# ⚠️ E2 의 DESCENT_LABEL 과 **같은 튜플을 참조**한다. DTO-5 descent_warning 이
+#    단일 필드이므로 둘이 갈리면 화면과 모델이 다른 단계를 말한다.
+LEVEL_LABEL = GL.as_level_map(GL.DESCENT4)
 
 # 롤백 경로 보존 — 8차 v0 잠정값(수용 시나리오 역산 전)
 CUT_V0_PROVISIONAL = {"caution": 0.50, "warning": 0.65, "danger": 0.85}

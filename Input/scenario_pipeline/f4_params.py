@@ -21,6 +21,8 @@ f4_params.py — F4(개인 체력 기반 코스 실시간 재추천) 상수 단�
 ⚠️ [PENDING] fitness_level 의 실측 정박점(국민체력100 체력분포) 미확인.
    현재는 연령·과거부하로 유도한 대체값이며 확인 후 재생성 필요.
 """
+
+import grade_labels as GL      # 라벨 문자열 정본
 F4_PARAM_VERSION = "f4-v1-cutoff-backderived-20260820"
 
 # ── demand (잔여 코스가 요구하는 부하) ────────────────────
@@ -29,6 +31,27 @@ SLOPE_LO = 10.0    # deg, 이하 부하 0
 SLOPE_HI = 35.0    # deg, 이상 부하 1
 # [PENDING] 잔여거리 기준 — iNavi GPX 에 시간축이 없어(353개 전수 확인) 거리로 대체.
 REMAIN_REF_M = 3000.0
+
+# ── [12차] 합성 경로의 잔여거리 정박 ──────────────────────────
+# 🔴 발견: 합성 경로가 코스 총연장을 **난수로 뽑고** 있었다.
+#       total = rng.uniform(3200, 6500) * (1.25 if F4 else 1.0)
+#    같은 등산로인데 세션마다 코스 길이가 다르다는 뜻이다. 그런데
+#    anchor_map 은 remaining_dist_m 을 ("trail_route", "descent_ref") 에 기대는
+#    신호로 선언하고 있다 — **선언은 정박점을 가리키고 실제로는 난수였다.**
+#    DB 경로는 이미 GPX 링크 호장(session_source.link_arc_m)을 쓰고 있었으므로
+#    두 경로가 같은 컬럼 이름으로 다른 것을 재고 있었다(유형 C).
+#
+# 켜면: 코스 총연장을 등산로 폴리라인의 실제 호장으로 잡는다.
+#       정박 강도는 그 폴리라인의 등급을 따라간다 — 공식 GPX 면 실측,
+#       생성 능선이면 PLACEHOLDER. **없는 근거를 만들지 않는다.**
+#
+# ⚠️ 라벨이 바뀌므로 기본값을 꺼 둔다. F4 분포 전/후를 재서 안건으로 올린다
+#    (A1 하드룰에서 쓴 방식과 같다).
+REMAIN_FROM_TRAIL_ARC = False
+# 아키타입 배수 — 켰을 때도 F4(과부하 코스)는 더 긴 잔여를 봐야 한다.
+# 코스 길이는 지형이므로 바꾸지 않고, **코스 상 위치를 앞쪽으로** 둔 것과 같은
+# 효과를 배수로 표현한다. 끄면 종전 난수 경로가 그대로 쓰인다.
+REMAIN_ARC_F4_MULT = 1.25
 W_DEMAND = {"slope": 0.50, "remaining": 0.30, "difficulty": 0.20}
 
 # ── capacity (개인 수용력) ────────────────────────────────
@@ -129,7 +152,7 @@ CUT_REFERENCE = {"remaining_dist_m": REMAIN_REF_M, "trail_difficulty": 0.5,
                  "fitness_level": 0.50, "past_load": 0.30,
                  "cumulative_min": 60.0, "hr_ratio_maxhr": 0.50,
                  "spo2_min_pct": 98.0}
-ACTION_LABEL = {0: "유지", 1: "완화 코스 추천", 2: "하산 코스 추천"}
+ACTION_LABEL = GL.as_level_map(GL.F4_ACTION)
 
 # ── 하드 룰 ───────────────────────────────────────────────
 # [CONFIRMED] 규격: SpO2 위험(90 미만)이면 코스 완화가 아니라 하산.

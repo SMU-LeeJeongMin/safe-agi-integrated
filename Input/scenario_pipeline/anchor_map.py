@@ -83,6 +83,14 @@ GATED_BY_ANCHOR = _gated_by_anchor()
 #    되는데 **정적 표는 그대로 남아** A1 을 계속 근거없음이라고 말한다.
 #    (북한산 이설 직후 실제로 이 상태가 나왔다.)
 #    같은 것을 두 곳이 말하면 늘 한쪽이 낡는다 — 런타임이 있으면 그쪽이 정본이다.
+#
+#    🔴 [12차] 이 맵 자체가 손으로 적힌 목록이라 **또 뒤처졌다.** F4 세 항목이
+#    빠져 있어서, 공식 GPX(101개 산 · 링크 148,451)와 `users.fitness_level`
+#    (널률 0%)이 둘 다 실측으로 붙은 환경에서도 F4 가 계속 `PENDING` 으로
+#    보고됐다. **데이터가 없어서가 아니라 표가 낡아서** 마지막 미정박
+#    시나리오로 남아 있었다.
+#    → 아래 `STATIC_ONLY` 를 함께 두고, 두 목록의 합이 ANCHORS 전량을 덮는지
+#      테스트가 확인한다. 새 정박점을 추가하면 **분류를 강제**당한다.
 STATIC_SUPERSEDED_BY_RUNTIME = {
     "A1_hazard_poi": "hazard_poi",
     "A1_accident": "accident",
@@ -92,6 +100,39 @@ STATIC_SUPERSEDED_BY_RUNTIME = {
     "A5_cluster_radius": "accident_cluster",
     "F3_sunset": "sunset",
     "F3_descent_dist": "descent_ref",
+    # ── [12차 추가] ──────────────────────────────────────────
+    # slope_deg 는 `elevation` 정박점에서 나온다(SIGNAL_ANCHORS 선언 그대로).
+    # 정적 표는 "Copernicus DEM 연결 시 교체" 라고 적혀 있었는데, 실제로는
+    # 공식 GPX 고도가 적재돼 `elevation` 이 MEASURED 다. DEM 은 대안이었고
+    # 채택된 경로가 아니다.
+    "F4_slope": "elevation",
+    # users.fitness_level 널률 0% 로 실측 확인(db_probe1). 정적 표의
+    # "국민체력100 체력분포 확인 대기" 는 그 확인 **이전**의 문장이다.
+    "F4_fitness_level": "user_fitness",
+    # 시민박명은 일몰과 **같은 공급자**(NOAA 태양고도 계산)가 낸다. 정적으로만
+    # 두면 일몰이 추첨으로 폴백한 실행에서도 OFFICIAL_DERIVED 로 남아 샌다 —
+    # 11차에 F3 일몰에서 실제로 뚫렸던 그 경로다.
+    "F3_civil_twilight": "sunset",
+}
+
+# ── 런타임 짝이 **없는** 정적 항목 ──────────────────────────
+# 여기 있는 것은 "런타임에서 확인할 수 없으니 정적 선언이 정본"이라는 뜻이다.
+# 값은 그렇게 판단한 **이유**다 — 나중에 짝이 생기면 위 맵으로 옮긴다.
+STATIC_ONLY = {
+    "A5_terrain": "능선 기복 파장은 실측이 아니라 구조 선택 — 런타임 정박점이 없다",
+    "A2_sighting_grade": "a2_params 상수가 정본 (POI 표지는 시각을 주지 않는다)",
+    "E1_impact": "e1_params 임계 — 외부 낙상셋 수령 전까지 런타임 짝이 없다",
+    "E1_no_response": "T-1/T-2 경계는 회의 합의값 — 규격 결정 사안",
+    "F1_fatigue": "규격 등급 경계 (컷오프는 회의 확정값)",
+    "F3_terrain_shade": "DEM 음영 계산 별건 — 데이터가 아니라 미구현",
+    "F3_descent_speed": "GPS 관측 속도 배수 미적용 — 런타임 속도와 다른 축",
+    "F4_trail_difficulty": "공식 GPX 링크 경사 × 규격 경계(SLOPE_LO/HI)로 유도 — "
+                           "런타임 trail_route 의 등급을 그대로 물려받으면 "
+                           "규칙파생분이 가려진다",
+    "F2_stress": "f2_params 상수 — 기기 산출 지표라 원천 자체가 없다",
+    "E2_weather": "e2_params 가 정본 (관측분·가정분을 갈라서 계산해 낸다)",
+    "E2_lightning": "e2_params 가 정본 (낙뢰연보 + 동반 모델)",
+    "max_hr": "baseline_reference.MAX_HR_METHOD 가 정본",
 }
 
 

@@ -43,6 +43,7 @@ import derive as D                      # 파생 신호 계산층 (합성·DB �
 import hr_axis as HA
 import a1_session_synth as A1S
 import anchor_map as AM
+import grade_labels as GL               # 라벨·등급 표시명 정본
 import a1_params as AP
 import f4_params as FP
 import f1_params as F1P
@@ -139,9 +140,26 @@ ANCHORS = {
                       "낙석은 미정박(이름 0건))"),
     "A1_accident": "PLACEHOLDER (사고데이터 33,053행 좌표 로딩 대기)",
     "A1_age_risk": "PLACEHOLDER (연령대별 실족·추락 비율 유도 대기)",
-    "F4_slope": "PLACEHOLDER:DEM 대체 고도장 (Copernicus DEM 연결 시 교체)",
-    "F4_fitness_level": "PENDING (국민체력100 체력분포 확인 대기)",
-    "F4_trail_difficulty": "PENDING (trail_links×trail_nodes×mountains 유도 대기)",
+    # ⚠️ [12차 정정] 아래 세 항목은 **낡은 문장이었다.** 공식 GPX 고도와
+    #    users.fitness_level 이 실측으로 붙은 뒤에도 이 표가 갱신되지 않아
+    #    F4 가 9종 중 마지막 `PENDING` 시나리오로 남아 있었다 —
+    #    데이터가 없어서가 아니라 표가 낡아서였다. E2 정점에서 잡은 것과
+    #    같은 유형(낡은 단서가 새 정박점을 가린다)이고, 이번엔 세 건이다.
+    #    앞의 둘은 런타임(`elevation`·`user_fitness`)이 정본이므로
+    #    STATIC_SUPERSEDED_BY_RUNTIME 으로 넘겼다.
+    "F4_slope": ("MEASURED:공식 GPX 고도 → 링크 경사 (101개 산 · 링크 148,451 · "
+                 "2,009km). Copernicus DEM 은 검토했으나 채택 경로가 아니다 — "
+                 "고도 없는 점의 경사는 0 이 아니라 None 이다"),
+    "F4_fitness_level": ("MEASURED:users.fitness_level 4단계 0~3 · 널률 0% "
+                         "(db_probe1 실측). 국민체력100 대조는 승급이 아니라 "
+                         "분포 검증용 — 우선순위 낮음"),
+    # 난이도는 실측 경사에 **규격 경계**를 씌워 1~4 로 나눈 값이다. 재료는
+    # 실측이지만 등급 경계는 규격이므로 실측이라고 부르지 않는다.
+    # 외부 난이도 API 를 받으면 그때 OFFICIAL_DERIVED 로 올라간다.
+    "F4_trail_difficulty": ("PROJECT_DERIVED:공식 GPX 링크 경사 × 규격 경계 "
+                            "(f4_params.SLOPE_LO 10° / SLOPE_HI 35°) → 1~4 "
+                            "(build_trail_gpx.assign_difficulty). 등산로 난이도 "
+                            "공개 API 수령 시 OFFICIAL_DERIVED 로 교체"),
 
     "A5_cluster_attr": "MEASURED (사고 31,526행 → 439 클러스터 density·severity 결합분포)",
     "A5_cluster_coord": ("MEASURED (439 클러스터 center_lat/lon 실좌표 — A5 세션 프레임을 "
@@ -442,6 +460,10 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
     #    실측 들머리까지의 거리 배열이 있으면 **그것을 쓴다**.
     trail_arc = (ctx["trail_exit_dist"] if ctx.get("trail_exit_dist") is not None
                  else _trail_arc_length(tlat, tlon))
+    # [12차] F4 잔여거리 정박용 — **노선 총연장**. trail_arc 는 들머리까지의 거리
+    # 배열일 수 있어서(실측 trail_exit_dist) 총연장으로 쓸 수 없다. 호장을 따로 잰다.
+    _course_arc = _trail_arc_length(tlat, tlon)
+    course_total_m = float(_course_arc[-1]) if _course_arc.size else 0.0
     # accident_density 정규화 상한 — **사고점 분포에서 유도한다.**
     # 종전 상수 A1S.ACC_DENSITY_CAP(18.0)은 위험 POI 2개(사고점 66)에 맞춘 값인데,
     # 10차에 실측 POI 43개(사고점 804)로 늘면서 원시 밀도 p99 가 89 까지 올라갔다.
@@ -613,7 +635,22 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             if active == "F4":
                 fitness = float(np.clip(fitness * rng.uniform(0.35, 0.60), 0.05, 1.0))
             # 잔여거리: 코스 총연장에서 진행분을 뺀다
-            total = float(rng.uniform(3200, 6500)) * (1.25 if active == "F4" else 1.0)
+            # ⚠️ 종전에는 총연장이 **난수**였다 — 같은 등산로인데 세션마다 코스
+            #    길이가 달랐고, anchor_map 이 이 신호를 trail_route·descent_ref 에
+            #    기대는 것으로 선언하고 있는데 실제로는 아무 정박점도 안 썼다.
+            #    DB 경로는 이미 GPX 링크 호장을 쓰고 있었다(유형 C — 조용한 불일치).
+            #    플래그를 켜면 등산로 폴리라인의 실제 호장을 쓴다. 정박 강도는
+            #    그 폴리라인의 등급을 따라간다(f4_params.REMAIN_FROM_TRAIL_ARC).
+            # 🔴 추첨은 **플래그와 무관하게 항상** 한다. 켤 때 rng.uniform 을
+            #    건너뛰면 이후 추첨이 한 칸씩 밀려 F4 와 무관한 시나리오 신호가
+            #    전부 바뀐다 — 그러면 전/후 비교가 F4 의 효과를 재지 못한다.
+            #    (같은 사고를 f2 stress 전용 스트림에서 이미 한 번 막아 뒀다.)
+            _rand_total = float(rng.uniform(3200, 6500))
+            if FP.REMAIN_FROM_TRAIL_ARC and course_total_m > 0.0:
+                total = course_total_m * (FP.REMAIN_ARC_F4_MULT
+                                          if active == "F4" else 1.0)
+            else:
+                total = _rand_total * (1.25 if active == "F4" else 1.0)
             prog, remaining = D.track_progress(lat, lon, total)
             base_diff = rng.uniform(0.20, 0.55)
             if active == "F4":
@@ -1104,7 +1141,10 @@ def main():
         print("  근거 등급 (가장 약한 정박점이 정한다):")
         for sid, e in ev.items():
             mark = "" if not e["ungrounded"] else f"  ← 근거없음 {e['ungrounded']}"
-            print(f"    {sid:<3} {e['grade']:<17}{mark}")
+            # 리터럴과 한글을 **함께** 찍는다. 리터럴만 찍으면 비전공자가 못 읽고,
+            # 한글만 찍으면 코드·검증과 대조할 수 없다.
+            ko = GL.anchor_grade_ko(e["grade"])
+            print(f"    {sid:<3} {e['grade']:<17} {ko:<14}{mark}")
         if meta.get("evidence_caveated"):
             print(f"  ⚠️ 학습은 되지만 **근거가 없는 정박점을 포함**: "
                   f"{meta['evidence_caveated']}")

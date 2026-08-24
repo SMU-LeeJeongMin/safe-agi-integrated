@@ -55,6 +55,8 @@ e2_params.py — E2(기상 급변 + 사용자 이상 동시 → E-Call) 상수 �
   같은 원칙으로 E2 는 `y_ee1/y_ee2/y_ee_joint/y_ee_gate` 를 쓴다.
   8차 `e1_params.py` 에 남겨둔 경고("F2·E2를 채울 때도 같은 문제") 대응분이다.
 """
+
+import grade_labels as GL      # 라벨 문자열 정본
 import e1_params as EP
 
 E2_PARAM_VERSION = "e2-v0-structural-20260812"
@@ -332,11 +334,13 @@ CUT_L3 = 0.62      # E-Call 조건    — 2축 동시(하드룰)와 점수 도�
 CUT_V0_STRUCTURAL = {"L1": 0.30, "L2": 0.50, "L3": 0.70}   # 구조 검증 전용 구값(롤백)
 
 # level 0 정상 / 1 기상 주의 / 2 하산 권고 / 3 E-Call 발동
-ESCALATION_LABEL = {0: "정상", 1: "기상 주의", 2: "하산 권고", 3: "E-Call 발동"}
+ESCALATION_LABEL = GL.as_level_map(GL.E2_ESCALATION)
 # DTO-5 descent_warning 은 단일 필드이므로 F3 와 스케일을 맞춘다(계획서 6-3 권고).
 #   F3 라벨 체계: 정상 / 하산 준비 / 지금 하산 / 즉시 하산
-DESCENT_LABEL = {0: "정상", 1: "하산 준비", 2: "지금 하산", 3: "즉시 하산"}
-DESCENT_REASON = "기상급변"
+# ⚠️ f3_params.LEVEL_LABEL 과 **같은 튜플**(GL.DESCENT4)이다. 종전에는 사본이라
+#    F3 를 고치면 DTO-5 가 조용히 어긋날 수 있었다.
+DESCENT_LABEL = GL.as_level_map(GL.DESCENT4)
+DESCENT_REASON = GL.E2_DESCENT_REASON
 # reason 중재 규칙 (정민님 인계 사항)
 #   E2 level ≥ 2 → reason="기상급변" 우선. 그 외에는 F3 의 일몰 사유를 유지한다.
 #   근거 — (a) E계열(긴급)이 F계열(가이드)보다 상위, (b) 검증표가 reason 을 E2 에만 명시,
