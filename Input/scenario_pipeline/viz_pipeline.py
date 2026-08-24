@@ -150,7 +150,12 @@ def read_windows(out_dir, session_id):
     p = os.path.join(out_dir, "train_ready.csv")
     if not os.path.exists(p):
         return None
-    t = pd.read_csv(p, low_memory=False)
+    # 필요한 컬럼만 읽는다 — 203컬럼 전량을 읽으면 다른 모듈 프레임과 겹쳐 터진다.
+    want = ["session_id", "window_size", "window_id", "y_risk_level", "y_f1_rep",
+            "hr_mean_bpm__mean", "hr_mean_bpm__max"]
+    head = pd.read_csv(p, nrows=0)
+    t = pd.read_csv(p, usecols=[c for c in want if c in head.columns],
+                    low_memory=False)
     d = t[t["session_id"] == session_id]
     if not len(d):
         return None

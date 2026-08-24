@@ -175,8 +175,28 @@ ANCHORS = {
     #    정박점을 PENDING 이라고 말하게 된다. params 상수를 정본으로 삼는다.
     "A2_sighting_grade": AP2.A2_ANCHOR_STATUS,
     "E1_impact": EP.E1_ANCHOR_STATUS,
-    "E1_no_response": ("MEASURED:app_response_log emergency_triggers T-3 실측 1,272건 "
-                       "+ PLACEHOLDER:무응답 지속시간 임계(T-1/T-2 경계는 회의 합의값)"),
+    # 🔴 [12차 결정] `PLACEHOLDER` → `PROJECT_DERIVED`. **값은 바꾸지 않는다.**
+    #
+    #    T-3(5.0분)은 실측으로 확인됐다 — emergency_triggers 1,272건 · 95세션,
+    #    trigger_value p25 = p50 = 정확히 300.000초. 가정값이 실측과 일치했다.
+    #    T-1/T-2 는 회의 합의값이고, 참고 분포와 **어긋난다**:
+    #        T-1 143건 p50 44.2초 · T-2 21건 p50 53.0초  vs  가정 T-2 120초
+    #    T-3 에서 p50 이 임계와 정확히 같았으므로 같은 해석을 적용하면 실서비스
+    #    T-2 임계는 53초대여야 한다.
+    #
+    #    🔴 **그런데 값을 바꾸지 않는다.** 이유:
+    #      · n=21 이고 T-1/T-2 의 `trigger_value` 의미를 코드에서 확인하지 못했다
+    #      · 바꾸면 보호자 문자 임계가 2분 → 1분(분 단위 해상도)으로 **2배 빨라진다**.
+    #        틀렸을 때의 대가가 비대칭이다 — 보호자에게 잘못 문자가 간다
+    #    → 값은 유지하고 **불일치를 등급 문자열에 적는다.** DB 조회 1회로 갈린다.
+    #
+    #    등급은 `PROJECT_DERIVED` 가 정확하다 — 실측 재료(T-3)에 우리 합의값(T-1/T-2)
+    #    을 더한 것이다. `PLACEHOLDER`(아무 근거 없음)도 아니고 실측도 아니다.
+    "E1_no_response": ("MEASURED:app_response_log emergency_triggers T-3 실측 "
+                       "1,272건 · 95세션 · trigger_value p50 정확히 300초 "
+                       "+ PROJECT_DERIVED:T-1/T-2 경계는 회의 합의값 "
+                       "⚠️ 참고 분포(T-1 143건 p50 44.2초 · T-2 21건 p50 53.0초)와 "
+                       "가정 T-2 120초가 어긋난다 — trigger_value 의미 확인 필요(DB 1회)"),
     "F1_fatigue": F1P.F1_ANCHOR_STATUS,
     "F3_sunset": KASI.ACTIVE_PROVIDER.anchor_origin,
     # ⚠️ [11차 정정] 이 표는 '일몰+30분 근사' 라고 적고 있었으나, SolarSunsetProvider

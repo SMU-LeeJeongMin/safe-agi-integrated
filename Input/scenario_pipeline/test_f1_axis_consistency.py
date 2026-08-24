@@ -105,3 +105,63 @@ def test_overload_still_reaches_the_danger_cut():
                               "speed_mean_mpm": 12, "cumulative_min": 150,
                               "heat_index": None, "accident_prior": 0.0})
     assert e1 >= 0.85, f"극한 상황 e1={e1} — 위험컷 0.85 에 닿지 않습니다."
+
+
+# ══════════════════════════════════════════════════════════
+#  [12차] 구세대 사본 — 일치를 요구하지 않고 **격리를 요구한다**
+# ══════════════════════════════════════════════════════════
+# `Input/F1/synth/windows/` 에 F1 단독 시절 사본이 있다(rule_ref · scenario_spec
+# · window_features_generic). 11차 기준점 도입 전 판이라 위 일치 검사를 통과할 수
+# 없고, **통과하도록 고치는 것도 맞지 않다** — 얼려 둔 이력이다.
+#
+# 대신 두 가지를 요구한다.
+#   ① 구세대임이 **표시돼 있다** (README) — 모르고 import 하는 것을 막는다
+#   ② 정본 파이프라인이 그것을 **import 하지 않는다** — 격리가 실제로 유지되는가
+#
+# 지우지 않는 이유: 지우면 그 파일을 로컬에 갖고 있던 사람의 드리프트 위험이
+# 사라지지 않고 **보이지 않게만** 된다.
+
+_LEGACY_DIR = os.path.join(_ROOT, "Input", "F1", "synth", "windows")
+_LEGACY_COPIES = ("rule_ref.py", "scenario_spec.py", "window_features_generic.py")
+
+
+def test_legacy_folder_is_marked_as_legacy():
+    """구세대 표시가 없으면 누가 그 scenario_spec 을 import 해서 F1 만 얻는다."""
+    p = os.path.join(_LEGACY_DIR, "README.md")
+    if not os.path.exists(os.path.join(_LEGACY_DIR, "scenario_spec.py")):
+        pytest.skip("구세대 사본이 이 환경에 없습니다")
+    assert os.path.exists(p), (
+        "Input/F1/synth/windows/ 에 구세대 사본이 있는데 README 가 없습니다. "
+        "정본이 어디인지 표시하십시오.")
+    doc = open(p, encoding="utf-8").read()
+    assert "구세대" in doc and "scenario_pipeline" in doc, (
+        "README 가 구세대임과 정본 위치를 말하지 않습니다.")
+
+
+@pytest.mark.parametrize("name", _LEGACY_COPIES)
+def test_legacy_copy_is_listed_in_its_readme(name):
+    """새 사본이 그 폴더에 생기면 README 에 안 적혀 있어 여기서 걸린다."""
+    if not os.path.exists(os.path.join(_LEGACY_DIR, name)):
+        pytest.skip(f"{name} 이 이 환경에 없습니다")
+    p = os.path.join(_LEGACY_DIR, "README.md")
+    if not os.path.exists(p):
+        pytest.skip("README 없음 — 위 테스트가 잡는다")
+    assert name in open(p, encoding="utf-8").read(), (
+        f"{name} 이 구세대 사본인데 README 표에 없습니다.")
+
+
+def test_the_live_pipeline_does_not_import_the_legacy_folder():
+    """🔴 격리가 실제로 유지되는가. 정본이 구세대를 끌어다 쓰면 조용히 갈라진다."""
+    live = os.path.join(_ROOT, "Input", "scenario_pipeline")
+    bad = []
+    for f in sorted(os.listdir(live)):
+        # ⚠️ 테스트 자신은 제외한다 — 이 파일은 구세대 경로를 **검사하려고** 적는다.
+        if not f.endswith(".py") or f.startswith("test_"):
+            continue
+        src = open(os.path.join(live, f), encoding="utf-8").read()
+        for needle in ("synth.windows", "synth/windows", "synth\\windows"):
+            if needle in src and "README" not in src[:200]:
+                bad.append(f"{f}: {needle}")
+    assert not bad, (
+        f"정본 파이프라인이 구세대 폴더를 참조합니다: {bad}\n"
+        "구세대는 얼려 둔 이력이므로 정본이 끌어다 쓰면 안 됩니다.")

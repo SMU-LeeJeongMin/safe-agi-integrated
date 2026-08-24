@@ -100,10 +100,25 @@ def test_ledger_does_not_call_ungrounded_scenarios_grounded():
         assert not st["label_evidence"][sid]["ungrounded"], sid
     for sid in st["evidence_caveated"]:
         assert st["label_evidence"][sid]["ungrounded"], sid
-    # 지금 상태에서 F2(stress_index DB 부재)는 반드시 caveated 여야 한다
-    assert "F2" in st["evidence_caveated"], (
-        "stress_index 는 safe_db 24테이블 조사에서 원본이 없다고 확인됐습니다. "
-        "그런데 장부가 근거 있다고 말합니다.")
+    # 🔴 [12차 결정] F2 는 caveated 에서 나왔다. **대신 등급을 못 박는다.**
+    #
+    #    종전 이 자리는 "F2 는 반드시 caveated" 였다. stress_index 원본이
+    #    safe_db 24테이블 조사에서 없다고 확인됐기 때문이다. 그 사실은 그대로다.
+    #    바뀐 것은 **부르는 이름**이다 — `PLACEHOLDER`(아직 아무 근거 없음)가
+    #    아니라 `MODELED`(우리가 세운 모델로 채운 값)가 정확하다.
+    #    밴드 경계는 삼성헬스 UI 규격 승계이고, 값은 2성분 모델이다.
+    #
+    #    ⚠️ 이 테스트를 지우지 않는 이유: 재분류가 **승급으로 번지는 것**을 막는다.
+    #       누가 F2 를 실측·외부정박·공식유도로 올리면 여기서 실패한다.
+    import f2_params as _F2P
+    _g = AM.grade_of(_F2P.F2_ANCHOR_STATUS)
+    assert _g == "MODELED", (
+        f"F2 등급이 {_g} 입니다. stress_index 는 값 분포에 외부 정박점이 없고 "
+        "계수를 우리가 정했으므로 MODELED 가 정확합니다. "
+        "실측·외부정박·공식유도로 올리는 것은 과대주장입니다.")
+    assert _g not in ("MEASURED", "OFFICIAL_DERIVED", "EXTERNAL_ANCHORED")
+    assert "미측정" in _F2P.STRESS_UNMEASURED, (
+        "재분류의 대가는 미측정 경로다 — 없으면 실데이터에 조용히 0 이 들어간다.")
 
 
 def test_roadmap_words_do_not_pose_as_grades():
