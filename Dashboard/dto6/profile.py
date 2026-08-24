@@ -120,20 +120,26 @@ EXPERIENCE_OPTIONS: tuple[str, ...] = (
 )
 DEFAULT_EXPERIENCE = "1~2년 됐어요"
 
-# 문항 2. "평소 체력이 어느 정도인가요?" — 보기 5개를 실측 분위수 3단계에 대응.
-#   실측으로 확보된 분위는 하위 25%, 중앙값, 상위 25% 세 점뿐이라 양 끝 보기
-#   쌍을 같은 단계에 둠 (값을 발명하지 않는 선택). 등산 세션의 환산 부하
-#   5분위(p10~p90)를 실측하면 다섯 보기를 각각의 분위로 분리할 수 있음
+# 문항 2. "평소 체력이 어느 정도인가요?" — 보기 5개가 각각의 실측 분위에 대응.
+#   소화 가능 부하는 safe_db 등산 세션(exercise_type=22, env=real)에서
+#   2회 이상 산행 사용자의 사용자 단위 p75 부하 분포의 5분위 실측값
+#   (p10, p25, p50, p75, p90 — 2026-08-24 조회: 4.80, 7.57, 10.58, 15.32, 21.92).
+#   확보 시간도 같은 사용자 단위 5분위 실측 (세션 경과 시간의 사용자 p75 분포,
+#   2026-08-24 조회: 86, 122, 208, 279, 380분).
+#   페이스(환산 1km당 소요)는 기존 3단계 값을 유지 — 새 조회의 페이스는 휴식을
+#   포함한 총 경과 기준이라, 이동 기준으로 검증된 예상 소요 산출(Scarf 실측
+#   12.44분/환산km, Naismith 정합)과 정의가 달라 혼용하지 않음. 양 끝 보기는
+#   인접 단계 페이스를 준용. 허용 경사는 여전히 설정값(대응 이력 부재)
 FITNESS_OPTIONS: dict[str, dict] = {
-    "조금만 걸어도 힘들어요": dict(load_capacity_km=7.9, available_min=96,
+    "조금만 걸어도 힘들어요": dict(load_capacity_km=4.8, available_min=86,
                                   minutes_per_load_km=15.5, slope_tolerance=15.0),
-    "가벼운 운동은 할 수 있어요": dict(load_capacity_km=7.9, available_min=96,
+    "가벼운 운동은 할 수 있어요": dict(load_capacity_km=7.6, available_min=122,
                                       minutes_per_load_km=15.5, slope_tolerance=15.0),
-    "보통이에요": dict(load_capacity_km=11.1, available_min=137,
+    "보통이에요": dict(load_capacity_km=10.6, available_min=208,
                       minutes_per_load_km=11.4, slope_tolerance=22.0),
-    "운동을 즐겨 해요": dict(load_capacity_km=15.6, available_min=222,
+    "운동을 즐겨 해요": dict(load_capacity_km=15.3, available_min=279,
                             minutes_per_load_km=9.2, slope_tolerance=32.0),
-    "체력에 자신 있어요": dict(load_capacity_km=15.6, available_min=222,
+    "체력에 자신 있어요": dict(load_capacity_km=21.9, available_min=380,
                               minutes_per_load_km=9.2, slope_tolerance=32.0),
 }
 DEFAULT_FITNESS = "보통이에요"
