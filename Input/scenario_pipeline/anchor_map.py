@@ -40,12 +40,15 @@ SIGNAL_ANCHORS = {
     "accident_cluster_density":    ("accident_cluster",),
     "accident_severity":           ("accident_cluster",),
     # 코스 (F3·F4)
-    "remaining_dist_m":            ("trail_route",),
+    "remaining_dist_m":            ("trail_route", "descent_ref"),
     "trail_difficulty":            ("trail_route",),
-    "expected_descent_min":        ("trail_route",),
+    # ⚠️ 하산 예상시간은 '남은 거리 ÷ 속도' 다. 남은 거리의 **기준점**(어디를
+    #    들머리로 보는가)이 정박점이다 — 11차에 그 기준점이 틀려 F3 가 무너졌다.
+    "expected_descent_min":        ("trail_route", "descent_ref"),
+    "descent_speed_mpm":           ("descent_ref",),
     # ⚠️ 일몰 신호는 **두 정박점**에 동시에 기댄다 (모듈 docstring 참조)
-    "min_to_sunset":               ("trail_route", "sunset"),
-    "sunset_margin_min":           ("trail_route", "sunset"),
+    "min_to_sunset":               ("trail_route", "sunset", "descent_ref"),
+    "sunset_margin_min":           ("trail_route", "sunset", "descent_ref"),
     # 사용자 체력 (F4)
     "fitness_level":               ("user_fitness",),
     "past_load":                   ("user_fitness",),
@@ -88,6 +91,7 @@ STATIC_SUPERSEDED_BY_RUNTIME = {
     "A5_cluster_coord": "accident_cluster",
     "A5_cluster_radius": "accident_cluster",
     "F3_sunset": "sunset",
+    "F3_descent_dist": "descent_ref",
 }
 
 

@@ -347,3 +347,68 @@ def test_unanchored_direction_is_not_called_measured(tmp_path):
     assert not A1S.__dict__ or True
     import anchor_map as AM
     assert AM.grade_of(ctx["anchor_origin"]["trail"]) == "PLACEHOLDER"
+
+
+def test_descent_distance_is_measured_to_the_nearest_trailhead(tmp_path):
+    """**분포를 적지 말고 재라** — 하산거리가 들머리 간격에 묶이는가.
+
+    11차 실측: 북한산 최장 코스는 양 끝이 실측 들머리에서 618m·1,035m 떨어져
+    있다. 이 트랙은 들머리에서 시작하지 않는다. 그런데 `_trail_arc_length` 는
+    index 0 을 들머리로 **간주**해서, 코스 중간 세션의 '남은 하산거리' 가
+    최대 10km 로 잡혔다 → 일몰 전 하산 불가가 쏟아졌다(F3 즉시 하산 34.8%).
+
+    실제 산행은 그렇지 않다. 북한산에는 들머리가 26개 있고 능선 어디서든
+    가장 가까운 하산로로 내려간다. 그것을 재는지 확인한다.
+    """
+    d = tmp_path / "exits"
+    d.mkdir()
+    _synth_gpx(str(d / "trail_gpx_테스트산.json"), n=850, step_m=13.0)   # 약 11 km
+    raw = json.load(open(d / "trail_gpx_테스트산.json", encoding="utf-8"))
+    nodes = raw["trail_nodes"]
+    # ⚠️ 들머리를 **노선 중간**에 둔다. 양 끝에 두면 호장과 구별되지 않아
+    #    이 테스트가 아무것도 증명하지 못한다(북한산도 중간에 흩어져 있다).
+    mids = (60, 250, 470, 700)
+    json.dump({"mountain": "테스트산", "summits": [],
+               "trailheads": [{"lat": nodes[i]["lat"] + 0.004,
+                               "lon": nodes[i]["lon"], "poi_name": f"입구{k}",
+                               "altitude_m": nodes[i]["altitude_m"]}
+                              for k, i in enumerate(mids)]},
+              open(d / "trailhead_poi.json", "w", encoding="utf-8"),
+              ensure_ascii=False)
+    BTN.build("테스트산", str(d), str(d))
+    tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
+
+    ex = tn["exit_dist_m"]
+    assert ex and len(ex) == len(tn["lat"])
+    assert tn["exit_dist_origin"].startswith("MEASURED"), tn["exit_dist_origin"]
+
+    total_m = float(tn["length_m"])
+    # 들머리 4개가 흩어져 있으면 어느 노드도 노선 전체 길이만큼 걷지 않는다.
+    assert max(ex) < 0.35 * total_m, (
+        f"최대 하산거리 {max(ex):.0f}m 가 노선 {total_m:.0f}m 의 35% 를 넘습니다.\n"
+        "  → 가장 가까운 들머리가 아니라 폴리라인 끝점을 재고 있습니다.")
+    # 반대쪽 — 들머리↔노선 간극을 빼먹으면 안 된다(실제로 더 걸어야 하는 거리다).
+    assert min(ex) > 0.0, "간극이 0 으로 계산됐습니다 — 하산을 실제보다 쉽게 만듭니다."
+
+
+def test_descent_reference_without_trailheads_is_declared_a_guess(tmp_path):
+    """들머리가 없으면 '가정' 이라고 말하고, F3 가 ready 에서 빠져야 한다."""
+    d = tmp_path / "noexit"
+    d.mkdir()
+    _synth_gpx(str(d / "trail_gpx_테스트산.json"), n=400)
+    BTN.build("테스트산", str(d), str(d))
+    tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
+    assert not tn["exit_dist_m"]
+    assert tn["exit_dist_origin"].startswith("PLACEHOLDER")
+    poi = [{"lat": tn["lat"][200], "lon": tn["lon"][200], "hazard_type": "cliff",
+            "evidence": "EXPLICIT", "mountain": "테스트산"}]
+    json.dump(poi, open(d / "hazard_poi.json", "w", encoding="utf-8"),
+              ensure_ascii=False)
+    from scenario_synth import build_sessions
+    _, meta = build_sessions(24, 45, str(tmp_path / "s.csv"), str(d), 20260804)
+    # ⚠️ 접두사로 보지 않는다 — meta 는 폴백 표시("⚠️ 이번 실행은 폴백: ")를
+    #    앞에 붙인다. 등급 판정은 anchor_map.grade_of 가 계약이다.
+    import anchor_map as AM
+    assert AM.grade_of(meta["anchor_origin"]["descent_ref"]) == "PLACEHOLDER"
+    assert "F3" not in meta["ready_for_training"], (
+        "하산거리 기준점이 가정인데 F3 가 '학습 가능' 으로 남았습니다.")

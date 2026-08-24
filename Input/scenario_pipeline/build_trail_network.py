@@ -76,6 +76,20 @@ def pick_longest_course(gpx):
     return best, by[best], lens
 
 
+def _trailheads(search_dirs):
+    """들머리 POI 목록. 산출 폴더 → 원본 폴더 순으로 찾는다."""
+    for d in search_dirs:
+        p = os.path.join(d, "trailhead_poi.json")
+        if os.path.exists(p):
+            try:
+                th = json.load(open(p, encoding="utf-8")).get("trailheads") or []
+            except Exception:
+                th = []
+            if th:
+                return th
+    return []
+
+
 def _orient(lat, lon, alt, search_dirs, mountain):
     """폴리라인의 어느 끝이 들머리인가. 반환: ("kept"|"reversed", 근거 문자열)
 
@@ -84,16 +98,7 @@ def _orient(lat, lon, alt, search_dirs, mountain):
     import math
     # 들머리 파일은 **산출 폴더 → 원본 폴더** 순으로 찾는다. 정박점 세트를 나눠
     # 만들 때 GPX 원본은 data/ 에 있고 들머리는 세트 폴더에 있기 때문이다.
-    th = []
-    for _d in search_dirs:
-        p = os.path.join(_d, "trailhead_poi.json")
-        if os.path.exists(p):
-            try:
-                th = json.load(open(p, encoding="utf-8")).get("trailheads") or []
-            except Exception:
-                th = []
-            if th:
-                break
+    th = _trailheads(search_dirs)
     if True:
         if th:
             def near(la, lo):
@@ -115,6 +120,55 @@ def _orient(lat, lon, alt, search_dirs, mountain):
                 f"PLACEHOLDER:고도 대리 — 시작 {alt[0]:.0f}m / 끝 {alt[-1]:.0f}m "
                 "(들머리가 더 낮다는 가정. trailhead_poi.json 이 있으면 그것을 쓴다)")
     return ("kept", "PLACEHOLDER:판정 근거 없음 — GPX 파일 순서를 그대로 둔다")
+
+
+def _exit_distance(lat, lon, trailheads):
+    """각 노드에서 **가장 가까운 실측 들머리**까지의 하산거리(m).
+
+    왜 필요한가 (11차 실측)
+      `_trail_arc_length` 는 **index 0 을 들머리로 간주**한다. 그런데 북한산
+      최장 코스는 양 끝이 실측 들머리에서 **618m · 1,035m** 떨어져 있다.
+      이 트랙은 들머리에서 시작하지 않는다(능선 구간만 기록된 것으로 보인다).
+      방향은 맞아도 **기준점이 틀렸다** — 그래서 코스 중간에 있는 세션의
+      '들머리까지 남은 거리' 가 최대 10km 로 잡히고, 일몰 전 하산 불가가
+      쏟아졌다(F3 즉시 하산 175 → 32,743건).
+
+    실제 산행은 그렇지 않다. 북한산에는 들머리가 26개 있고, 능선 어디서든
+    **가장 가까운 하산로**로 내려간다. 그것을 그대로 계산한다.
+
+        exit_dist[i] = min over 들머리 t ( |arc[i] − arc[j_t]| + r_t )
+        j_t = 들머리 t 에 가장 가까운 노드 · r_t = 그때 남는 직선거리
+
+    ⚠️ r_t 를 빼지 않는다. 들머리가 노선에서 618m 떨어져 있으면 그 618m 는
+       실제로 더 걸어야 하는 거리다. 0 으로 두면 하산을 실제보다 쉽게 만든다.
+    """
+    import math
+    n = len(lat)
+    seg = [0.0]
+    for i in range(1, n):
+        dy = (lat[i] - lat[i - 1]) * 111_320.0
+        dx = ((lon[i] - lon[i - 1]) * 111_320.0
+              * math.cos(math.radians(0.5 * (lat[i] + lat[i - 1]))))
+        seg.append(seg[-1] + math.hypot(dx, dy))
+    arc = seg
+    best = [float("inf")] * n
+    used = []
+    for t in trailheads:
+        jt, rt = 0, float("inf")
+        for i in range(n):
+            dy = (t["lat"] - lat[i]) * 111_320.0
+            dx = (t["lon"] - lon[i]) * 111_320.0 * math.cos(math.radians(lat[i]))
+            d = math.hypot(dx, dy)
+            if d < rt:
+                jt, rt = i, d
+        used.append({"poi_name": t.get("poi_name", ""), "node": jt,
+                     "gap_m": round(rt, 1)})
+        base = arc[jt]
+        for i in range(n):
+            v = abs(arc[i] - base) + rt
+            if v < best[i]:
+                best[i] = v
+    return [round(v, 1) for v in best], used, arc
 
 
 def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
@@ -153,10 +207,23 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
     #    **가정하지 않고 정박한다** — safe_db pois.cate_cd=100000(들머리) 실측 좌표
     #    에 어느 끝이 가까운지 본다. 그 파일이 없으면 고도로 대리하되(들머리가 낮다)
     #    등급을 낮춰 **말한다**. 조용히 가정하지 않는다.
+    _TH = _trailheads((out_dir, data_dir))
     orient, orient_origin = _orient(lat, lon, alt, (out_dir, data_dir), mountain)
     if orient == "reversed":
         lat, lon, alt = lat[::-1], lon[::-1], alt[::-1]
     print(f"  방향: {orient}  ({orient_origin})")
+
+    # ── 하산거리 기준점 ──────────────────────────────────────
+    exit_dist, exit_used, arc = None, None, None
+    if _TH:
+        exit_dist, exit_used, arc = _exit_distance(lat, lon, _TH)
+        print(f"  하산거리 기준: 실측 들머리 {len(_TH)}점 · "
+              f"exit_dist p50 {sorted(exit_dist)[len(exit_dist)//2]:.0f}m "
+              f"· max {max(exit_dist):.0f}m")
+        gaps = sorted(u["gap_m"] for u in exit_used)
+        print(f"     노선↔들머리 최단 간극 {gaps[0]:.0f}m (최대 {gaps[-1]:.0f}m)")
+    else:
+        print("  하산거리 기준: ⚠️ 들머리 POI 없음 — index 0 을 들머리로 **가정**한다")
 
     n_alt = sum(1 for a in alt if a is not None)
     print(f"  폴리라인 점 {len(lat):,} · 고도 있음 {n_alt:,}"
@@ -169,6 +236,12 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
     obj = {"lat": lat, "lon": lon, "altitude_m": alt,
            "mountain": mountain, "course_type": course,
            "orientation": orient, "orientation_origin": orient_origin,
+           "exit_dist_m": exit_dist,
+           "exit_dist_origin": (
+               (f"MEASURED:실측 들머리 {len(_TH)}점까지의 노선 하산거리 "
+                f"(노선↔들머리 간극 포함)") if exit_dist else
+               "PLACEHOLDER:들머리 POI 없음 — 폴리라인 index 0 을 들머리로 가정"),
+           "exit_trailheads": exit_used,
            "length_m": round(total_m, 1),
            # ⚠️ 방향 판정을 **정박점 문자열에 넣는다.** 산출물에만 적으면
            #    아무도 안 본다 — 실제로 11차에 방향이 '고도 대리' 인지 '실측

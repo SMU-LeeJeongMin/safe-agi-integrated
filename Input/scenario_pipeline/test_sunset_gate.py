@@ -53,18 +53,23 @@ def test_solar_provider_is_active_by_default():
         ("PLACEHOLDER", "PENDING"))
 
 
-@pytest.mark.skipif(not os.path.exists(os.path.join(_DATA, "hazard_poi.json")),
-                    reason="정박점 파일이 없는 환경입니다")
 def test_placeholder_provider_drops_f3_from_ready(tmp_path, monkeypatch):
     """결함 주입 — 추첨 공급자를 끼우면 F3 가 ready 에서 빠져야 한다.
 
-    빠지지 않으면, 일몰을 추첨한 학습셋이 '투입 가능' 딱지를 달고 나간다."""
-    _, meta_ok = SYN.build_sessions(40, 45, str(tmp_path / "ok.csv"), _DATA, 20260804)
+    빠지지 않으면, 일몰을 추첨한 학습셋이 '투입 가능' 딱지를 달고 나간다.
+
+    ⚠️ 픽스처는 **실측 지정로 + 들머리**로 만든다. 합성 능선에서는 하산거리
+       기준점(descent_ref)이 '폴리라인 index 0 을 들머리로 가정' 이라 F3 가
+       애초에 ready 에서 빠진다 — 그러면 이 테스트가 아무것도 증명하지 못한다.
+       (11차에 실제로 그 상태가 됐고, 아래 사전 확인이 그것을 잡았다.)"""
+    import test_real_trail_switch as TRT
+    data_dir = TRT._real_trail_data_dir(tmp_path, name="gate")
+    _, meta_ok = SYN.build_sessions(40, 45, str(tmp_path / "ok.csv"), data_dir, 20260804)
     assert "F3" in meta_ok["ready_for_training"], (
         "정상 공급자에서 F3 가 이미 빠져 있습니다 — 이 테스트가 아무것도 증명하지 못합니다.")
 
     monkeypatch.setattr(KASI, "ACTIVE_PROVIDER", KASI.PlaceholderSunsetProvider())
-    _, meta_ph = SYN.build_sessions(40, 45, str(tmp_path / "ph.csv"), _DATA, 20260804)
+    _, meta_ph = SYN.build_sessions(40, 45, str(tmp_path / "ph.csv"), data_dir, 20260804)
     assert "F3" not in meta_ph["ready_for_training"], (
         "일몰을 **추첨**하는 실행인데 F3 가 '학습 가능' 으로 남았습니다.\n"
         f"  anchor_gated={meta_ph.get('anchor_gated')}\n"
