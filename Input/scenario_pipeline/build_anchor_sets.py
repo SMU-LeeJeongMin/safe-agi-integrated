@@ -49,15 +49,30 @@ SETS = {
 SHARED = ("accident_cluster_anchor.json", "age_risk_table.json")
 
 
+def _child_env():
+    """자식 프로세스의 표준출력을 UTF-8 로 고정한다.
+
+    ⚠️ Windows 에서 stdout 이 **파이프**면 파이썬이 로케일 인코딩(cp949)을 쓴다.
+       이 저장소의 출력에는 em dash(—) 가 흔해서 그대로 두면
+         UnicodeEncodeError: 'cp949' codec can't encode character '\u2014'
+       로 자식이 죽는다. 사람이 직접 실행할 때는 콘솔이 UTF-8 이라 안 나고,
+       **여기서 감싸 실행할 때만** 난다 — 실제로 11차에 그렇게 터졌다.
+       내용 문제가 아니라 파이프의 인코딩 문제이므로 환경변수로 고정한다."""
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
 def _run(args, why):
     print(f"  $ {' '.join(args)}")
     r = subprocess.run([sys.executable] + args, cwd=_HERE,
-                       capture_output=True, text=True)
+                       capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", env=_child_env())
     if r.returncode != 0:
-        print(r.stdout[-1500:])
-        print(r.stderr[-1500:])
+        print((r.stdout or "")[-1500:])
+        print((r.stderr or "")[-1500:])
         raise SystemExit(f"실패: {why}")
-    return r.stdout
+    return r.stdout or ""
 
 
 def _copy_shared(dst):
