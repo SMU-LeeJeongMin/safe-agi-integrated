@@ -57,7 +57,7 @@ SOURCE_IS_REPLAY = True
 
 # 데이터 소스 선택 라디오 노출 여부. False면 사이드바에서 숨기고 항상 실시간(safe_db).
 # 시연(CSV 리플레이)이 필요한 발표 때 True로 되돌리면 기존 전환 UI가 그대로 복원됨
-SHOW_SOURCE_RADIO = False
+SHOW_SOURCE_RADIO = True
 
 
 
@@ -219,6 +219,22 @@ def _track_layers(features: pd.DataFrame, pos: int) -> tuple[list[dict], list[di
         for segment in _track_segments(cleaned)
     ]
     return paths, []
+
+
+def _demo_track_layers(demo: dict, pos: int) -> list[dict]:
+    """시연 경로 path 목록 (실측 궤적과 같은 형식, 같은 색)
+
+    시연 경로는 코스 폴리라인 위를 따라가므로 도약이 없어 구간을 끊지 않음
+    """
+    total = min(int(pos) + 1, len(demo["lat"]))
+    if total < 2:
+        return []
+    return [{
+        # deck.gl PathLayer는 [경도, 위도] 순서
+        "path": [[float(demo["lon"][i]), float(demo["lat"][i])] for i in range(total)],
+        "color": [46, 107, 53, 225],
+        "width": 5,
+    }]
 
 
 def _track_center(features: pd.DataFrame) -> tuple[float, float] | None:
@@ -411,6 +427,15 @@ def _render_live_area(
     age_text = format_profile(profile_value)
     user_lat = to_float(row.get("user_lat")) if not features.empty else 0.0
     user_lon = to_float(row.get("user_lon")) if not features.empty else 0.0
+    # 좌표가 없는 세션(F1 전용 학습셋)은 시연 경로로 대체함.
+    #   실측 GPS 가 아니므로 지도 아래에 그 사실을 밝히고, 좌표가 있는 세션에서는
+    #   demo_track 이 None 을 돌려주므로 실측을 덮지 않음
+    from monitor.demo_track import demo_track as _demo_track
+
+    demo = None if (user_lat and user_lon) else _demo_track(features)
+    if demo is not None:
+        index = min(max(int(pos), 0), len(demo["lat"]) - 1)
+        user_lat, user_lon = float(demo["lat"][index]), float(demo["lon"][index])
     # [2] hr_z_personal 헤더 카드와 동일한 배경(#dfe6d6)에, 라벨은 회색 .95rem,
     # 값(synth25_kn003, 60대 등)은 헤더 글씨와 동일한 진초록(#2e6b35) 굵은 글씨
     def _status_pair(label_text: str, value_text: str) -> str:
@@ -432,7 +457,9 @@ def _render_live_area(
         fallback_name = _nearest_mountain(user_lat, user_lon)
         if fallback_name:
             loc_text += f" ({fallback_name})"
-    loc_pair = _status_pair("위치", loc_text) if (user_lat and user_lon) else ""
+    # 시연 경로일 때는 라벨에 그 사실을 적음 — 실측 좌표로 읽히면 안 됨
+    loc_label = "위치 (시연)" if demo is not None else "위치"
+    loc_pair = _status_pair(loc_label, loc_text) if (user_lat and user_lon) else ""
     st.markdown(
         (
             '<div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap; '
@@ -487,10 +514,15 @@ def _render_live_area(
             points = [{"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"}]
             legend = [("dot-blue", "현재 위치")]
             # 이동 경로: 세션 시작부터 현재 시점까지 (deck.gl PathLayer)
-            track_paths, _track_marks = _track_layers(features, pos)
+            if demo is not None:
+                track_paths = _demo_track_layers(demo, pos)
+                track_label = "시연 경로 (현재 시점까지)"
+            else:
+                track_paths, _track_marks = _track_layers(features, pos)
+                track_label = "이동 경로 (현재 시점까지)"
             if track_paths:
                 legend.append(("br", ""))
-                legend.append((f"icon:#{_TRACK_HEX}:━", "이동 경로 (현재 시점까지)"))
+                legend.append((f"icon:#{_TRACK_HEX}:━", track_label))
                 legend_rows = max(legend_rows, 2)
             # 알림 발송 지점 표시: 어느 위치에서 위험했었는지 확인 (관제 피드백 반영)
             alert_points = _alert_map_points(payload, pos)
@@ -533,7 +565,8 @@ def _render_live_area(
             #   있어 교체함. 좌표 부재 시 폴백은 기존 궤적 중심 유지
             map_center = (
                 _map_center_follow(scenario_id, target, user_lat, user_lon)
-                or _track_center(features) or (user_lat, user_lon)
+                or (None if demo is not None else _track_center(features))
+                or (user_lat, user_lon)
             )
             # 클릭 연동(on_select) 지도는 자동 갱신 중에는 사용하지 않음
             #   streamlit(1.45.1 확인)은 on_select가 켜진 pydeck의 요소 ID를
@@ -556,6 +589,13 @@ def _render_live_area(
                     else f"monitor_map::{scenario_id}::{target}"
                 ),
             )
+            if demo is not None:
+                from monitor.demo_track import notice as _demo_notice
+
+                st.markdown(
+                    f'<div class="panel-description">{safe_html(_demo_notice(demo))}</div>',
+                    unsafe_allow_html=True,
+                )
             if alert_points:
                 st.markdown(
                     (
