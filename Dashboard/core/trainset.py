@@ -177,6 +177,94 @@ def wiring_report() -> dict[str, Any]:
     }
 
 
+# ── 활성 정박점 세트 표기 (out/dataset_manifest.json) ──────
+#
+# 왜 화면에 내는가
+#   Input이 정박점 세트를 두 벌(청계산 분포 검증본, 북한산 실측본)로 나눠 내기
+#   시작했고 세트에 따라 A1과 F3 등급 분포가 달라짐. 그런데 화면에는 어느 세트를
+#   보고 있는지가 드러나지 않아 "지금 어느 데이터인가" 를 물으면 답할 수 없었음.
+#   manifest는 파이프라인이 이미 각인하고 있으므로 읽어서 표기만 하면 됨
+_MANIFEST_NAME = "dataset_manifest.json"
+
+
+@st.cache_data(show_spinner=False)
+def pipeline_manifest() -> dict[str, Any]:
+    """산출물에 각인된 생성 정보. 없으면 빈 dict"""
+    path = PIPELINE_OUT_DIR / _MANIFEST_NAME
+    if not path.is_file():
+        return {}
+    try:
+        with open(path, encoding="utf-8") as fp:
+            loaded = json.load(fp)
+    except Exception:
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def pipeline_dataset_rows() -> list[tuple[str, str]]:
+    """활성 정박점 세트 표기용 (항목, 값) 목록. 산출물이 없으면 빈 목록
+
+    manifest에 있는 값만 옮김. 없는 항목은 줄 자체를 만들지 않아
+    "모른다" 를 "0" 이나 "없음" 으로 잘못 읽히게 하지 않음
+    """
+    manifest = pipeline_manifest()
+    if not manifest:
+        return []
+    anchors = manifest.get("anchors") or {}
+    build = manifest.get("build") or {}
+    rows: list[tuple[str, str]] = []
+
+    fingerprint = anchors.get("synth_md5")
+    if fingerprint:
+        rows.append(("정박점 지문", str(fingerprint)[:8]))
+
+    synth = anchors.get("synth") or {}
+    if synth:
+        present = sum(1 for item in synth.values()
+                      if isinstance(item, dict) and item.get("present"))
+        rows.append(("정박점 파일", f"{len(synth)}종 중 {present}종 존재"))
+
+    fallback = build.get("anchor_fallback")
+    if isinstance(fallback, list):
+        rows.append(("폴백 정박점",
+                     f"{len(fallback)}종 ({', '.join(str(v) for v in fallback)})"
+                     if fallback else "없음 (전량 실측)"))
+
+    sessions, minutes = build.get("n_sessions"), build.get("n_min")
+    if sessions and minutes:
+        rows.append(("생성 규모", f"{int(sessions):,}세션 × {int(minutes)}분"))
+    if build.get("seed") is not None:
+        rows.append(("seed", str(build["seed"])))
+    if build.get("session_date"):
+        rows.append(("세션 기준일", str(build["session_date"])))
+
+    ready = build.get("ready_for_training")
+    structural = build.get("structural_only")
+    if isinstance(ready, list) and ready:
+        rows.append(("학습 가능", f"{len(ready)}종 ({', '.join(str(v) for v in ready)})"))
+    if isinstance(structural, list) and structural:
+        rows.append(("구조 검증만",
+                     f"{len(structural)}종 ({', '.join(str(v) for v in structural)})"))
+
+    versions = build.get("param_versions")
+    if versions:
+        rows.append(("params 판", str(versions).replace("|", ", ")))
+    return rows
+
+
+def pipeline_dataset_note() -> str:
+    """활성 정박점 세트 한 줄 요약. 산출물이 없으면 안내 문구"""
+    rows = dict(pipeline_dataset_rows())
+    if not rows:
+        return "통합 학습셋 산출물이 아직 없습니다. 시나리오에 처음 들어가면 1회 생성됩니다."
+    parts = [f"{key} {value}" for key, value in rows.items()
+             if key in ("정박점 지문", "생성 규모", "seed")]
+    fallback = rows.get("폴백 정박점", "")
+    if fallback and not fallback.startswith("없음"):
+        parts.append(f"폴백 {fallback.split(' (')[0]}")
+    return " · ".join(parts)
+
+
 # 세션 CSV의 메타 컬럼 (신호 컬럼 추론 시 제외 대상)
 SESSION_META_COLUMNS = ("session_id", "persona_name", "age", "situation", "minute_idx")
 # window CSV의 메타 컬럼
@@ -271,11 +359,48 @@ def _csv_header(path: Path | None) -> set[str]:
         return set()
 
 
-def _pipeline_outputs_fresh() -> bool:
-    """산출물 존재 + 신규 시나리오(F2, F3 등) 필수 컬럼 포함 여부 확인.
+def _newest_input_mtime() -> float:
+    """파이프라인 코드와 정박점 파일 중 가장 나중에 바뀐 시각
 
-    파이프라인 merge로 신호와 라벨이 늘었는데 out/ CSV가 구버전이면
-    False를 돌려 재생성을 유도한다 (컬럼 존재 검사라 버전 문자열에 비의존).
+    검사 대상 두 갈래
+      scenario_pipeline/*.py   라벨과 신호 산출 규칙 (값을 바꾸는 수정이 여기 들어옴)
+      scenario_pipeline/data/  정박점 파일 (세트 교체가 여기서 일어남)
+
+    data/ 는 하위 폴더까지 훑음. 정박점 세트를 data_bukhan 처럼 나눠 두고
+    data/ 로 복사해 쓰는 구성이라 복사 시각이 곧 세트 교체 시각임
+    """
+    newest = 0.0
+    pipeline_dir = REPO_ROOT / "Input" / "scenario_pipeline"
+    if not pipeline_dir.is_dir():
+        return newest
+    for path in pipeline_dir.glob("*.py"):
+        try:
+            newest = max(newest, path.stat().st_mtime)
+        except OSError:
+            continue
+    for path in (pipeline_dir / "data").rglob("*"):
+        if not path.is_file():
+            continue
+        try:
+            newest = max(newest, path.stat().st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def _pipeline_outputs_fresh() -> bool:
+    """산출물이 지금 파이프라인의 결과인지 확인. 아니면 False로 재생성을 유도
+
+    검사 두 갈래
+      ① 필수 컬럼 존재 — 신호나 라벨이 늘어난 경우를 잡음
+      ② 산출 시각 — 파이프라인 코드나 정박점 파일이 CSV보다 새로우면 낡은 것
+
+    ②가 필요한 이유
+      컬럼 검사만 두었을 때 **값만 바뀌는 수정을 놓쳤음.** Input 11차의 F3
+      들머리 기준점 수정이 컬럼을 늘리지 않고 값만 바꿨는데, out/ CSV를 이미
+      갖고 있던 환경에서는 검사가 통과해 재생성이 발동하지 않았음.
+      그 결과 '즉시 하산' 34.8%라는 잘못된 분포가 화면에 계속 남았음.
+      정박점 세트 교체(청계산 → 북한산)도 같은 이유로 조용히 무시됨
     """
     session_header = _csv_header(_pipeline_sessions_csv())
     label_header = _csv_header(_pipeline_labels_csv())
@@ -283,7 +408,33 @@ def _pipeline_outputs_fresh() -> bool:
         return False
     if not all(column in session_header for column in _required_session_columns()):
         return False
-    return all(column in label_header for column in _required_label_columns())
+    if not all(column in label_header for column in _required_label_columns()):
+        return False
+    return not _pipeline_outputs_stale_by_time()
+
+
+def _pipeline_outputs_stale_by_time() -> bool:
+    """산출 CSV가 파이프라인 코드나 정박점 파일보다 낡았는지
+
+    산출물 쪽은 두 CSV 중 **이른** 시각을 씀. 한쪽만 다시 만들어진 상태를
+    최신으로 보면 세션과 라벨이 어긋난 채로 화면에 뜸.
+    입력 쪽 시각을 못 구하면(폴더 부재 등) 낡음 판정을 하지 않음 —
+    시각을 모르는 것과 낡은 것은 다르며, 근거 없이 재생성을 돌리지 않음
+    """
+    newest_input = _newest_input_mtime()
+    if newest_input <= 0.0:
+        return False
+    stamps = []
+    for path in (_pipeline_sessions_csv(), _pipeline_labels_csv()):
+        if path is None:
+            return True
+        try:
+            stamps.append(path.stat().st_mtime)
+        except OSError:
+            return True
+    if not stamps:
+        return True
+    return min(stamps) < newest_input
 
 
 @st.cache_resource(show_spinner="통합 학습셋 생성 중 (최초 1회, seed 고정 재현)...")

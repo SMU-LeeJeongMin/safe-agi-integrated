@@ -23,7 +23,7 @@ PANEL_OPTIONS = [
 
 SCENARIOS = [
     # 4번째 값: 시연 가능 여부(선택 화면 pill 표기용). 모든 시나리오는 골격 화면으로 진입 가능.
-    # Input 통합 학습셋이 연동된 시나리오(A1, A2, F1, F2, F3, F4, E1)는 시연 가능 표기
+    # Input 통합 학습셋이 연동된 시나리오는 시연 가능 표기 (2026-08-24 E2 연동으로 9종 전량)
     ("A1", "낭떠러지 및 낙석 위험 구역 접근", "위험 구역 접근 시 생체 반응 + 지형 분석 → 경고 및 우회 경로", True),
     ("A2", "야생동물 출몰 지역 진입", "야생동물 출몰 지역 진입 시 이상 행동 패턴 감지 → 즉각 경고", True),
     ("A5", "과거 사고 다수 발생 지역 진입", "과거 사고 다수 발생 지역 진입 감지 → 경고 및 주의 안내", True),
@@ -32,7 +32,7 @@ SCENARIOS = [
     ("F3", "일몰 시간 임박", "일몰 시간 임박 → 하산 권고, 야간 산행 예방", True),
     ("F4", "산행 코스 재추천", "개인 체력 기반 코스 실시간 재추천", True),
     ("E1", "복합 이상 감지 + 무응답", "복합 생체 및 물리 이상 감지 + 무응답 → 단계적 확인 후 자동 구조 요청", True),
-    ("E2", "기상 급변 + 상태 이상", "기상 급변 + 사용자 상태 이상 동시 발생 → 임계치 초과 시 E-Call 자동 발동", False),
+    ("E2", "기상 급변 + 상태 이상", "기상 급변 + 사용자 상태 이상 동시 발생 → 임계치 초과 시 E-Call 자동 발동", True),
 ]
 
 
@@ -526,6 +526,35 @@ def inject_global_css() -> None:
             margin-top: 2px;
             word-break: keep-all;
         }
+
+        /* 활성 정박점 세트 표기 — 시나리오 목록 위 접힘 한 줄 */
+        .dataset-prov {
+            margin: -2px 0 18px;
+            border: 1px solid #e3e6dc;
+            border-radius: 12px;
+            background: #f6f7f2;
+            padding: 10px 14px;
+        }
+        .dataset-prov > summary {
+            cursor: pointer;
+            color: #667085;
+            font-size: .93rem;
+            font-weight: 600;
+            list-style: none;
+        }
+        .dataset-prov > summary::-webkit-details-marker { display: none; }
+        .dataset-prov > summary::before {
+            content: "＋ ";
+            color: #8a9078;
+            font-weight: 700;
+        }
+        .dataset-prov[open] > summary::before { content: "－ "; }
+        .dataset-prov-body {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid #e3e6dc;
+        }
+        .dataset-prov-body .feat2-text { font-size: .95rem; word-break: break-word; }
 
         /* [1] Input: 왼쪽 현재 시점 카드 + 오른쪽 2x2 입력 카드 (연초록 팔레트) */
         .dto1-grid {
@@ -1583,30 +1612,6 @@ def inject_global_css() -> None:
             font-weight: 800;
             line-height: 1.35;
         }
-        /* 요청 시점 상자의 항목 줄 (라벨 왼쪽, 값 오른쪽)
-           DTO-6 사이드바가 여러 항목을 한 상자에 나열하므로 줄 단위 배치가 필요함 */
-        .sidebar-time-row {
-            display: flex;
-            align-items: baseline;
-            justify-content: space-between;
-            gap: 10px;
-        }
-        .sidebar-time-row + .sidebar-time-row {
-            margin-top: 6px;
-            padding-top: 6px;
-            border-top: 1px solid #eef2ea;
-        }
-        .sidebar-time-row .sidebar-time-label {
-            margin-bottom: 0;
-            color: #4b5563;
-            font-size: .9rem;
-            font-weight: 800;
-            white-space: nowrap;
-        }
-        .sidebar-time-row .sidebar-time-value {
-            font-size: .95rem;
-            text-align: right;
-        }
         .sidebar-section-heading {
             margin: 0 0 3px;
             padding-left: 10px;
@@ -2172,6 +2177,40 @@ def render_intro_page() -> None:
     )
     st.markdown(intro_html, unsafe_allow_html=True)
 
+
+def _render_dataset_provenance() -> None:
+    """지금 보고 있는 통합 학습셋이 어느 정박점 세트인지 표기
+
+    Input이 정박점 세트를 두 벌로 나눠 내기 시작해 세트에 따라 등급 분포가
+    달라지는데, 화면에는 그것이 드러나지 않아 어느 데이터인지 물으면 답할 수
+    없었음. 파이프라인이 각인하는 manifest를 읽어 그대로 옮김
+    """
+    from core.trainset import pipeline_dataset_note, pipeline_dataset_rows
+
+    rows = pipeline_dataset_rows()
+    summary = html.escape(pipeline_dataset_note())
+    if not rows:
+        st.markdown(
+            f'<div class="panel-description" style="margin-top:-4px;">{summary}</div>',
+            unsafe_allow_html=True,
+        )
+        return
+    body = "".join(
+        f'<div class="feat2-sub">{html.escape(label)}</div>'
+        f'<div class="feat2-text">{html.escape(value)}</div>'
+        for label, value in rows
+    )
+    st.markdown(
+        (
+            '<details class="dataset-prov">'
+            f'<summary>지금 보고 있는 데이터: {summary}</summary>'
+            f'<div class="dataset-prov-body">{body}</div>'
+            '</details>'
+        ),
+        unsafe_allow_html=True,
+    )
+
+
 def _scenario_paper_card_html(
     *,
     code: str,
@@ -2254,6 +2293,7 @@ def render_scenario_select_page() -> None:
         ),
         unsafe_allow_html=True,
     )
+    _render_dataset_provenance()
 
     cards: list[str] = []
     for code, title, desc, demo_ready in SCENARIOS:

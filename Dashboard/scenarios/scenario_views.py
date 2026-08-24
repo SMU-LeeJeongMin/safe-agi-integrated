@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import pandas as pd
@@ -1576,9 +1577,15 @@ def _f3_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
             "하산 정보",
             [
                 ("예상 하산 시간", fmt(row.get("expected_descent_min"), 0, "분"),
-                 "들머리 잔여거리 ÷ 개인 하산 속도 (GIS FLINK 보행속도 기반)"),
-                ("하산 속도", fmt(row.get("descent_speed_mpm"), 1, " m/min"), "최근 구간 실측 이동 속도"),
-                ("들머리 잔여 거리", fmt(row.get("descent_dist_m"), 0, " m")),
+                 "들머리 잔여거리 ÷ 개인 하산 속도 (GIS FLINK 보행속도 기반).\n"
+                 "잔여거리의 기준점은 safe_db pois 실측 들머리(cate_cd 100000)이며 "
+                 "정박점 descent_ref에 기댐"),
+                ("하산 속도", fmt(row.get("descent_speed_mpm"), 1, " m/min"),
+                 "최근 구간 실측 이동 속도. 정박점 descent_ref"),
+                ("들머리 잔여 거리", fmt(row.get("descent_dist_m"), 0, " m"),
+                 "현재 지점부터 실측 들머리까지 등산로를 따라 남은 거리.\n"
+                 "종전에는 GPX 트랙의 첫 점을 들머리로 가정했으나 트랙 방향이 "
+                 "기록자에 따라 달라 기준점이 뒤집힐 수 있었고, 실측 들머리 POI로 교체함"),
             ],
         ),
         (
@@ -2656,6 +2663,445 @@ A5_VIEW = ScenarioView(
 )
 
 
+# ══════════════════════════════════════════════════════════
+#  E2, 기상 급변 + 상태 이상
+# ══════════════════════════════════════════════════════════
+#
+# 값 출처와 상태 (2026-08-24)
+#   기상 축은 기상청 특보 발령 기준(강풍 14/21, 순간풍속 20/26, 호우 20/30 mm/h,
+#   한파 -12/-15, 폭염 33/35)에서 유도한 OFFICIAL_DERIVED 값이며, 요소별 위험을
+#   주의보 0.5, 경보 1.0으로 두고 결합은 최댓값을 씀 (특보는 요소 하나만 넘어도 발령)
+#   정상 기상 대역은 소방청 산악사고 31,526건의 동반 관측에서 유도한 MEASURED 값
+#   낙뢰는 기상청 낙뢰연보 2023~2025의 시군구별 단위면적당 횟수로 정박
+#
+# 화면 문구 원칙
+#   E2의 고유점은 "동시성"임. 곱 게이트라 한 축만 포화되어도 0이 되므로
+#   단일 축 단독 발동이 산술적으로 불가능함을 화면이 드러내야 함.
+#   그리고 사고 상관의 실측 근거는 없음 — 이 축은 기상 자체의 위험도를 재는 것이며
+#   "산악사고는 평범한 날씨에 일어난다"(WS p99 6.6 m/s)가 유효한 유보 사항임
+
+
+def _e2_components(row: pd.Series) -> dict[str, float]:
+    """E2 두 축의 정규화값. scenario_spec._e2_scores와 동일식
+
+    사용자 이상 축의 임계와 정규화 상한은 E2가 e1_params를 그대로 재사용하므로
+    여기서도 두 params를 함께 참조함 (상수 복사 금지)
+    """
+    p = rulebook.params("E2")
+    ep = rulebook.params("E1")
+    hr = _bio_axis(to_float(row.get("hr_z_personal")), ep)
+    nomot = _clip(to_float(row.get("no_motion_dur_min")) / ep.NO_MOTION_REF_MIN)
+    user = _clip(p.W_E2_USER["hr"] * hr + p.W_E2_USER["no_motion"] * nomot)
+    wxr = _clip(to_float(row.get("weather_risk_score")))
+    wxd = _clip(to_float(row.get("weather_deterioration_dur_min")) / p.WX_DETERIOR_REF_MIN)
+    weather = _clip(p.W_E2_WEATHER["risk"] * wxr + p.W_E2_WEATHER["duration"] * wxd)
+    joint = _clip(math.sqrt(user * weather))
+    weather_on = 1.0 if wxr >= p.WX_RISK_THRESHOLD else 0.0
+    user_on = 1.0 if (to_float(row.get("hr_z_personal")) >= ep.HR_Z_THRESHOLD
+                      or to_float(row.get("no_motion_dur_min")) >= ep.NO_MOTION_MIN_THRESHOLD) else 0.0
+    return {"hr": hr, "nomot": nomot, "user": user,
+            "wxr": wxr, "wxd": wxd, "weather": weather, "joint": joint,
+            "gate": weather_on + user_on,
+            "lightning": 1.0 if to_float(row.get("lightning_flag")) > 0 else 0.0}
+
+
+def _e2_advisory_text() -> str:
+    """기상 요소별 주의보와 경보 기준 한 줄 (params KMA_THRESHOLDS에서 생성)"""
+    p = rulebook.params("E2")
+    table = getattr(p, "KMA_THRESHOLDS", None)
+    if not table:
+        return "기상청 특보 발령 기준"
+    names = {"wind_ms": "풍속", "wind_inst_ms": "순간풍속", "rain_mm_h": "1시간 강수",
+             "temp_low_c": "최저기온", "temp_high_c": "최고기온"}
+    units = {"wind_ms": " m/s", "wind_inst_ms": " m/s", "rain_mm_h": " mm",
+             "temp_low_c": "℃", "temp_high_c": "℃"}
+    parts = []
+    for key, (advisory, warning, _direction) in table.items():
+        label = names.get(key, key)
+        unit = units.get(key, "")
+        parts.append(f"{label} {advisory:g}/{warning:g}{unit}")
+    return ", ".join(parts)
+
+
+def _e2_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
+    p = rulebook.params("E2")
+    ep = rulebook.params("E1")
+    return [
+        ("사용자 정보", user_info_items(row)),
+        (
+            "기상",
+            [
+                ("기상 위험도", fmt(row.get("weather_risk_score"), 3),
+                 "기상청 특보 발령 기준으로 환산한 0~1 위험도. 주의보 0.5, 경보 1.0이며\n"
+                 f"요소별 기준: {_e2_advisory_text()}\n"
+                 "결합은 최댓값 (특보는 요소 하나만 넘어도 발령)"),
+                ("악화 지속", fmt(row.get("weather_deterioration_dur_min"), 0, "분"),
+                 f"기상 위험도가 주의보 수준({p.WX_RISK_THRESHOLD:.2f}) 이상으로 유지된 시간"),
+                ("낙뢰 감지", "감지" if to_float(row.get("lightning_flag")) > 0 else "없음",
+                 "WMO weather_code 95, 96, 99 = 뇌우.\n"
+                 "낙뢰는 연속 점수에 넣지 않고 하드룰 전용 (같은 사실의 이중 계산 방지)"),
+            ],
+        ),
+        (
+            "사용자 이상",
+            [
+                ("개인 심박 편차", fmt(row.get("hr_z_personal"), 2),
+                 f"개인 기준 대비 심박 상승(표준화 점수). 이상 판정 임계 {ep.HR_Z_THRESHOLD:.2f}"),
+                ("무움직임 지속", fmt(row.get("no_motion_dur_min"), 1, "분"),
+                 f"이상 판정 임계 {ep.NO_MOTION_MIN_THRESHOLD:.1f}분"),
+            ],
+        ),
+        (
+            "시각",
+            [
+                ("현재 시각", fmt(row.get("hour_of_day"), 0, "시")),
+            ],
+        ),
+    ]
+
+
+def _e2_feature_cards(row: pd.Series) -> list[dict[str, str]]:
+    # 기여도 그래프의 축(hr_z_norm, no_motion_norm, weather_risk, weather_dur)과 동일 구성
+    p = rulebook.params("E2")
+    ep = rulebook.params("E1")
+    c = _e2_components(row)
+    formula_text, base_note = _bio_axis_text(ep)
+    return [
+        {
+            "feature": "weather_risk",
+            "title": "기상 특보 위험도",
+            "desc": "요소별로 주의보 미만 0, 주의보 0.5, 경보 이상 1.0으로 환산한 뒤 최댓값을 취한 값",
+            "formula": "max(요소별 위험) — 합이 아님",
+            "calc": f"기상 위험도 {c['wxr']:.3f} (상류에서 결합 완료)",
+            "value": f"{c['wxr']:.3f}",
+        },
+        {
+            "feature": "weather_dur",
+            "title": "악화 지속 정규화",
+            "desc": f"주의보 수준 이상이 유지된 시간을 {p.WX_DETERIOR_REF_MIN:.0f}분에서 포화하도록 정규화",
+            "formula": f"지속(분) ÷ {p.WX_DETERIOR_REF_MIN:.0f}",
+            "calc": f"{to_float(row.get('weather_deterioration_dur_min')):.0f} ÷ {p.WX_DETERIOR_REF_MIN:.0f}",
+            "value": f"{c['wxd']:.3f}",
+        },
+        {
+            "feature": "hr_z_norm",
+            "title": "개인 심박 편차 정규화",
+            "desc": "개인 기준 대비 심박 상승(표준화 점수)을 0~1로 정규화한 값",
+            "formula": formula_text,
+            "calc": f"z {to_float(row.get('hr_z_personal')):.2f} 적용"
+                    + (f", {base_note}" if base_note else ""),
+            "value": f"{c['hr']:.3f}",
+        },
+        {
+            "feature": "no_motion_norm",
+            "title": "무움직임 정규화",
+            "desc": f"무움직임 지속 시간을 {ep.NO_MOTION_REF_MIN:.0f}분에서 포화하도록 정규화",
+            "formula": f"무움직임(분) ÷ {ep.NO_MOTION_REF_MIN:.0f}",
+            "calc": f"{to_float(row.get('no_motion_dur_min')):.1f} ÷ {ep.NO_MOTION_REF_MIN:.0f}",
+            "value": f"{c['nomot']:.3f}",
+        },
+    ]
+
+
+def _e2_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
+    p = rulebook.params("E2")
+    c = _e2_components(row)
+    candidates: list[tuple[float, dict[str, str]]] = []
+    if c["lightning"] > 0:
+        candidates.append((1.0, {
+            "reason": "낙뢰가 감지되어 생체 상태와 무관하게 하산 권고 등급으로 올렸습니다.",
+            "hint": "능선 체류 자체가 치명적이라 동시성 게이트를 우회하는 하드룰",
+        }))
+    if c["gate"] >= p.MIN_AXES_FOR_ECALL:
+        candidates.append((0.95, {
+            "reason": "기상 급변과 사용자 이상이 동시에 성립해 E-Call 조건이 발동했습니다.",
+            "hint": f"두 축이 함께 켜지는 것이 통과 기준 (현재 발동 축 {c['gate']:.0f}개)",
+        }))
+    if c["wxr"] >= p.WX_RISK_THRESHOLD:
+        candidates.append((0.8, {
+            "reason": f"기상 위험도 {c['wxr']:.2f}로 기상청 주의보 발령 수준을 넘었습니다.",
+            "hint": f"컷 {p.WX_RISK_THRESHOLD:.2f}가 곧 주의보 발령 수준",
+        }))
+    elif c["wxr"] > 0:
+        candidates.append((0.4, {
+            "reason": f"기상 위험도 {c['wxr']:.2f}로 주의보 수준에는 미달합니다.",
+            "hint": "주의보 미만은 0에 가깝게 두어 평범한 날씨를 위험으로 올리지 않음",
+        }))
+    if c["wxd"] > 0.1:
+        candidates.append((0.5, {
+            "reason": f"기상 악화가 {to_float(row.get('weather_deterioration_dur_min')):.0f}분 이어지고 있습니다.",
+            "hint": f"지속 항 가중 {p.W_E2_WEATHER['duration']:.2f}로 기상 축에 반영",
+        }))
+    if c["user"] > 0.15:
+        candidates.append((0.6, {
+            "reason": f"사용자 이상 축이 {c['user']:.2f}입니다 (심박 편차 {c['hr']:.2f}, 무움직임 {c['nomot']:.2f}).",
+            "hint": "충격과 응답 신호는 쓰지 않음 — E1의 하위 조건부가 아니기 때문",
+        }))
+    if c["user"] <= 0.0 or c["weather"] <= 0.0:
+        empty_axis = "사용자 이상" if c["user"] <= 0.0 else "기상"
+        candidates.append((0.3, {
+            "reason": f"{empty_axis} 축이 0이라 동시성 점수도 0입니다.",
+            "hint": "곱 게이트이므로 한 축이 0이면 다른 축이 포화여도 발동하지 않음",
+        }))
+    if not candidates:
+        candidates.append((0.1, {
+            "reason": "기상과 생체 모두 정상 대역이라 복합 위험이 감지되지 않는 상태",
+            "hint": "E2는 두 축이 동시에 켜지는 순간만 감지",
+        }))
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return [item for _score, item in candidates[:5]]
+
+
+def _e2_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
+    p = rulebook.params("E2")
+    ep = rulebook.params("E1")
+    c = _e2_components(row)
+    scores = _scores_of(dto5)
+    ee1 = to_float(scores.get("y_ee1"))
+    ee2 = to_float(scores.get("y_ee2"))
+    rep = _rep_of(dto5)
+    risk = dto5.get("risk") if isinstance(dto5.get("risk"), dict) else {}
+    wu, ww = p.W_E2_USER, p.W_E2_WEATHER
+    return [
+        {
+            "title": "Step 1. y_ee1 사용자 이상 축",
+            "summary": "개인 심박 편차와 무움직임을 합성한 점수",
+            "value": f"{ee1:.4f}",
+            "rows": [
+                ("공식", f"{wu['hr']:.2f}×심박 편차 + {wu['no_motion']:.2f}×무움직임"),
+                ("대입", f"{wu['hr']:.2f}×{c['hr']:.3f} + {wu['no_motion']:.2f}×{c['nomot']:.3f}"),
+                ("가중 유도", "E1의 충격 항을 제거하고 재정규화한 값 (임의 배분이 아님)"),
+            ],
+        },
+        {
+            "title": "Step 2. y_ee2 기상 축",
+            "summary": "특보 기준 위험도와 악화 지속을 합성한 점수",
+            "value": f"{ee2:.4f}",
+            "rows": [
+                ("공식", f"{ww['risk']:.2f}×특보 위험도 + {ww['duration']:.2f}×악화 지속"),
+                ("대입", f"{ww['risk']:.2f}×{c['wxr']:.3f} + {ww['duration']:.2f}×{c['wxd']:.3f}"),
+                ("기준", f"주의보 0.5, 경보 1.0 ({_e2_advisory_text()})"),
+            ],
+        },
+        {
+            "title": "Step 3. y_ee_joint 동시성 결합",
+            "summary": "두 축의 기하평균. 한 축이 0이면 결과도 0",
+            "value": f"{rep:.4f}",
+            "rows": [
+                ("공식", "sqrt(사용자 이상 × 기상)"),
+                ("대입", f"sqrt({ee1:.4f} × {ee2:.4f}) = {rep:.4f}"),
+                ("이유", "가중합은 한 축만 포화되어도 발동하므로 동시성 요건을 못 만족함.\n"
+                         "곱이면 단일 축 단독 발동이 산술적으로 불가능함"),
+            ],
+        },
+        {
+            "title": "Step 4. 등급과 하드룰",
+            "summary": "컷오프 판정 뒤 낙뢰와 2축 동시 하드룰을 적용",
+            "value": str(risk.get("label", "-")),
+            "rows": [
+                ("컷오프", f"{p.ESCALATION_LABEL[1]} {p.CUT_L1:.2f} / "
+                          f"{p.ESCALATION_LABEL[2]} {p.CUT_L2:.2f} / "
+                          f"{p.ESCALATION_LABEL[3]} {p.CUT_L3:.2f}"),
+                ("낙뢰 하드룰", f"감지되면 {p.ESCALATION_LABEL[2]} 이상 (현재 "
+                              f"{'감지' if c['lightning'] > 0 else '없음'})"),
+                ("2축 동시 하드룰",
+                 f"기상 위험도 {p.WX_RISK_THRESHOLD:.2f} 이상 AND "
+                 f"(심박 편차 {ep.HR_Z_THRESHOLD:.2f} 이상 또는 무움직임 "
+                 f"{ep.NO_MOTION_MIN_THRESHOLD:.1f}분 이상)\n"
+                 f"→ {p.ESCALATION_LABEL[3]} (현재 발동 축 {c['gate']:.0f} / "
+                 f"{p.MIN_AXES_FOR_ECALL}개 필요)"),
+            ],
+        },
+    ]
+
+
+def _e2_contributions(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
+    p = rulebook.params("E2")
+    c = _e2_components(row)
+    scores = _scores_of(dto5)
+    return [
+        {
+            "title": f"y_ee1 사용자 이상 축 분해 ({to_float(scores.get('y_ee1')):.4f})",
+            "subtitle": "심박 편차와 무움직임 두 축입니다. E1의 충격 항을 제거하고 재정규화한 가중입니다.",
+            "items": [
+                ("개인 심박 편차", p.W_E2_USER["hr"], c["hr"], "green"),
+                ("무움직임", p.W_E2_USER["no_motion"], c["nomot"], ""),
+            ],
+            "bottom_label": "가중치 출처",
+            "bottom_text": f"e2_params W_E2_USER ({p.E2_PARAM_VERSION}, E1 가중에서 유도)",
+        },
+        {
+            "title": f"y_ee2 기상 축 분해 ({to_float(scores.get('y_ee2')):.4f})",
+            "subtitle": f"특보 기준 위험도와 악화 지속입니다. 컷 {p.WX_RISK_THRESHOLD:.2f}가 곧 주의보 발령 수준입니다.",
+            "items": [
+                ("특보 위험도", p.W_E2_WEATHER["risk"], c["wxr"], "green"),
+                ("악화 지속", p.W_E2_WEATHER["duration"], c["wxd"], "amber"),
+            ],
+            "bottom_label": "기준 출처",
+            "bottom_text": f"기상청 특보 발령 기준 ({_e2_advisory_text()})",
+        },
+    ]
+
+
+def _e2_personas(row: pd.Series) -> list[dict[str, Any]]:
+    ep = rulebook.params("E1")
+    current = to_float(row.get("hr_z_personal"))
+    threshold = float(ep.HR_Z_THRESHOLD)
+    return [
+        {
+            "title": "현재 사용자",
+            "subtitle": "세션의 개인 심박 편차 그대로 판정",
+            "overrides": {},
+            "metric_value": f"{current:.2f}",
+            "interpretation": "개인 기준 대비 현재 심박 상승이 그대로 반영된 결과",
+            "tone": "neutral",
+        },
+        {
+            "title": "개인 기준 안쪽",
+            "subtitle": "심박 편차를 이상 임계 미만으로 가정",
+            "overrides": {"hr_z_personal": round(threshold * 0.4, 2)},
+            "metric_value": f"{threshold * 0.4:.2f}",
+            "interpretation": "같은 날씨라도 생체 축이 켜지지 않으면 동시성 조건이 성립하지 않는 구성",
+            "tone": "low",
+        },
+        {
+            "title": "개인 기준 초과",
+            "subtitle": "심박 편차를 이상 임계 이상으로 가정",
+            "overrides": {"hr_z_personal": round(threshold * 1.2, 2)},
+            "metric_value": f"{threshold * 1.2:.2f}",
+            "interpretation": "같은 날씨에서 생체 축이 켜지면 두 축 동시 성립으로 등급이 올라가는 효과",
+            "tone": "high",
+        },
+    ]
+
+
+def _e2_dto5_quads(row: pd.Series, dto5: dict) -> list[tuple[str, list[tuple], bool]]:
+    p = rulebook.params("E2")
+    risk = dto5.get("risk") if isinstance(dto5.get("risk"), dict) else {}
+    scores = _scores_of(dto5)
+    level = risk.get("level", 0)
+    level_int = int(level) if isinstance(level, (int, float)) else 0
+    label = str(risk.get("label", "-"))
+    descent = p.DESCENT_LABEL.get(level_int, "-")
+    reason = p.DESCENT_REASON if level_int >= p.DESCENT_REASON_PRIORITY_LEVEL else ""
+    # 라벨 스케일 사상: y_ee_level(0~3) → DTO-5 alerts[].level(2~4)
+    #   dto5_spec의 E2 문구는 2, 3, 4에만 있고 우리 등급은 0~3이므로
+    #   하산 권고(2) → alert 2, E-Call(3) → alert 3으로 두고 그 아래는 알림 없음
+    if level_int >= 3:
+        e2_title, e2_message = dto5_spec.alert_phrase("E2", 3)
+    elif level_int >= 2:
+        e2_title, e2_message = dto5_spec.alert_phrase("E2", 2)
+    else:
+        e2_title = dto5_spec.NO_ALERT_TITLE
+        e2_message = dto5_spec.no_alert_message("E2")
+    return [
+        (
+            "Risk",
+            [
+                ("representative", fmt(risk.get("representative"), 4)),
+                ("risk_label", label),
+                ("alert_level",
+                 str(min(max(level_int, 2), 4)) if level_int >= 2 else "-",
+                 "alerts[].level 기준 등급. y_ee_level(0~3)을 DTO-5 알림 등급(2~4)으로 사상"),
+            ],
+            True,
+        ),
+        (
+            "Descent",
+            [
+                ("descent_warning", descent,
+                 "F3와 공용 필드. 규격 값: null / 일몰임박 / 기상급변"),
+                ("reason", reason or "-",
+                 f"{p.ESCALATION_LABEL[p.DESCENT_REASON_PRIORITY_LEVEL]} 등급 이상에서 "
+                 f"'{p.DESCENT_REASON}'을 사유로 내보냄"),
+            ],
+            True,
+        ),
+        (
+            "Scores",
+            [
+                ("y_ee1", fmt(scores.get("y_ee1"), 4), "사용자 이상 축 (심박 편차, 무움직임)"),
+                ("y_ee2", fmt(scores.get("y_ee2"), 4), "기상 축 (특보 위험도, 악화 지속)"),
+                ("y_ee_joint", fmt(scores.get("y_ee_joint"), 4), "두 축의 기하평균 (대표값)"),
+            ],
+            True,
+        ),
+        (
+            "Message",
+            [
+                ("제목", e2_title),
+                ("메시지", e2_message),
+            ],
+            False,
+        ),
+    ]
+
+
+E2_VIEW = ScenarioView(
+    scenario_id="E2",
+    eyebrow="E2 SCENARIO DASHBOARD",
+    title="E2 시나리오: 기상 급변 + 상태 이상",
+    summary_html=(
+        "기상청 특보 발령 기준으로 환산한 기상 위험도와 사용자 생체 이상을 분 단위로 함께 감시합니다.<br/>"
+        "두 축을 곱해 결합하므로 한 축만 나빠진 경우는 발동하지 않고, 두 조건이 동시에 성립할 때만 등급이 올라갑니다.<br/>"
+        "낙뢰는 생체 상태와 무관하게 하산 권고로 올리며, 기상 축은 기상 자체의 위험도로 사고 상관의 실측 근거는 아닙니다."
+    ),
+    grade_name="대응 단계",
+    stages=[
+        ("y_ee1", "심박 편차와 무움직임의 사용자 이상 축"),
+        ("y_ee2", "특보 위험도와 악화 지속의 기상 축"),
+    ],
+    rep_description="두 축의 기하평균을 대표값으로 사용 (한 축이 0이면 0)",
+    label_tone_index={"정상": 0, "기상 주의": 1, "하산 권고": 2, "E-Call 발동": 3},
+    input_groups=_e2_input_groups,
+    timeseries_tabs=[
+        ("기상 위험도", [("weather_risk_score", "기상 위험도")]),
+        ("악화 지속과 낙뢰", [("weather_deterioration_dur_min", "악화 지속(분)"),
+                      ("lightning_flag", "낙뢰 감지")]),
+        ("사용자 이상", [("hr_z_personal", "개인 심박 편차"),
+                    ("no_motion_dur_min", "무움직임(분)")]),
+    ],
+    feature_description=(
+        'E2는 "날씨와 몸 상태가 동시에 나빠졌는가"를 판단합니다. '
+        "그래서 기상 원본값이 아니라 특보 기준 대비 위험도와 지속 시간으로 변환하고, "
+        "생체는 개인 기준 대비 편차로 변환합니다."
+    ),
+    feature_cards=_e2_feature_cards,
+    build_reasons=_e2_reasons,
+    steps=_e2_steps,
+    contributions=_e2_contributions,
+    whatif_metrics=[
+        WhatIfMetric("기상위험도", "", (0.0, 1.0), 0.05, "weather_risk_score", "{:.2f}"),
+        WhatIfMetric("악화지속", "분", (0.0, 120.0), 5.0, "weather_deterioration_dur_min", "{:.0f}"),
+        WhatIfMetric("심박편차", "", (0.0, 8.0), 0.1, "hr_z_personal", "{:.1f}"),
+        WhatIfMetric("무움직임", "분", (0.0, 20.0), 0.5, "no_motion_dur_min", "{:.1f}"),
+    ],
+    personas=_e2_personas,
+    persona_flow=(
+        ("기본 모델", "모든 사용자에게 같은 이상 판정 적용", "특보 위험도와 생체 편차를 그대로 결합한 결과를 기본으로 사용"),
+        ("개인화 모델", "개인 심박 기준 반영", "같은 날씨에서도 개인 기준 대비 심박 상승 정도에 따라 동시성 성립 시점이 달라지는 구성"),
+    ),
+    persona_metric_label="개인 심박 편차",
+    dto5_quads=_e2_dto5_quads,
+    save_signal_columns=[
+        "weather_risk_score", "weather_deterioration_dur_min", "lightning_flag",
+        "hr_z_personal", "no_motion_dur_min", "hour_of_day",
+    ],
+    summary_columns=[
+        "source", "minute_idx", "weather_risk_score", "hr_z_personal",
+        "risk_representative", "risk_label",
+    ],
+    banner_texts={
+        1: ("DTO-1 Input Panel", "기상과 생체 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
+        3: ("Model Explanation Panel", "두 축의 점수와 동시성 결합, 하드룰 발동 근거를 보여주는 panel"),
+    },
+    # [6] 지도: 기상은 지점 좌표가 아니라 세션 전체에 걸리는 값이라 대상 표기 없음
+    map_target=MapTarget(label="기상 관측 지점",
+                        pending_note="기상 축은 특정 좌표가 아니라 세션 전체에 걸리는 값입니다. "
+                                     "실시간 기상 연계(iNavi 경로)가 붙으면 관측 지점을 표시합니다."),
+)
+
+
 VIEWS: dict[str, ScenarioView] = {
     "A1": A1_VIEW,
     "F4": F4_VIEW,
@@ -2664,6 +3110,7 @@ VIEWS: dict[str, ScenarioView] = {
     "F2": F2_VIEW,
     "F3": F3_VIEW,
     "A5": A5_VIEW,
+    "E2": E2_VIEW,
 }
 
 # ══════════════════════════════════════════════════════════
@@ -2880,6 +3327,43 @@ def _f3_story(row: pd.Series) -> dict[str, Any]:
     }
 
 
+def _e2_story(row: pd.Series) -> dict[str, Any]:
+    p = rulebook.params("E2")
+    c = _e2_components(row)
+    result = rulebook.judge("E2", row)
+    both = c["gate"] >= p.MIN_AXES_FOR_ECALL
+    headline = (
+        f'기상 {c["weather"]:.2f} × 몸 상태 {c["user"]:.2f}, 동시성 '
+        f'<span class="story-hl">{result["representative"]:.2f}</span>'
+    )
+    items = [
+        (f'기상 축 {c["weather"]:.2f} — 특보 기준 위험도 {c["wxr"]:.2f}'
+         f'({"주의보 수준 이상" if c["wxr"] >= p.WX_RISK_THRESHOLD else "주의보 미달"}), '
+         f'악화 지속 {to_float(row.get("weather_deterioration_dur_min")):.0f}분', False),
+        (f'사용자 이상 축 {c["user"]:.2f} — 심박 편차 {c["hr"]:.2f}, '
+         f'무움직임 {c["nomot"]:.2f}, 충격과 응답 신호는 쓰지 않음', False),
+        ('한쪽만 나빠도 발동하지 않고 <b>둘이 겹치는 순간</b>만 잡는 것이 E2의 역할', True),
+    ]
+    shares = story_shares([
+        ("weather_risk", p.W_E2_WEATHER["risk"], c["wxr"]),
+        ("weather_dur", p.W_E2_WEATHER["duration"], c["wxd"]),
+        ("hr_z_norm", p.W_E2_USER["hr"], c["hr"]),
+        ("no_motion_norm", p.W_E2_USER["no_motion"], c["nomot"]),
+    ])
+    conclusion = (
+        f'두 축을 곱해 동시성 점수 <b>{result["representative"]:.4f}</b>'
+        + ('' if both else ' (한 축이 비어 있어 결합이 억제됨)')
+    )
+    return {
+        "headline": headline, "items": items, "shares": shares,
+        "score_name": "동시성 점수",
+        "conclusion": conclusion,
+        "extra": (f'낙뢰가 감지되면 점수와 무관하게 {p.ESCALATION_LABEL[2]} 이상으로 올림 '
+                  f'(현재 {"감지" if c["lightning"] > 0 else "없음"})'),
+        "badge": _badge(row), "label": result["label"],
+    }
+
+
 A1_VIEW.story = _a1_story
 F4_VIEW.story = _f4_story
 A2_VIEW.story = _a2_story
@@ -2887,3 +3371,4 @@ E1_VIEW.story = _e1_story
 F2_VIEW.story = _f2_story
 F3_VIEW.story = _f3_story
 A5_VIEW.story = _a5_story
+E2_VIEW.story = _e2_story

@@ -218,6 +218,20 @@ def _hard_rules_single(scenario_id: str, level: int, sig: dict[str, float], nsig
                 lv = 4
             elif no_response >= p.T2_NO_RESPONSE_MIN:
                 lv = 3
+    elif sid == "E2":
+        # 적용 순서는 scenario_spec._e2_override와 동일 (낙뢰 → 2축 동시)
+        #   낙뢰 감지          → 생체와 무관하게 하산 권고 (level 2 이상)
+        #   기상 급변 AND 이상  → E-Call 조건 발동 (level 3 이상)
+        # 사용자 이상 축의 임계는 E2가 e1_params를 그대로 재사용하므로 여기서도 같이 참조함
+        if getattr(p, "HARD_RULE_LIGHTNING", False) and sig.get("lightning_flag", 0.0) > 0.0:
+            lv = max(lv, 2)
+        if getattr(p, "HARD_RULE_SIMULTANEOUS", False):
+            ep = params("E1")
+            weather_on = sig.get("weather_risk_score", 0.0) >= p.WX_RISK_THRESHOLD
+            user_on = (sig.get("hr_z_personal", 0.0) >= ep.HR_Z_THRESHOLD
+                       or sig.get("no_motion_dur_min", 0.0) >= ep.NO_MOTION_MIN_THRESHOLD)
+            if int(weather_on) + int(user_on) >= p.MIN_AXES_FOR_ECALL:
+                lv = max(lv, 3)
     elif sid == "F3":
         # 일몰 전 하산 불가(margin ≤ 0) → 지금 하산 이상 (검증표 하드 룰)
         if getattr(p, "HARD_RULE_PAST_SUNSET", False) and sig.get("sunset_margin_min", 999.0) <= 0.0:
@@ -238,7 +252,8 @@ def level_from_rep(scenario_id: str, rep_value: float) -> int:
     rep_value = float(rep_value)
     if sid == "F4":
         cuts = [(p.CUT_DESCEND, 2), (p.CUT_EASE, 1)]
-    elif sid == "E1":
+    elif sid in ("E1", "E2"):
+        # E2는 E1과 같은 3단 상향 구조 (CUT_L1~L3)
         cuts = [(p.CUT_L3, 3), (p.CUT_L2, 2), (p.CUT_L1, 1)]
     else:
         cuts = [(p.CUT_DANGER, 3), (p.CUT_WARNING, 2), (p.CUT_CAUTION, 1)]
@@ -253,7 +268,7 @@ def level_label(scenario_id: str, level: int) -> str:
     p = params(sid)
     if sid == "F4":
         table = p.ACTION_LABEL
-    elif sid == "E1":
+    elif sid in ("E1", "E2"):
         table = p.ESCALATION_LABEL
     else:
         table = p.LEVEL_LABEL
@@ -286,6 +301,13 @@ def judge(scenario_id: str, row: pd.Series | dict, overrides: dict[str, float] |
     if sid == "F2":
         p = params(sid)
         result["advice"] = p.ADVICE_LABEL[1 if level >= p.RECOVERY_ADVISE_LEVEL else 0]
+    if sid == "E2":
+        # descent_warning은 F3와 공용 DTO-5 필드이므로 라벨과 사유를 함께 냄
+        p = params(sid)
+        result["descent"] = p.DESCENT_LABEL.get(level, "-")
+        result["descent_reason"] = (
+            p.DESCENT_REASON if level >= p.DESCENT_REASON_PRIORITY_LEVEL else ""
+        )
     return result
 
 
@@ -297,6 +319,10 @@ def zones(scenario_id: str) -> list[tuple[float, str]]:
         return [(p.CUT_EASE, "완화 코스"), (p.CUT_DESCEND, "하산 코스")]
     if sid == "E1":
         return [(p.CUT_L1, "워치 진동"), (p.CUT_L2, "앱 팝업"), (p.CUT_L3, "보호자 문자")]
+    if sid == "E2":
+        # 등급명은 params의 ESCALATION_LABEL에서 가져옴 (문구 복사 금지)
+        table = p.ESCALATION_LABEL
+        return [(p.CUT_L1, table[1]), (p.CUT_L2, table[2]), (p.CUT_L3, table[3])]
     if sid == "F3":
         return [(p.CUT_CAUTION, "하산 준비"), (p.CUT_WARNING, "지금 하산"), (p.CUT_DANGER, "즉시 하산")]
     return [(p.CUT_CAUTION, "주의"), (p.CUT_WARNING, "경고"), (p.CUT_DANGER, "위험")]
