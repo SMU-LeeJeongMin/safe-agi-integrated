@@ -1,6 +1,6 @@
 # DTO-6 [4] Model Explanation Panel
 # 상단 추천 결과 카드, 적합도 산출 단계, 코스별 적합도 비교를 표기
-# 가중치는 DTO-4 등반 이력 학습 전 규칙 기반 초기값이며 학습 대기 상태로 명시
+# 가중치는 실선택 이력 학습값(choice_v1) — 근거와 CI는 spec.SCORE_WEIGHTS 주석 참조
 # 공단 등급제 대조는 [3] official_check_panel로 분리함
 
 from __future__ import annotations
@@ -75,7 +75,10 @@ _SCORE_FORMULA = " + ".join(
     f"{spec.SCORE_WEIGHTS[key]:.2f} × {spec.SCORE_ITEM_LABELS[key]}"
     for key in spec.SCORE_WEIGHTS
 ) + (
-    ". 응답 score는 추천 순위와 크기 순서가 항상 일치하도록 상한 보정을 적용한 값 "
+    ". 가중치는 실사용 등산 세션의 코스 선택 이력(184건, 113명)을 조건부 로짓으로 "
+    "학습한 값 (2026-08-24). 체력 적합의 가중 0은 선택 행동에서 검출되지 않았기 "
+    "때문이며, 체력은 안전 여유 단계가 강제함. "
+    "응답 score는 추천 순위와 크기 순서가 항상 일치하도록 상한 보정을 적용한 값 "
     "(앱이 score로 재정렬해도 순위가 유지되게 하는 처리)"
 )
 

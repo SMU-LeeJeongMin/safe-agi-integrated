@@ -7,8 +7,8 @@
 #   반환 건수는 Top-2 (RETURN_TOP_N). 아이나비 확인 회신 2026-08-19 기준
 # 용도: DTO-6 화면과 F4 [6] course_recommendation 표시 공용
 #
-# 적합도(score) 공식은 규칙 기반 초기값. DTO-4 등반 이력이 축적되면
-# 가중치를 학습값으로 교체하는 자리이며 [3] 패널에 학습 대기 상태로 표기
+# 적합도 가중치는 실선택 이력 학습값(choice_v1, 2026-08-24)이 기본.
+# 항목 공식의 형태는 여전히 자체 정의이며 근거 상태는 [4] 패널 툴팁 참조
 
 from __future__ import annotations
 
@@ -71,13 +71,37 @@ ASCENT_TO_KM = 100.0
 #   상승 시간을 따로 더하지 않는다 (더하면 등반 시간을 이중 계상)
 EST_MIN_SOURCE = "safe_db 등산 세션 2,457건 실측 (환산 부하 1km당 소요 분)"
 
-# 적합도 가중치 (합 1.0). DTO-4 이력 학습 전 규칙 기반 초기값
-SCORE_WEIGHTS: dict[str, float] = {
+# ── 적합도 가중치 (합 1.0) ──────────────────────────────────────
+# 두 벌을 두고 WEIGHT_BASIS로 선택. 기본은 실선택 이력 학습값
+#
+# choice_v1 — DTO-4 실사용 등산 세션의 궤적을 코스 참조표에 기하 매칭해
+#   복원한 코스 선택 로그(선택 사건 184건, 사용자 113명, 2026-08-24)로
+#   조건부 로짓 추정한 값. 부트스트랩 500회 95% CI:
+#     인기도 3.37 [2.34, 5.14] 유의 · 시간 적합 1.47 [-0.06, 3.20] 경계
+#     체력 적합 -0.01 [-1.63, 1.66] 무신호 → 0으로 절단
+#   체력이 0인 것은 결함이 아니라 구조와 정합 — 사람들이 체력 적합을 보고
+#   고르지 않음이 실측된 것이고, 체력은 순위 1축(안전 여유 하드 가드)이
+#   이미 강제함. 종합 점수(그룹 내 순서)는 실제 선택 행동을 따름.
+#   난이도 근접(fit_terrain)은 학습 대상이 아니며(순위 2축 담당) 규격
+#   score 표기용 가중 0.25를 유지, 나머지 0.75를 학습 비율로 배분
+#   (시간 0.304, 인기도 0.696 → 0.23, 0.52)
+# rule_v0 — 종전 규칙 기반 초기값 (되돌림용 보존)
+SCORE_WEIGHTS_CHOICE_V1: dict[str, float] = {
+    "fit_load": 0.0,
+    "fit_terrain": 0.25,
+    "fit_time": 0.23,
+    "popularity": 0.52,
+}
+SCORE_WEIGHTS_RULE_V0: dict[str, float] = {
     "fit_load": 0.35,
     "fit_terrain": 0.25,
     "fit_time": 0.20,
     "popularity": 0.20,
 }
+WEIGHT_BASIS = "choice_v1"
+SCORE_WEIGHTS: dict[str, float] = (
+    SCORE_WEIGHTS_CHOICE_V1 if WEIGHT_BASIS == "choice_v1" else SCORE_WEIGHTS_RULE_V0
+)
 
 SCORE_ITEM_LABELS = {
     "fit_load": "체력 적합",
