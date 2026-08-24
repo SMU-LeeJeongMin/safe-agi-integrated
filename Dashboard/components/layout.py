@@ -1583,6 +1583,30 @@ def inject_global_css() -> None:
             font-weight: 800;
             line-height: 1.35;
         }
+        /* 요청 시점 상자의 항목 줄 (라벨 왼쪽, 값 오른쪽)
+           DTO-6 사이드바가 여러 항목을 한 상자에 나열하므로 줄 단위 배치가 필요함 */
+        .sidebar-time-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .sidebar-time-row + .sidebar-time-row {
+            margin-top: 6px;
+            padding-top: 6px;
+            border-top: 1px solid #eef2ea;
+        }
+        .sidebar-time-row .sidebar-time-label {
+            margin-bottom: 0;
+            color: #4b5563;
+            font-size: .9rem;
+            font-weight: 800;
+            white-space: nowrap;
+        }
+        .sidebar-time-row .sidebar-time-value {
+            font-size: .95rem;
+            text-align: right;
+        }
         .sidebar-section-heading {
             margin: 0 0 3px;
             padding-left: 10px;

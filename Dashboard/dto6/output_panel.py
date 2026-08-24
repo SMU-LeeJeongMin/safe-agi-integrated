@@ -17,13 +17,13 @@ from dto6.panel_common import _difficulty_text
 
 
 def _difficulty_tooltip(course: dict) -> str:
-    """difficulty 필드 설명. 공단 등급제 매칭 코스에는 대조값을 덧붙임"""
-    base = "국립공원공단 등급구분표의 경사도 기준(8, 12, 25, 32%)을 코스 고도 데이터에 적용한 점수를 전체 코스 5분위로 나눈 값 (공단 등급제 이식)"
+    """difficulty 필드 설명. 국립공원공단 등급제 매칭 코스에는 대조값을 덧붙임"""
+    base = "국립공원공단 등급구분표의 경사도 기준(8, 12, 25, 32%)을 코스 고도 데이터에 적용한 점수를 전체 코스 5분위로 나눈 값 (국립공원공단 등급제 이식)"
     official = course_ref.official_of(course)
     if official:
         base += (
             f". 국립공원공단 등급제 대조: 공식 점수 {official['official_score']:.2f}"
-            f" ({official['official_label']}), 선형 커버리지 {official['coverage']:.0%}"
+            f" ({official['official_label']}), 국립공원공단 탐방로와 일치도 {official['coverage']:.0%}"
         )
     return base
 

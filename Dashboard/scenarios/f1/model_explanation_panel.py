@@ -135,19 +135,21 @@ MODEL_STAGES = [
 
 REP_FORMULA = "representative = max(e1_biometric, e2_combined)"
 
-# DNN 모드용 카드 문구 — 값의 출처가 회귀 출력임을 명시
+# DNN 모드용 카드 문구 — 값의 출처가 DNN 출력임을 명시
 #   (규칙 공식은 학습 라벨의 원천이라 툴팁에 함께 표기)
 MODEL_STAGES_DNN = [
-    {"name": "e1_biometric", "desc": "생체 신호 위험 점수 (DNN v1 회귀 출력)",
-     "formula": ("DNN v1 회귀 — 규칙 공식 e1(0.5×심박 부담 + 0.3×SpO2 저하 "
+    {"name": "e1_biometric", "desc": "생체 신호 위험 점수 (DNN 출력)",
+     "formula": ("DNN 출력. 규칙 공식 e1(0.5×심박 부담 + 0.3×SpO2 저하 "
                  "+ 0.2×개인 편차)을 학습한 근사값 (test MAE 0.0152, 상관 0.980)")},
-    {"name": "e2_combined", "desc": "종합 위험 점수 (DNN v1 회귀 출력)",
-     "formula": ("DNN v1 회귀 — 규칙 공식 e2(0.55×e1 + 0.20×이동 저하 "
+    {"name": "e2_combined", "desc": "종합 위험 점수 (DNN 출력)",
+     "formula": ("DNN 출력. 규칙 공식 e2(0.55×e1 + 0.20×이동 저하 "
                  "+ 0.15×누적 + 0.10×환경)를 학습한 근사값 (test MAE 0.0269)")},
 ]
 
-REP_FORMULA_DNN = ("representative = max(e1, e2). 등급은 DNN 분류기 출력이며 "
-                   "위험 등급은 규칙 게이트(규칙 e1 0.85 이상)가 담당")
+REP_FORMULA_DNN = ("representative = max(e1, e2). 등급은 학습한 모델(DNN)이 냅니다. "
+                   "다만 가장 높은 위험 등급만은 모델에 맡기지 않고, 확정 공식으로 "
+                   "계산한 위험 점수가 0.85를 넘으면 위험으로 올립니다 "
+                   "(학습 자료에 위험 사례가 없어 모델이 그 등급을 배우지 못했기 때문)")
 
 
 def _formula_tooltip(formula: str | None) -> str:
@@ -254,7 +256,7 @@ def render_model_explanation_panel(
     fatigue_state = fatigue.get("state", "-")
     comp = _score_components(row)
 
-    # [3]의 판정 값은 DNN v1 엔진 출력이 정본 — e1, e2 회귀와 분류 등급.
+    # [3]의 판정 값은 DNN 출력이 정본 (점수 e1, e2와 등급).
     # 엔진(torch, 학습 산출물)이 없는 환경에서는 규칙 공식 값으로 강등하고 안내
     from core import engine_bridge
 
@@ -296,15 +298,15 @@ def render_model_explanation_panel(
     del reason_text  # 판단 근거는 아래에서 구조화된 형태로 직접 그린다
     from scenarios.f1.whatif_panel import GRADE_CHIP_TONES, GRADE_COLORS
 
-    # 등급은 DNN 분류기 출력 (미연결 시 규칙 등급으로 강등)
+    # 등급은 DNN 출력 (미연결 시 규칙 등급으로 강등)
     risk_label = dnn_label if dnn_label is not None else str(risk.get("label", "-"))
     chip_color = GRADE_COLORS.get(risk_label, "#16734f")
     chip_bg, _chip_border = GRADE_CHIP_TONES.get(risk_label, ("#eef1e8", "#dfe6d6"))
     reason_lines: list[str] = []
     if override:
         reason_lines.append(
-            '<div class="story-item"><span>위험 게이트 발동 — 규칙 e1이 0.85 이상이라 '
-            'DNN 분류 출력 대신 위험 등급이 적용됨</span></div>'
+            '<div class="story-item"><span>확정 공식으로 계산한 위험 점수가 0.85를 넘어, '
+            '모델 판정 대신 위험 등급을 적용했습니다</span></div>'
         )
     for item in build_feature_importance(row, dto5):
         hint = item.get("hint")

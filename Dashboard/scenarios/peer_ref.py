@@ -354,18 +354,21 @@ def rank_phrase(pct: float, high_bad: bool) -> tuple[str, bool]:
     high_bad가 False인 항목(거리, 일몰 여유 등)은 값이 낮을수록 위험하므로
     경고 판정을 뒤집음. 문구는 언제나 실제 위치를 그대로 적음
 
-    표기는 "상위 N%"와 "하위 N%" 두 형태만 씀
-      예전에는 양 끝에서 "최상위", "최하위"를 썼음. "상위 0%"가 뜻이 통하지 않아
-      넣은 것이었는데, 막대를 잇따라 읽을 때 "상위 27%" 다음에 갑자기 "최상위"가
-      나오면 같은 축의 눈금이 아닌 것처럼 읽혀 헷갈림. 그래서 형태를 하나로 두고
-      숫자만 1% 아래로 내려가지 않게 함. 상위 0.2%는 상위 1% 안에 드는 값이므로
-      "상위 1%"는 사실과 어긋나지 않음
+    표기는 "값이 높은 쪽 N%"와 "값이 낮은 쪽 N%" 두 형태만 씀
+      종전에는 "상위 N%", "하위 N%"로 적었는데 오독이 확인됨 (2026-08-24).
+      심박수 117 bpm이 "상위 18%"로 나왔을 때, 상위를 등수가 좋은 쪽으로 읽어
+      "심박이 높으니 하위여야 하지 않나"는 지적이 나왔음. 값이 큰 쪽을 뜻한
+      표기였으나 상위와 하위에는 좋고 나쁨의 뜻이 붙어 읽힘.
+      그래서 크기만 가리키는 표현으로 바꿈. 좋고 나쁨은 meaning_text가 말함
+
+      숫자는 1% 아래로 내려가지 않게 함. 0.2%는 1% 안에 드는 값이므로
+      "1%"는 사실과 어긋나지 않음
     """
     upper = 100.0 - pct
     alert = (pct >= PEER_ALERT_PCT) if high_bad else (upper >= PEER_ALERT_PCT)
     if upper <= 50.0:
-        return f"상위 {max(1, int(round(upper)))}%", alert
-    return f"하위 {max(1, int(round(pct)))}%", alert
+        return f"값이 높은 쪽 {max(1, int(round(upper)))}%", alert
+    return f"값이 낮은 쪽 {max(1, int(round(pct)))}%", alert
 
 
 def meaning_text(item: dict[str, Any]) -> str:

@@ -1134,7 +1134,7 @@ _P3_ANIM_HTML = r"""<!DOCTYPE html>
     <div class="st-name">4. 등급 판정</div>
     <div class="st-row"><span class="lk">대표 위험도</span><span class="lv" id="v_rep">-</span></div>
     <div class="st-row"><span class="lk">등급</span><span class="lv" id="v_lb">-</span></div>
-    <div class="st-row"><span class="lk">판정 엔진</span><span class="lv" id="v_eng" style="color:var(--grey);font-weight:500;">-</span></div>
+    <div class="st-row"><span class="lk">판정 주체</span><span class="lv" id="v_eng" style="color:var(--grey);font-weight:500;">-</span></div>
   </div>
   <div class="station" id="st4">
     <div class="st-name">5. 앱 전송</div>
@@ -1282,8 +1282,8 @@ function tick() {
   // 등급: DNN 모드에서는 분류 confidence를 함께 표기
   $("v_lb").textContent = d.lb + (d.dc == null ? "" : " (" + Math.round(d.dc * 100) + "%)");
   $("v_eng").textContent = (d.eng === "dnn"
-    ? (d.do ? "DNN v1, 위험 게이트 발동" : "DNN v1 하이브리드")
-    : "규칙 공식 (컷 .50 / .65 / .85)");
+    ? (d.do ? "공식이 위험으로 덮음 (점수 0.85 이상)" : "학습 모델(DNN)이 판정")
+    : "확정 공식이 판정 (컷 .50 / .65 / .85)");
   $("fs").textContent = d.fs;
 
   const g = $("grade");
@@ -1306,7 +1306,7 @@ function tick() {
     // 판정 계산 표기 — DNN 모드는 추론 요약, 규칙 모드는 대입식
     let calc;
     if (d.eng === "dnn") {
-      calc = "DNN 추론 e1 " + fmtv(d.e1, 4) + ", e2 " + fmtv(d.e2, 4)
+      calc = "DNN e1 " + fmtv(d.e1, 4) + ", e2 " + fmtv(d.e2, 4)
         + " → rep " + fmtv(d.rep, 4)
         + (d.dc == null ? "" : " (confidence " + Math.round(d.dc * 100) + "%)");
     } else if (d.e1 != null && d.e2 != null && d.e2 >= d.e1 && d.mv != null && d.ac != null && d.ev != null) {
@@ -1323,7 +1323,7 @@ function tick() {
   }
   // DNN 위험 게이트 발동 순간만 로그 (매 분 반복 기록 방지)
   if (d.do && !prevOv) {
-    addLog("[" + d.m + "분] 위험 게이트 발동 — 규칙 e1이 0.85 이상, DNN 판정을 <b>위험</b>으로 오버라이드", "alert");
+    addLog("[" + d.m + "분] 확정 공식 점수가 0.85를 넘어 모델 판정을 <b>위험</b>으로 올림", "alert");
   }
   prevOv = !!d.do;
   prevLb = d.lb;
@@ -1333,7 +1333,7 @@ function tick() {
 drawChart();
 $("total").textContent = N;
 // DNN 모드면 계산 스테이션의 공식 표기를 엔진 이름으로 전환
-if (N > 0 && DATA[0].eng === "dnn") { $("v_form").textContent = "DNN v1 (MLP 회귀 + 분류)"; }
+if (N > 0 && DATA[0].eng === "dnn") { $("v_form").textContent = "DNN"; }
 const io = new IntersectionObserver((entries) => {
   entries.forEach(e => {
     if (e.isIntersecting && !timer) { restartTimer(); io.disconnect(); }
@@ -1817,7 +1817,7 @@ def _broadcast_rows(features, dto5_sequence) -> list[dict]:
             "do": 0,
         }
         if dnn is not None:
-            # [3]은 DNN 출력이 정본 — e1, e2 회귀와 분류 등급으로 교체.
+            # [3]은 DNN 출력이 정본 — 점수 e1, e2와 등급을 DNN 값으로 교체.
             # 알림(al)과 피로 상태(fs)는 파이프라인 발행 기록이라 유지
             d_e1 = _num(dnn.get("e1"), 4)
             d_e2 = _num(dnn.get("e2"), 4)
@@ -1858,9 +1858,11 @@ def render_training_progress_mockup(scenario_id: str) -> None:
     st.markdown('<div class="model-section-gap"></div>', unsafe_allow_html=True)
     render_subsection("모델 계산 과정")
     _dnn_note = (
-        ' 계산과 등급 판정 단계는 DNN v1 엔진 출력(회귀 e1, e2와 분류 등급)이며 '
-        '규칙 e1이 0.85 이상이면 위험 게이트가 발동합니다. '
-        '알림 발송은 파이프라인 발행 기록입니다.'
+        ' 3번 계산과 4번 판정 칸의 값은 학습한 모델(DNN)이 낸 것입니다. '
+        '다만 가장 높은 위험 등급만은 모델에 맡기지 않습니다. '
+        '확정 공식으로 계산한 위험 점수가 0.85를 넘으면 모델 판정을 덮고 위험으로 올립니다 '
+        '(학습 자료에 위험 사례가 없어 모델이 그 등급을 배우지 못했기 때문입니다). '
+        '5번 알림은 모델이 그때그때 내는 것이 아니라 파이프라인이 이미 발행한 기록입니다.'
         if has_dnn
         else (" (DNN 엔진 미연결 — 규칙 공식 값으로 중계 중)" if data_json else "")
     )

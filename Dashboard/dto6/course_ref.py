@@ -139,10 +139,10 @@ def course_profile(course: dict[str, Any]) -> tuple[list[float], list[float]]:
 
 @st.cache_resource(show_spinner=False)
 def _load_official() -> dict[str, Any] | None:
-    """공단 등급제 대조표 적재 (tools/build_official_ref.py 산출물)
+    """국립공원공단 등급제 대조표 적재 (tools/build_official_ref.py 산출물)
 
     파일이 없으면 None. 화면은 값이 있을 때만 대조 표기를 붙이므로
-    공단 데이터 갱신 시 전처리 재실행만으로 표기가 따라감
+    국립공원공단 데이터 갱신 시 전처리 재실행만으로 표기가 따라감
     """
     import json
 
@@ -154,13 +154,13 @@ def _load_official() -> dict[str, Any] | None:
 
 
 def official_meta() -> dict[str, Any]:
-    """공단 대조표 생성 정보 (출처, 매칭 건수, 상관)"""
+    """국립공원공단 대조표 생성 정보 (출처, 매칭 건수, 상관)"""
     data = _load_official()
     return dict(data.get("meta") or {}) if data else {}
 
 
 def official_of(course: dict[str, Any]) -> dict[str, Any] | None:
-    """코스 1건의 공단 등급제 대조값. 매칭 성립 코스만 반환
+    """코스 1건의 국립공원공단 등급제 대조값. 매칭 성립 코스만 반환
 
     반환 필드: coverage, rated_frac, official_score, official_grade,
     official_label, knps_course_names, our_grade
@@ -174,7 +174,7 @@ def official_of(course: dict[str, Any]) -> dict[str, Any] | None:
     return dict(item)
 
 
-# ── 공식 척도 코스 난이도 (공단 등급제 이식) ──────────────
+# ── 공식 척도 코스 난이도 (국립공원공단 등급제 이식) ──────────────
 
 
 @st.cache_resource(show_spinner=False)
@@ -198,8 +198,8 @@ def scale_meta() -> dict[str, Any]:
 def scale_of(course: dict[str, Any]) -> dict[str, Any] | None:
     """코스 1건의 공식 척도 값
 
-    반환 필드: scale_score (공단 척도 1~5 연속값),
-    source ("official" 공단 실측 / "estimated" 경사 기준 교정 추정),
+    반환 필드: scale_score (국립공원공단 척도 1~5 연속값),
+    source ("official" 국립공원공단 실측 / "estimated" 경사 기준 교정 추정),
     knps_slope_score, stairs_per_km (있을 때)
     """
     data = _load_scale()
@@ -210,9 +210,9 @@ def scale_of(course: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def official_touch_of(course: dict[str, Any]) -> dict[str, Any] | None:
-    """코스 1건의 공단 매칭 원자료 (매칭 미성립 포함)
+    """코스 1건의 국립공원공단 매칭 원자료 (매칭 미성립 포함)
 
-    공단 탐방로와 일부라도 겹친 코스는 coverage와 matched 여부를 담아 반환.
+    국립공원공단 탐방로와 일부라도 겹친 코스는 coverage와 matched 여부를 담아 반환.
     아예 겹치지 않은 코스는 None
     """
     data = _load_official()

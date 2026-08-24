@@ -1,7 +1,7 @@
 # DTO-6 [4] Model Explanation Panel
 # 상단 추천 결과 카드, 적합도 산출 단계, 코스별 적합도 비교를 표기
 # 가중치는 실선택 이력 학습값(choice_v1) — 근거와 CI는 spec.SCORE_WEIGHTS 주석 참조
-# 공단 등급제 대조는 [3] official_check_panel로 분리함
+# 국립공원공단 등급제 대조는 [3] official_check_panel로 분리함
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ _SCORE_FORMULA = " + ".join(
 
 
 def _rank_reason(course: dict, user: profile.UserProfile,
-                 group_position: int, group_size: int) -> str:
+                 group_position: int, group_size: int, rank: int = 0) -> str:
     """순위 사유 문장. 정렬 축(안전 여유, 선호 차, 그룹 내 종합 점수)의 판정값에서 생성"""
     load_ratio = course["load_km"] / max(1.0, user.load_capacity_km)
     time_ratio = course["est_min"] / max(1.0, user.available_min)
@@ -93,23 +93,35 @@ def _rank_reason(course: dict, user: profile.UserProfile,
     # 경력별 안전 여유 폭 (spec.safety_bounds와 동일 판정)
     load_lim, time_lim, gap_allow = spec.safety_bounds(user)
 
+    # 사유는 반드시 명사로 끝나는 구로 적음
+    #   종전에는 "위험" 같은 받침 있는 낱말에 "라서"를 붙여 "위험라서"가 됐음.
+    #   명사구로 적고 "때문에"로 맺으면 받침 유무와 무관하게 문장이 성립함
     causes = []
     if load_ratio > load_lim:
-        causes.append(f"코스 부하가 이 사용자가 감당해 온 수준의 {load_ratio:.1f}배"
-                      f"(경력 기준 허용 {load_lim:.2f}배)")
+        causes.append(f"코스 부하가 이 사용자가 감당해 온 수준의 {load_ratio:.1f}배로 "
+                      f"경력 기준 허용치 {load_lim:.2f}배 초과")
     if time_ratio > time_lim:
-        causes.append(f"예상 소요가 확보한 시간의 {time_ratio:.1f}배"
-                      f"(경력 기준 허용 {time_lim:.1f}배)")
+        causes.append(f"예상 소요가 확보한 시간의 {time_ratio:.1f}배로 "
+                      f"경력 기준 허용치 {time_lim:.1f}배 초과")
     if over > gap_allow:
-        causes.append(f"난이도가 선호보다 {int(over)}등급 높은 급경사")
+        causes.append(f"코스 난이도가 선호보다 {int(over)}등급 높아 "
+                      f"경력 기준 허용 폭 {gap_allow}등급 초과")
     sunset_remain = getattr(user, "sunset_remain_min", None)
     if sunset_remain is not None and course["est_min"] > sunset_remain:
         causes.append(
-            f"예상 소요 {course['est_min']:.0f}분이 일몰까지 남은 {max(sunset_remain, 0):.0f}분을 넘어 야간 하산 위험"
+            f"예상 소요 {course['est_min']:.0f}분이 일몰까지 남은 "
+            f"{max(sunset_remain, 0):.0f}분을 넘는 야간 하산"
         )
 
     if causes:
-        head = f"{'이고 '.join(causes)}라서, 안전을 위해 추천 순위를 뒤로 내린 코스"
+        joined = ", ".join(causes)
+        if rank == 1:
+            # 모든 코스가 안전 기준을 넘은 경우. 1위인데 뒤로 내렸다고 하면 모순이라
+            #   위험이 가장 적은 코스라는 뜻으로 적음
+            head = (f"{joined} 때문에 안전 기준을 넘었으나, 이 산의 다른 코스가 모두 "
+                    f"기준을 넘어 그중 위험이 가장 적은 코스")
+        else:
+            head = f"{joined} 때문에 안전을 위해 추천 순위를 뒤로 내린 코스"
     elif gap <= spec.DIFF_GAP_BAND and gap >= 0.5:
         direction = "어려운" if over > 0 else "쉬운"
         head = (f"선호보다 {gap:.0f}등급 {direction} 코스이나 동급 밴드"
@@ -126,6 +138,38 @@ def _rank_reason(course: dict, user: profile.UserProfile,
     return ". ".join(parts)
 
 
+def _render_sunset_notice(scored: list[dict], user: profile.UserProfile) -> None:
+    """일몰 컷에 걸린 코스가 있으면 그 사실을 표 위에 먼저 알림
+
+    늦은 오후에 조회하면 예상 소요가 일몰까지 남은 시간을 넘는 코스가 모두
+    후순위로 밀려, 설문을 어떻게 바꿔도 짧은 코스 하나만 1위로 올라옴.
+    이것은 안전 가드가 의도대로 동작한 결과이나 화면에 사유가 드러나지 않아
+    추천이 고정된 것처럼 보임. 그래서 몇 개가 왜 밀렸는지 먼저 밝힘
+    """
+    remain = getattr(user, "sunset_remain_min", None)
+    if remain is None:
+        return
+    blocked = [c for c in scored if float(c["est_min"]) > remain]
+    if not blocked:
+        return
+    remain_txt = (f"{int(remain // 60)}시간 {int(remain % 60)}분"
+                  if remain >= 60 else f"{max(int(remain), 0)}분")
+    names = ", ".join(str(c["name"]) for c in blocked)
+    st.markdown(
+        '<div class="safe-card" style="margin-bottom:14px;background:#fbf2ec">'
+        '<b style="color:#c2703d;font-size:1.02rem;font-weight:800;">'
+        '요청 시각 때문에 후순위로 밀린 코스가 있습니다</b>'
+        '<div style="margin-top:6px;color:#1f2937;font-size:.98rem;line-height:1.6">'
+        f'지금 요청 시각을 기준으로 일몰까지 {remain_txt} 남았습니다. '
+        f'예상 소요가 이 시간을 넘는 코스 {len(blocked)}개'
+        f'({escape(names)})는 어두워진 뒤에 하산하게 되므로 안전 판정에서 뒤로 갑니다. '
+        '이 상태에서는 설문 응답을 바꿔도 순위가 거의 바뀌지 않습니다. '
+        '다른 코스를 보시려면 왼쪽에서 요청 시각을 앞당겨 주십시오.'
+        '</div></div>',
+        unsafe_allow_html=True,
+    )
+
+
 def _render_score_matrix(scored: list[dict], user: profile.UserProfile) -> None:
     """코스 × 항목 점수 매트릭스와 순위 사유
 
@@ -133,6 +177,8 @@ def _render_score_matrix(scored: list[dict], user: profile.UserProfile) -> None:
     div 그리드로 그림. 머리글은 [3] 카드와 같은 연초록 알약, 몸통은
     선 없는 카드 하나. 항목별 최고값 칸만 진초록으로 강조
     """
+    _render_sunset_notice(scored, user)
+
     def group_key(c: dict):
         load_ratio = c["load_km"] / max(1.0, user.load_capacity_km)
         time_ratio = c["est_min"] / max(1.0, user.available_min)
@@ -213,7 +259,7 @@ def _render_score_matrix(scored: list[dict], user: profile.UserProfile) -> None:
             f'<div style="{cell_base};font-weight:900;color:#2e6b35">{c["score"]:.2f}</div>'
             f'<div style="{cell_base};justify-content:flex-start;color:#1f2937;'
             f'font-size:1rem;font-weight:700;line-height:1.5;text-align:left">'
-            f'{escape(_rank_reason(c, user, pos, size))}</div>'
+            f'{escape(_rank_reason(c, user, pos, size, rank))}</div>'
         )
 
     st.markdown(

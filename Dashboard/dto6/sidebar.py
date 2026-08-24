@@ -129,6 +129,21 @@ def _render_profile_picker() -> profile.UserProfile:
             key=time_key,
             step=900,
         )
+        # 고른 시각을 날짜와 요일까지 붙여 한 줄로 표기
+        #   (2026-08-24 (월) 17:14 KST). 별도 요약 상자를 두지 않고 이 자리에 둠
+        picked = st.session_state.get(time_key)
+        stamp = kst_now
+        if picked is not None:
+            stamp = kst_now.replace(hour=picked.hour, minute=picked.minute,
+                                    second=0, microsecond=0)
+        weekday = "월화수목금토일"[stamp.weekday()]
+        st.markdown(
+            '<div class="sidebar-time-box">'
+            '<div class="sidebar-time-value">'
+            f'{stamp:%Y-%m-%d} ({weekday}) {stamp:%H:%M} KST'
+            '</div></div>',
+            unsafe_allow_html=True,
+        )
 
     return profile.from_survey(
         st.session_state[exp_key],

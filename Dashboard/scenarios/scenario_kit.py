@@ -850,13 +850,22 @@ def render_peer_comparison(view: ScenarioView | None, row: pd.Series, dto5: dict
     if not items:
         return
 
+    # 제목과 설명에 모집단과 표기 뜻을 명시함 (2026-08-24 피드백 반영)
+    #   종전 순위 문구는 "상위 N%", "하위 N%"였는데 상위를 등수가 좋은 쪽으로
+    #   읽어 "심박이 높으니 하위여야 하지 않나"는 지적이 나왔음.
+    #   실제 뜻은 값의 크기이므로 peer_ref.rank_phrase를 "값이 높은 쪽 N%"로
+    #   바꾸고, 여기서도 크기와 좋고 나쁨이 다른 축임을 밝힘
+    #   검증 (50대 남성 산행 세션 49,184건): p25 87, 중앙 96, p75 107 bpm이며
+    #   117 bpm의 백분위가 81.6이라 값이 높은 쪽 18%가 실측으로 맞음
     who = built["who"] or "같은 조건"
-    title = f'{who} 중 나의 위치 ({who} 세션 {int(built["sample"]):,}건 기준)'
+    title = f'{who} 산행 세션 중 나의 위치 ({int(built["sample"]):,}건 기준)'
     st.markdown(
         (
             f'<div class="panel-subsection"><span>{escape(title)}</span></div>'
             '<div class="panel-description">'
-            '같은 연령대 및 성별 세션 안에서 이 사용자의 값이 놓인 위치입니다. '
+            '같은 연령대 및 성별의 산행 세션과 비교한 위치입니다. '
+            '높은 쪽과 낮은 쪽은 값의 크기를 뜻하며 좋고 나쁨을 뜻하지 않습니다. '
+            '항목마다 어느 쪽이 부담인지는 각 막대 아래 문장에 적었습니다. '
             '진한 구간이 가운데 50% (25~75 분위), 흰 눈금이 중앙값입니다.</div>'
             + "".join(_peer_meter(item) for item in items)
         ),

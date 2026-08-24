@@ -1,5 +1,5 @@
 # Model/engines (Rule, DNN) 연결 다리
-# 용도: [3] 패널에서 현재 분의 규칙 판정 옆에 DNN v1 판정을 대조 표시
+# 용도: [3] 패널의 점수와 등급을 DNN 출력으로 표시
 #
 # 입력 형식 주의
 #   DNN 엔진의 입력은 window 집계 피처({센서}__{통계} 102종)이고
@@ -30,12 +30,40 @@ _STATS_FROM_VALUE = ("mean", "max", "min", "last")
 _STATS_ZERO = ("std", "slope")
 
 
+def _silence_torch_watcher_warning(torch) -> None:
+    """streamlit 파일 감시기가 torch.classes 를 훑다가 내는 경고를 없앰
+
+    증상
+      터미널에 "Examining the path of torch.classes raised: RuntimeError:
+      Tried to instantiate class '__path__._path'" 가 뜸. 앱은 정상 동작하나
+      매 실행마다 트레이스백이 찍혀 실제 오류를 가림
+
+    원인 (streamlit 1.45.1 watcher/local_sources_watcher.py get_module_paths)
+      감시기가 적재된 모듈마다 경로를 뽑으려고 list(m.__path__._path) 를 시도함.
+      torch.classes 는 __getattr__ 로 사용자 정의 클래스를 찾는 프록시 모듈이라
+      __path__ 조회가 RuntimeError 를 던짐. 감시기는 AttributeError 만 조용히
+      넘기고 그 밖의 예외는 경고로 남기므로 로그가 쌓임
+
+    조치
+      __path__ 를 빈 목록으로 심어 __getattr__ 를 타지 않게 함. 그러면
+      list([]._path) 가 AttributeError 가 되어 감시기가 조용히 넘어감.
+      torch.classes 는 사용자 정의 연산자 등록용이고 우리는 쓰지 않으므로
+      추론 동작에는 영향이 없음
+    """
+    try:
+        if not isinstance(torch.classes.__dict__.get("__path__"), list):
+            torch.classes.__path__ = []
+    except Exception:
+        pass
+
+
 def dnn_ready(scenario: str = "F1") -> tuple[bool, str]:
     """DNN 엔진 사용 가능 여부와 사유 (화면 안내용)"""
     try:
         import torch  # noqa: F401
     except ImportError:
         return False, "torch 미설치 (pip install torch 후 재기동 필요)"
+    _silence_torch_watcher_warning(torch)
     pt = _ARTIFACT_DIR / f"{scenario.lower()}_dnn_v1.pt"
     if not pt.exists():
         return False, f"학습 산출물 없음 ({pt.name} — feat/model-engine-v1 merge 필요)"
@@ -122,11 +150,11 @@ RULE_VS_DNN_SUMMARY: dict[str, tuple[int, float, int, int]] = {
     "F4": (14114, 93.13, 751, 219),
 }
 
-# F1 DNN v1 test 지표 (Model/training/report_f1_dnn_v1.md, 정본 93,842행)
+# F1 DNN test 지표 (Model/training/report_f1_dnn_v1.md, 정본 93,842행)
 F1_DNN_METRICS = {
     "macro_f1": 0.8059,
     "e1_mae": 0.0152,
     "e1_corr": 0.980,
-    "note": ("4클래스 구조이나 학습셋에 위험 0건이라 위험 등급은 규칙 게이트"
-             " (rule e1 0.85 이상 오버라이드)가 담당. 데이터 수급 시 자동 복원"),
+    "note": ("4등급 구조이나 학습셋에 위험 사례가 0건이라 가장 높은 위험 등급은"
+             " 확정 공식(위험 점수 0.85 이상)이 담당. 데이터 수급 시 자동 복원"),
 }
