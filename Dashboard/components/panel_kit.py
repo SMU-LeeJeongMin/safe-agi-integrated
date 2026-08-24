@@ -1128,13 +1128,13 @@ _P3_ANIM_HTML = r"""<!DOCTYPE html>
     <div class="st-name">3. 모델 계산</div>
     <div class="st-row"><span class="lk">e1 생체</span><span class="lv" id="v_e1">-</span></div>
     <div class="st-row"><span class="lk">e2 복합</span><span class="lv" id="v_e2">-</span></div>
-    <div class="st-row"><span class="lk">공식</span><span class="lv" style="color:var(--grey);font-weight:500;">가중합</span></div>
+    <div class="st-row"><span class="lk">공식</span><span class="lv" id="v_form" style="color:var(--grey);font-weight:500;">가중합</span></div>
   </div>
   <div class="station" id="st3">
     <div class="st-name">4. 등급 판정</div>
     <div class="st-row"><span class="lk">대표 위험도</span><span class="lv" id="v_rep">-</span></div>
     <div class="st-row"><span class="lk">등급</span><span class="lv" id="v_lb">-</span></div>
-    <div class="st-row"><span class="lk">컷오프</span><span class="lv" style="color:var(--grey);font-weight:500;">.50 / .65 / .85</span></div>
+    <div class="st-row"><span class="lk">판정 엔진</span><span class="lv" id="v_eng" style="color:var(--grey);font-weight:500;">-</span></div>
   </div>
   <div class="station" id="st4">
     <div class="st-name">5. 앱 전송</div>
@@ -1156,7 +1156,7 @@ _P3_ANIM_HTML = r"""<!DOCTYPE html>
 const DATA = [{"m": 0, "hr": 71.1, "spo2": 99.0, "steps": 113, "spd": 25.7, "hrr": 0.434, "hrz": 1.94, "e1": 0.2654, "e2": 0.2215, "rep": 0.2654, "lb": "정상", "fs": "정상", "al": null}, {"m": 1, "hr": 72.5, "spo2": 99.0, "steps": 109, "spd": 26.5, "hrr": 0.442, "hrz": 1.91, "e1": 0.2688, "e2": 0.2231, "rep": 0.2688, "lb": "정상", "fs": "정상", "al": null}, {"m": 2, "hr": 75.7, "spo2": 97.0, "steps": 111, "spd": 25.3, "hrr": 0.462, "hrz": 1.8, "e1": 0.3145, "e2": 0.2519, "rep": 0.3145, "lb": "정상", "fs": "정상", "al": null}, {"m": 3, "hr": 81.3, "spo2": 98.9, "steps": 113, "spd": 24.9, "hrr": 0.496, "hrz": 1.86, "e1": 0.2943, "e2": 0.2428, "rep": 0.2943, "lb": "정상", "fs": "정상", "al": null}, {"m": 4, "hr": 79.5, "spo2": 98.3, "steps": 112, "spd": 25.2, "hrr": 0.485, "hrz": 1.85, "e1": 0.2886, "e2": 0.2403, "rep": 0.2886, "lb": "정상", "fs": "정상", "al": null}, {"m": 5, "hr": 80.8, "spo2": 98.0, "steps": 111, "spd": 25.7, "hrr": 0.493, "hrz": 1.88, "e1": 0.2933, "e2": 0.2432, "rep": 0.2933, "lb": "정상", "fs": "정상", "al": null}, {"m": 6, "hr": 81.4, "spo2": 99.0, "steps": 111, "spd": 25.0, "hrr": 0.496, "hrz": 2.14, "e1": 0.3016, "e2": 0.2502, "rep": 0.3016, "lb": "정상", "fs": "정상", "al": null}, {"m": 7, "hr": 74.5, "spo2": 99.0, "steps": 111, "spd": 25.0, "hrr": 0.454, "hrz": 1.92, "e1": 0.275, "e2": 0.237, "rep": 0.275, "lb": "정상", "fs": "정상", "al": null}, {"m": 8, "hr": 76.5, "spo2": 99.0, "steps": 112, "spd": 25.3, "hrr": 0.466, "hrz": 2.05, "e1": 0.2845, "e2": 0.2428, "rep": 0.2845, "lb": "정상", "fs": "정상", "al": null}, {"m": 9, "hr": 73.4, "spo2": 96.9, "steps": 113, "spd": 25.6, "hrr": 0.448, "hrz": 1.93, "e1": 0.3147, "e2": 0.2602, "rep": 0.3147, "lb": "정상", "fs": "정상", "al": null}, {"m": 10, "hr": 68.8, "spo2": 96.6, "steps": 109, "spd": 26.2, "hrr": 0.42, "hrz": 2.23, "e1": 0.3188, "e2": 0.2624, "rep": 0.3188, "lb": "정상", "fs": "정상", "al": null}, {"m": 11, "hr": 64.8, "spo2": 95.0, "steps": 114, "spd": 25.0, "hrr": 0.395, "hrz": 2.2, "e1": 0.3667, "e2": 0.2924, "rep": 0.3667, "lb": "정상", "fs": "정상", "al": null}, {"m": 12, "hr": 70.1, "spo2": 97.1, "steps": 109, "spd": 25.3, "hrr": 0.427, "hrz": 2.32, "e1": 0.3043, "e2": 0.2588, "rep": 0.3043, "lb": "정상", "fs": "정상", "al": null}, {"m": 13, "hr": 66.1, "spo2": 98.3, "steps": 115, "spd": 26.0, "hrr": 0.403, "hrz": 2.08, "e1": 0.2534, "e2": 0.2306, "rep": 0.2534, "lb": "정상", "fs": "정상", "al": null}, {"m": 14, "hr": 73.5, "spo2": 97.8, "steps": 110, "spd": 24.9, "hrr": 0.448, "hrz": 2.22, "e1": 0.2855, "e2": 0.2517, "rep": 0.2855, "lb": "정상", "fs": "정상", "al": null}, {"m": 15, "hr": 77.6, "spo2": 98.3, "steps": 108, "spd": 25.8, "hrr": 0.473, "hrz": 2.52, "e1": 0.2996, "e2": 0.2589, "rep": 0.2996, "lb": "정상", "fs": "정상", "al": null}, {"m": 16, "hr": 75.5, "spo2": 99.0, "steps": 112, "spd": 25.1, "hrr": 0.46, "hrz": 2.49, "e1": 0.2924, "e2": 0.2576, "rep": 0.2924, "lb": "정상", "fs": "정상", "al": null}, {"m": 17, "hr": 76.6, "spo2": 99.0, "steps": 109, "spd": 25.1, "hrr": 0.467, "hrz": 2.46, "e1": 0.2949, "e2": 0.2602, "rep": 0.2949, "lb": "정상", "fs": "정상", "al": null}, {"m": 18, "hr": 86.8, "spo2": 99.0, "steps": 110, "spd": 25.3, "hrr": 0.529, "hrz": 2.66, "e1": 0.3311, "e2": 0.281, "rep": 0.3311, "lb": "정상", "fs": "정상", "al": null}, {"m": 19, "hr": 84.5, "spo2": 98.9, "steps": 114, "spd": 25.5, "hrr": 0.515, "hrz": 2.45, "e1": 0.319, "e2": 0.2752, "rep": 0.319, "lb": "정상", "fs": "정상", "al": null}, {"m": 20, "hr": 89.6, "spo2": 96.6, "steps": 112, "spd": 26.7, "hrr": 0.546, "hrz": 2.8, "e1": 0.394, "e2": 0.3154, "rep": 0.394, "lb": "정상", "fs": "정상", "al": null}, {"m": 21, "hr": 84.9, "spo2": 99.0, "steps": 110, "spd": 25.2, "hrr": 0.517, "hrz": 2.69, "e1": 0.326, "e2": 0.282, "rep": 0.326, "lb": "정상", "fs": "정상", "al": null}, {"m": 22, "hr": 80.5, "spo2": 99.0, "steps": 113, "spd": 25.3, "hrr": 0.491, "hrz": 2.61, "e1": 0.3107, "e2": 0.2747, "rep": 0.3107, "lb": "정상", "fs": "정상", "al": null}, {"m": 23, "hr": 77.5, "spo2": 99.0, "steps": 113, "spd": 25.4, "hrr": 0.472, "hrz": 2.63, "e1": 0.3019, "e2": 0.2709, "rep": 0.3019, "lb": "정상", "fs": "정상", "al": null}, {"m": 24, "hr": 81.9, "spo2": 99.0, "steps": 110, "spd": 25.2, "hrr": 0.499, "hrz": 2.7, "e1": 0.3171, "e2": 0.2809, "rep": 0.3171, "lb": "정상", "fs": "정상", "al": null}, {"m": 25, "hr": 91.0, "spo2": 99.0, "steps": 110, "spd": 25.9, "hrr": 0.555, "hrz": 3.08, "e1": 0.3544, "e2": 0.3015, "rep": 0.3544, "lb": "정상", "fs": "정상", "al": null}, {"m": 26, "hr": 86.8, "spo2": 99.0, "steps": 112, "spd": 25.2, "hrr": 0.529, "hrz": 2.82, "e1": 0.335, "e2": 0.2932, "rep": 0.335, "lb": "정상", "fs": "정상", "al": null}, {"m": 27, "hr": 83.9, "spo2": 99.0, "steps": 109, "spd": 25.8, "hrr": 0.512, "hrz": 3.31, "e1": 0.3387, "e2": 0.2954, "rep": 0.3387, "lb": "정상", "fs": "정상", "al": null}, {"m": 28, "hr": 73.5, "spo2": 99.0, "steps": 107, "spd": 25.8, "hrr": 0.448, "hrz": 2.9, "e1": 0.2966, "e2": 0.2735, "rep": 0.2966, "lb": "정상", "fs": "정상", "al": null}, {"m": 29, "hr": 72.8, "spo2": 99.0, "steps": 114, "spd": 25.9, "hrr": 0.444, "hrz": 3.06, "e1": 0.2982, "e2": 0.2755, "rep": 0.2982, "lb": "정상", "fs": "정상", "al": null}, {"m": 30, "hr": 78.4, "spo2": 98.6, "steps": 111, "spd": 26.1, "hrr": 0.478, "hrz": 3.06, "e1": 0.3155, "e2": 0.2858, "rep": 0.3155, "lb": "정상", "fs": "정상", "al": null}, {"m": 31, "hr": 78.9, "spo2": 98.9, "steps": 111, "spd": 26.2, "hrr": 0.481, "hrz": 3.14, "e1": 0.3189, "e2": 0.2888, "rep": 0.3189, "lb": "정상", "fs": "정상", "al": null}, {"m": 32, "hr": 84.0, "spo2": 99.0, "steps": 110, "spd": 25.2, "hrr": 0.512, "hrz": 2.94, "e1": 0.3297, "e2": 0.2978, "rep": 0.3297, "lb": "정상", "fs": "정상", "al": null}, {"m": 33, "hr": 82.8, "spo2": 99.0, "steps": 113, "spd": 26.2, "hrr": 0.505, "hrz": 3.01, "e1": 0.3278, "e2": 0.2962, "rep": 0.3278, "lb": "정상", "fs": "정상", "al": null}, {"m": 34, "hr": 83.3, "spo2": 99.0, "steps": 110, "spd": 25.5, "hrr": 0.508, "hrz": 3.0, "e1": 0.329, "e2": 0.2994, "rep": 0.329, "lb": "정상", "fs": "정상", "al": null}, {"m": 35, "hr": 83.7, "spo2": 99.0, "steps": 110, "spd": 26.1, "hrr": 0.51, "hrz": 3.1, "e1": 0.3326, "e2": 0.3015, "rep": 0.3326, "lb": "정상", "fs": "정상", "al": null}, {"m": 36, "hr": 77.7, "spo2": 99.0, "steps": 116, "spd": 25.9, "hrr": 0.474, "hrz": 2.99, "e1": 0.3119, "e2": 0.2917, "rep": 0.3119, "lb": "정상", "fs": "정상", "al": null}, {"m": 37, "hr": 79.5, "spo2": 99.0, "steps": 116, "spd": 26.0, "hrr": 0.485, "hrz": 2.97, "e1": 0.3167, "e2": 0.2954, "rep": 0.3167, "lb": "정상", "fs": "정상", "al": null}, {"m": 38, "hr": 81.7, "spo2": 99.0, "steps": 111, "spd": 25.8, "hrr": 0.498, "hrz": 3.18, "e1": 0.3286, "e2": 0.3036, "rep": 0.3286, "lb": "정상", "fs": "정상", "al": null}, {"m": 39, "hr": 76.0, "spo2": 99.0, "steps": 109, "spd": 25.0, "hrr": 0.464, "hrz": 3.38, "e1": 0.3162, "e2": 0.2997, "rep": 0.3162, "lb": "정상", "fs": "정상", "al": null}, {"m": 40, "hr": 79.6, "spo2": 98.0, "steps": 110, "spd": 26.3, "hrr": 0.485, "hrz": 3.3, "e1": 0.3257, "e2": 0.3036, "rep": 0.3257, "lb": "정상", "fs": "정상", "al": null}, {"m": 41, "hr": 82.3, "spo2": 98.3, "steps": 114, "spd": 24.8, "hrr": 0.502, "hrz": 3.2, "e1": 0.331, "e2": 0.3106, "rep": 0.331, "lb": "정상", "fs": "정상", "al": null}, {"m": 42, "hr": 76.7, "spo2": 97.7, "steps": 113, "spd": 25.1, "hrr": 0.468, "hrz": 3.44, "e1": 0.3292, "e2": 0.3104, "rep": 0.3292, "lb": "정상", "fs": "정상", "al": null}, {"m": 43, "hr": 77.0, "spo2": 95.9, "steps": 115, "spd": 26.1, "hrr": 0.469, "hrz": 3.62, "e1": 0.4051, "e2": 0.3513, "rep": 0.4051, "lb": "정상", "fs": "정상", "al": null}, {"m": 44, "hr": 84.5, "spo2": 97.1, "steps": 109, "spd": 24.9, "hrr": 0.515, "hrz": 3.77, "e1": 0.3846, "e2": 0.3437, "rep": 0.3846, "lb": "정상", "fs": "정상", "al": null}, {"m": 45, "hr": 89.1, "spo2": 96.2, "steps": 107, "spd": 8.9, "hrr": 0.543, "hrz": 3.87, "e1": 0.4372, "e2": 0.4046, "rep": 0.4372, "lb": "정상", "fs": "정상", "al": null}, {"m": 46, "hr": 82.7, "spo2": 96.2, "steps": 100, "spd": 8.2, "hrr": 0.504, "hrz": 3.97, "e1": 0.4176, "e2": 0.3964, "rep": 0.4176, "lb": "정상", "fs": "정상", "al": null}, {"m": 47, "hr": 84.4, "spo2": 94.8, "steps": 95, "spd": 9.2, "hrr": 0.514, "hrz": 4.35, "e1": 0.4869, "e2": 0.4338, "rep": 0.4869, "lb": "정상", "fs": "정상", "al": null}, {"m": 48, "hr": 85.6, "spo2": 95.4, "steps": 89, "spd": 7.9, "hrr": 0.522, "hrz": 4.3, "e1": 0.4641, "e2": 0.4257, "rep": 0.4641, "lb": "정상", "fs": "정상", "al": null}, {"m": 49, "hr": 94.3, "spo2": 96.3, "steps": 87, "spd": 8.2, "hrr": 0.575, "hrz": 4.4, "e1": 0.463, "e2": 0.4276, "rep": 0.463, "lb": "정상", "fs": "정상", "al": null}, {"m": 50, "hr": 94.9, "spo2": 96.8, "steps": 79, "spd": 7.9, "hrr": 0.579, "hrz": 4.33, "e1": 0.443, "e2": 0.427, "rep": 0.443, "lb": "정상", "fs": "정상", "al": null}, {"m": 51, "hr": 94.0, "spo2": 96.7, "steps": 78, "spd": 6.9, "hrr": 0.573, "hrz": 4.59, "e1": 0.4498, "e2": 0.4351, "rep": 0.4498, "lb": "정상", "fs": "정상", "al": null}, {"m": 52, "hr": 89.3, "spo2": 97.1, "steps": 74, "spd": 9.0, "hrr": 0.544, "hrz": 4.66, "e1": 0.4228, "e2": 0.4221, "rep": 0.4228, "lb": "정상", "fs": "정상", "al": null}, {"m": 53, "hr": 89.2, "spo2": 97.7, "steps": 66, "spd": 9.2, "hrr": 0.544, "hrz": 4.94, "e1": 0.4049, "e2": 0.4227, "rep": 0.4227, "lb": "정상", "fs": "정상", "al": null}, {"m": 54, "hr": 86.6, "spo2": 97.7, "steps": 65, "spd": 8.5, "hrr": 0.528, "hrz": 4.89, "e1": 0.397, "e2": 0.4218, "rep": 0.4218, "lb": "정상", "fs": "정상", "al": null}, {"m": 55, "hr": 88.3, "spo2": 96.5, "steps": 58, "spd": 8.9, "hrr": 0.539, "hrz": 5.09, "e1": 0.4518, "e2": 0.4605, "rep": 0.4605, "lb": "정상", "fs": "정상", "al": null}, {"m": 56, "hr": 88.2, "spo2": 98.7, "steps": 57, "spd": 8.9, "hrr": 0.538, "hrz": 5.04, "e1": 0.3949, "e2": 0.4307, "rep": 0.4307, "lb": "정상", "fs": "정상", "al": null}, {"m": 57, "hr": 93.8, "spo2": 99.0, "steps": 46, "spd": 8.7, "hrr": 0.572, "hrz": 5.41, "e1": 0.4211, "e2": 0.459, "rep": 0.459, "lb": "정상", "fs": "정상", "al": null}, {"m": 58, "hr": 99.1, "spo2": 97.5, "steps": 44, "spd": 8.1, "hrr": 0.605, "hrz": 5.43, "e1": 0.4549, "e2": 0.4828, "rep": 0.4828, "lb": "정상", "fs": "정상", "al": null}, {"m": 59, "hr": 105.7, "spo2": 97.8, "steps": 40, "spd": 8.5, "hrr": 0.644, "hrz": 5.92, "e1": 0.4763, "e2": 0.4993, "rep": 0.4993, "lb": "정상", "fs": "정상", "al": null}, {"m": 60, "hr": 103.1, "spo2": 98.7, "steps": 37, "spd": 8.3, "hrr": 0.629, "hrz": 6.11, "e1": 0.4671, "e2": 0.4996, "rep": 0.4996, "lb": "정상", "fs": "정상", "al": null}, {"m": 61, "hr": 106.5, "spo2": 98.8, "steps": 28, "spd": 8.0, "hrr": 0.649, "hrz": 6.19, "e1": 0.4794, "e2": 0.5182, "rep": 0.5182, "lb": "주의", "fs": "정상", "al": null}, {"m": 62, "hr": 98.9, "spo2": 99.0, "steps": 27, "spd": 7.9, "hrr": 0.603, "hrz": 6.04, "e1": 0.4526, "e2": 0.5061, "rep": 0.5061, "lb": "주의", "fs": "정상", "al": null}, {"m": 63, "hr": 94.9, "spo2": 99.0, "steps": 20, "spd": 8.5, "hrr": 0.579, "hrz": 6.35, "e1": 0.4483, "e2": 0.5114, "rep": 0.5114, "lb": "주의", "fs": "정상", "al": null}, {"m": 64, "hr": 100.6, "spo2": 99.0, "steps": 19, "spd": 8.6, "hrr": 0.614, "hrz": 6.51, "e1": 0.4697, "e2": 0.5256, "rep": 0.5256, "lb": "주의", "fs": "정상", "al": null}, {"m": 65, "hr": 109.4, "spo2": 99.0, "steps": 12, "spd": 8.8, "hrr": 0.667, "hrz": 6.76, "e1": 0.5026, "e2": 0.5524, "rep": 0.5524, "lb": "주의", "fs": "정상", "al": null}, {"m": 66, "hr": 104.6, "spo2": 98.5, "steps": 12, "spd": 9.4, "hrr": 0.638, "hrz": 6.79, "e1": 0.4888, "e2": 0.5442, "rep": 0.5442, "lb": "주의", "fs": "정상", "al": null}, {"m": 67, "hr": 110.3, "spo2": 96.6, "steps": 9, "spd": 8.7, "hrr": 0.673, "hrz": 6.89, "e1": 0.5629, "e2": 0.5905, "rep": 0.5905, "lb": "주의", "fs": "정상", "al": null}, {"m": 68, "hr": 118.1, "spo2": 95.9, "steps": 14, "spd": 8.0, "hrr": 0.72, "hrz": 6.84, "e1": 0.6108, "e2": 0.6144, "rep": 0.6144, "lb": "주의", "fs": "정상", "al": null}, {"m": 69, "hr": 118.1, "spo2": 96.7, "steps": 10, "spd": 8.3, "hrr": 0.72, "hrz": 6.91, "e1": 0.5829, "e2": 0.6037, "rep": 0.6037, "lb": "주의", "fs": "정상", "al": null}, {"m": 70, "hr": 118.1, "spo2": 97.3, "steps": 14, "spd": 7.0, "hrr": 0.72, "hrz": 7.25, "e1": 0.5668, "e2": 0.5944, "rep": 0.5944, "lb": "주의", "fs": "정상", "al": null}, {"m": 71, "hr": 118.1, "spo2": 96.7, "steps": 11, "spd": 8.1, "hrr": 0.72, "hrz": 7.1, "e1": 0.5849, "e2": 0.6068, "rep": 0.6068, "lb": "주의", "fs": "정상", "al": null}, {"m": 72, "hr": 115.4, "spo2": 98.5, "steps": 8, "spd": 8.2, "hrr": 0.704, "hrz": 7.17, "e1": 0.531, "e2": 0.5819, "rep": 0.5819, "lb": "주의", "fs": "정상", "al": null}, {"m": 73, "hr": 118.1, "spo2": 97.8, "steps": 12, "spd": 8.7, "hrr": 0.72, "hrz": 7.32, "e1": 0.5492, "e2": 0.588, "rep": 0.588, "lb": "주의", "fs": "정상", "al": null}, {"m": 74, "hr": 118.1, "spo2": 98.5, "steps": 12, "spd": 8.9, "hrr": 0.72, "hrz": 7.39, "e1": 0.5446, "e2": 0.5856, "rep": 0.5856, "lb": "주의", "fs": "정상", "al": null}, {"m": 75, "hr": 118.1, "spo2": 98.5, "steps": 10, "spd": 8.9, "hrr": 0.72, "hrz": 7.31, "e1": 0.5427, "e2": 0.5886, "rep": 0.5886, "lb": "주의", "fs": "정상", "al": null}, {"m": 76, "hr": 118.1, "spo2": 99.0, "steps": 13, "spd": 7.9, "hrr": 0.72, "hrz": 7.51, "e1": 0.5477, "e2": 0.5909, "rep": 0.5909, "lb": "주의", "fs": "정상", "al": null}, {"m": 77, "hr": 118.1, "spo2": 98.8, "steps": 11, "spd": 8.4, "hrr": 0.72, "hrz": 7.98, "e1": 0.5596, "e2": 0.5997, "rep": 0.5997, "lb": "주의", "fs": "정상", "al": null}, {"m": 78, "hr": 118.1, "spo2": 98.0, "steps": 10, "spd": 8.3, "hrr": 0.72, "hrz": 7.72, "e1": 0.553, "e2": 0.5986, "rep": 0.5986, "lb": "주의", "fs": "정상", "al": null}, {"m": 79, "hr": 118.1, "spo2": 98.0, "steps": 12, "spd": 9.1, "hrr": 0.72, "hrz": 7.48, "e1": 0.5471, "e2": 0.593, "rep": 0.593, "lb": "주의", "fs": "정상", "al": null}, {"m": 80, "hr": 118.1, "spo2": 95.8, "steps": 9, "spd": 7.8, "hrr": 0.72, "hrz": 7.94, "e1": 0.6421, "e2": 0.6528, "rep": 0.6528, "lb": "경고", "fs": "휴식 권고", "al": "잠시 쉬어가세요"}, {"m": 81, "hr": 111.7, "spo2": 97.2, "steps": 10, "spd": 8.5, "hrr": 0.681, "hrz": 7.72, "e1": 0.5633, "e2": 0.6079, "rep": 0.6079, "lb": "주의", "fs": "정상", "al": null}, {"m": 82, "hr": 117.8, "spo2": 97.9, "steps": 12, "spd": 7.3, "hrr": 0.718, "hrz": 7.74, "e1": 0.5573, "e2": 0.6063, "rep": 0.6063, "lb": "주의", "fs": "정상", "al": null}, {"m": 83, "hr": 118.1, "spo2": 99.0, "steps": 9, "spd": 8.8, "hrr": 0.72, "hrz": 7.77, "e1": 0.5544, "e2": 0.6061, "rep": 0.6061, "lb": "주의", "fs": "정상", "al": null}, {"m": 84, "hr": 118.1, "spo2": 99.0, "steps": 16, "spd": 9.0, "hrr": 0.72, "hrz": 7.81, "e1": 0.5552, "e2": 0.6, "rep": 0.6, "lb": "주의", "fs": "정상", "al": null}, {"m": 85, "hr": 118.1, "spo2": 97.8, "steps": 11, "spd": 8.7, "hrr": 0.72, "hrz": 7.81, "e1": 0.5609, "e2": 0.6103, "rep": 0.6103, "lb": "주의", "fs": "정상", "al": null}, {"m": 86, "hr": 116.3, "spo2": 97.6, "steps": 13, "spd": 8.6, "hrr": 0.709, "hrz": 7.8, "e1": 0.564, "e2": 0.6116, "rep": 0.6116, "lb": "주의", "fs": "정상", "al": null}, {"m": 87, "hr": 109.3, "spo2": 96.9, "steps": 10, "spd": 8.0, "hrr": 0.666, "hrz": 7.73, "e1": 0.567, "e2": 0.6182, "rep": 0.6182, "lb": "주의", "fs": "정상", "al": null}, {"m": 88, "hr": 117.2, "spo2": 95.5, "steps": 9, "spd": 8.7, "hrr": 0.715, "hrz": 7.79, "e1": 0.646, "e2": 0.6629, "rep": 0.6629, "lb": "경고", "fs": "휴식 권고", "al": "잠시 쉬어가세요"}, {"m": 89, "hr": 118.1, "spo2": 97.5, "steps": 12, "spd": 7.8, "hrr": 0.72, "hrz": 7.69, "e1": 0.5728, "e2": 0.6226, "rep": 0.6226, "lb": "주의", "fs": "정상", "al": null}, {"m": 90, "hr": 118.1, "spo2": 99.0, "steps": 13, "spd": 4.5, "hrr": 0.72, "hrz": 7.96, "e1": 0.559, "e2": 0.6216, "rep": 0.6216, "lb": "주의", "fs": "정상", "al": null}, {"m": 91, "hr": 118.1, "spo2": 99.0, "steps": 28, "spd": 4.4, "hrr": 0.72, "hrz": 7.62, "e1": 0.5505, "e2": 0.6016, "rep": 0.6016, "lb": "주의", "fs": "정상", "al": null}, {"m": 92, "hr": 118.1, "spo2": 99.0, "steps": 28, "spd": 4.5, "hrr": 0.72, "hrz": 7.56, "e1": 0.549, "e2": 0.6013, "rep": 0.6013, "lb": "주의", "fs": "정상", "al": null}, {"m": 93, "hr": 118.1, "spo2": 99.0, "steps": 29, "spd": 4.8, "hrr": 0.72, "hrz": 7.52, "e1": 0.5481, "e2": 0.6006, "rep": 0.6006, "lb": "주의", "fs": "정상", "al": null}, {"m": 94, "hr": 118.1, "spo2": 98.6, "steps": 30, "spd": 4.4, "hrr": 0.72, "hrz": 7.3, "e1": 0.5425, "e2": 0.5988, "rep": 0.5988, "lb": "주의", "fs": "정상", "al": null}, {"m": 95, "hr": 118.1, "spo2": 97.6, "steps": 30, "spd": 4.0, "hrr": 0.72, "hrz": 7.24, "e1": 0.5556, "e2": 0.6072, "rep": 0.6072, "lb": "주의", "fs": "정상", "al": null}, {"m": 96, "hr": 118.1, "spo2": 98.2, "steps": 27, "spd": 5.4, "hrr": 0.72, "hrz": 7.11, "e1": 0.5377, "e2": 0.5994, "rep": 0.5994, "lb": "주의", "fs": "정상", "al": null}, {"m": 97, "hr": 114.9, "spo2": 97.4, "steps": 30, "spd": 3.6, "hrr": 0.701, "hrz": 6.97, "e1": 0.5464, "e2": 0.6058, "rep": 0.6058, "lb": "주의", "fs": "정상", "al": null}, {"m": 98, "hr": 118.1, "spo2": 97.2, "steps": 28, "spd": 4.3, "hrr": 0.72, "hrz": 6.87, "e1": 0.5623, "e2": 0.6168, "rep": 0.6168, "lb": "주의", "fs": "정상", "al": null}, {"m": 99, "hr": 118.1, "spo2": 98.0, "steps": 30, "spd": 5.0, "hrr": 0.72, "hrz": 6.84, "e1": 0.5311, "e2": 0.5973, "rep": 0.5973, "lb": "주의", "fs": "정상", "al": null}, {"m": 100, "hr": 118.1, "spo2": 95.6, "steps": 32, "spd": 4.2, "hrr": 0.72, "hrz": 6.85, "e1": 0.622, "e2": 0.6479, "rep": 0.6479, "lb": "주의", "fs": "정상", "al": null}, {"m": 101, "hr": 118.1, "spo2": 96.2, "steps": 33, "spd": 4.5, "hrr": 0.72, "hrz": 6.63, "e1": 0.5949, "e2": 0.633, "rep": 0.633, "lb": "주의", "fs": "정상", "al": null}, {"m": 102, "hr": 118.1, "spo2": 98.6, "steps": 27, "spd": 2.9, "hrr": 0.72, "hrz": 6.26, "e1": 0.5166, "e2": 0.6004, "rep": 0.6004, "lb": "주의", "fs": "정상", "al": null}, {"m": 103, "hr": 115.9, "spo2": 99.0, "steps": 31, "spd": 4.9, "hrr": 0.707, "hrz": 6.28, "e1": 0.5105, "e2": 0.5905, "rep": 0.5905, "lb": "주의", "fs": "정상", "al": null}, {"m": 104, "hr": 115.7, "spo2": 98.6, "steps": 27, "spd": 4.2, "hrr": 0.705, "hrz": 5.93, "e1": 0.5009, "e2": 0.5915, "rep": 0.5915, "lb": "주의", "fs": "정상", "al": null}, {"m": 105, "hr": 114.4, "spo2": 98.2, "steps": 29, "spd": 4.4, "hrr": 0.698, "hrz": 5.88, "e1": 0.4958, "e2": 0.5881, "rep": 0.5881, "lb": "주의", "fs": "정상", "al": null}, {"m": 106, "hr": 116.9, "spo2": 96.9, "steps": 28, "spd": 4.7, "hrr": 0.713, "hrz": 6.08, "e1": 0.5495, "e2": 0.6188, "rep": 0.6188, "lb": "주의", "fs": "정상", "al": null}, {"m": 107, "hr": 118.1, "spo2": 95.8, "steps": 29, "spd": 4.6, "hrr": 0.72, "hrz": 5.63, "e1": 0.582, "e2": 0.6367, "rep": 0.6367, "lb": "주의", "fs": "정상", "al": null}, {"m": 108, "hr": 118.1, "spo2": 96.9, "steps": 28, "spd": 4.7, "hrr": 0.72, "hrz": 5.58, "e1": 0.5404, "e2": 0.617, "rep": 0.617, "lb": "주의", "fs": "정상", "al": null}, {"m": 109, "hr": 112.8, "spo2": 99.0, "steps": 27, "spd": 4.4, "hrr": 0.688, "hrz": 5.39, "e1": 0.4787, "e2": 0.5857, "rep": 0.5857, "lb": "주의", "fs": "정상", "al": null}, {"m": 110, "hr": 109.8, "spo2": 99.0, "steps": 21, "spd": 3.7, "hrr": 0.669, "hrz": 5.23, "e1": 0.4655, "e2": 0.5875, "rep": 0.5875, "lb": "주의", "fs": "정상", "al": null}, {"m": 111, "hr": 105.9, "spo2": 98.2, "steps": 22, "spd": 4.0, "hrr": 0.645, "hrz": 5.02, "e1": 0.4482, "e2": 0.5771, "rep": 0.5771, "lb": "주의", "fs": "정상", "al": null}, {"m": 112, "hr": 107.1, "spo2": 96.5, "steps": 23, "spd": 3.3, "hrr": 0.653, "hrz": 4.96, "e1": 0.5056, "e2": 0.6109, "rep": 0.6109, "lb": "주의", "fs": "정상", "al": null}, {"m": 113, "hr": 111.4, "spo2": 95.4, "steps": 25, "spd": 3.3, "hrr": 0.679, "hrz": 5.0, "e1": 0.5603, "e2": 0.6399, "rep": 0.6399, "lb": "주의", "fs": "정상", "al": null}, {"m": 114, "hr": 113.2, "spo2": 95.6, "steps": 26, "spd": 3.7, "hrr": 0.69, "hrz": 4.9, "e1": 0.5564, "e2": 0.6374, "rep": 0.6374, "lb": "주의", "fs": "정상", "al": null}, {"m": 115, "hr": 114.6, "spo2": 95.0, "steps": 25, "spd": 2.8, "hrr": 0.699, "hrz": 5.0, "e1": 0.5855, "e2": 0.6575, "rep": 0.6575, "lb": "경고", "fs": "휴식 권고", "al": "잠시 쉬어가세요"}];
 const N = DATA.length;
 const $ = (id) => document.getElementById(id);
-let idx = -1, timer = null, paused = false, speed = 1, alcount = 0, prevLb = null, lastAlertIdx = -99;
+let idx = -1, timer = null, paused = false, speed = 1, alcount = 0, prevLb = null, lastAlertIdx = -99, prevOv = false;
 const BASE_MS = 1000;  // 1배속 = 1분당 1초
 // 배속별 1분 간격: 0.5배속 2초, 1배속 1초, 2배속 0.5초, 3배속 0.333초
 const alertsAt = [];
@@ -1259,7 +1259,7 @@ function tick() {
     clearInterval(timer);
     // 리셋은 재시작 시점에 수행 (마지막 분 표시를 유지한 채 3초 정지)
     setTimeout(() => {
-      idx = -1; alcount = 0; alertsAt.length = 0; prevLb = null; lastAlertIdx = -99;
+      idx = -1; alcount = 0; alertsAt.length = 0; prevLb = null; lastAlertIdx = -99; prevOv = false;
       $("v_alcount").textContent = "0"; $("v_alert").textContent = "대기";
       $("log").innerHTML = "";
       restartTimer();
@@ -1272,13 +1272,18 @@ function tick() {
   $("v_hr").textContent = fmtv(d.hr, 1);
   $("v_spo2").textContent = fmtv(d.spo2, 1);
   $("v_move").textContent = (d.steps == null ? "-" : d.steps + "보, " + fmtv(d.spd, 0) + " m/min");
-  $("v_hrr").textContent = (d.hrr == null ? "-" : clip(d.hrr).toFixed(2));
-  $("v_sdrop").textContent = (d.spo2 == null ? "-" : clip((98 - d.spo2) / 8).toFixed(2));
-  $("v_hrz").textContent = (d.hrz == null ? "-" : clip(d.hrz / 8).toFixed(2));
+  // 기준점 공식으로 계산된 파이썬 값(b1~b3)을 그대로 표시 (재계산 금지 — 공식 이원화 방지)
+  $("v_hrr").textContent = (d.b1 == null ? "-" : clip(d.b1).toFixed(2));
+  $("v_sdrop").textContent = (d.b2 == null ? "-" : clip(d.b2).toFixed(2));
+  $("v_hrz").textContent = (d.b3 == null ? "-" : clip(d.b3).toFixed(2));
   $("v_e1").textContent = fmtv(d.e1, 4);
   $("v_e2").textContent = fmtv(d.e2, 4);
   $("v_rep").textContent = fmtv(d.rep, 4);
-  $("v_lb").textContent = d.lb;
+  // 등급: DNN 모드에서는 분류 confidence를 함께 표기
+  $("v_lb").textContent = d.lb + (d.dc == null ? "" : " (" + Math.round(d.dc * 100) + "%)");
+  $("v_eng").textContent = (d.eng === "dnn"
+    ? (d.do ? "DNN v1, 위험 게이트 발동" : "DNN v1 하이브리드")
+    : "규칙 공식 (컷 .50 / .65 / .85)");
   $("fs").textContent = d.fs;
 
   const g = $("grade");
@@ -1298,9 +1303,13 @@ function tick() {
   if (prevLb !== null && d.lb !== prevLb) {
     addLog("[" + d.m + "분] 등급 변경: " + prevLb + " → <b>" + d.lb + "</b> (대표 위험도 " + d.rep.toFixed(4) + ")", "event");
   } else if (d.m % 5 === 0 || idx === 0) {
-    // 대표가 된 점수(e1 또는 e2)의 계산식에 현재 값을 대입해 표기
+    // 판정 계산 표기 — DNN 모드는 추론 요약, 규칙 모드는 대입식
     let calc;
-    if (d.e1 != null && d.e2 != null && d.e2 >= d.e1 && d.mv != null && d.ac != null && d.ev != null) {
+    if (d.eng === "dnn") {
+      calc = "DNN 추론 e1 " + fmtv(d.e1, 4) + ", e2 " + fmtv(d.e2, 4)
+        + " → rep " + fmtv(d.rep, 4)
+        + (d.dc == null ? "" : " (confidence " + Math.round(d.dc * 100) + "%)");
+    } else if (d.e1 != null && d.e2 != null && d.e2 >= d.e1 && d.mv != null && d.ac != null && d.ev != null) {
       calc = "representative(e2) = 0.55×" + fmtv(d.e1, 2) + " + 0.20×" + fmtv(d.mv, 2)
         + " + 0.15×" + fmtv(d.ac, 2) + " + 0.10×" + fmtv(d.ev, 2)
         + " → " + fmtv(d.rep, 4);
@@ -1312,12 +1321,19 @@ function tick() {
     }
     addLog("[" + d.m + "분] " + calc + " → " + d.lb);
   }
+  // DNN 위험 게이트 발동 순간만 로그 (매 분 반복 기록 방지)
+  if (d.do && !prevOv) {
+    addLog("[" + d.m + "분] 위험 게이트 발동 — 규칙 e1이 0.85 이상, DNN 판정을 <b>위험</b>으로 오버라이드", "alert");
+  }
+  prevOv = !!d.do;
   prevLb = d.lb;
   drawChart();
 }
 
 drawChart();
 $("total").textContent = N;
+// DNN 모드면 계산 스테이션의 공식 표기를 엔진 이름으로 전환
+if (N > 0 && DATA[0].eng === "dnn") { $("v_form").textContent = "DNN v1 (MLP 회귀 + 분류)"; }
 const io = new IntersectionObserver((entries) => {
   entries.forEach(e => {
     if (e.isIntersecting && !timer) { restartTimer(); io.disconnect(); }
@@ -1710,7 +1726,19 @@ window.addEventListener("load", fitFrame);
 
 
 def _broadcast_rows(features, dto5_sequence) -> list[dict]:
-    """현재 세션의 분 단위 실데이터를 중계용 행 목록으로 변환 (열 부재 시 None)"""
+    """현재 세션의 분 단위 실데이터를 중계용 행 목록으로 변환 (열 부재 시 None)
+
+    DNN 엔진(Model/engines)이 사용 가능하면 분마다 DNN 판정도 함께 실음
+    (dl = DNN 등급, dc = confidence, do = 위험 게이트 발동). 엔진이 없으면
+    해당 키가 빠지고 위젯은 규칙 판정만 중계함 (기존 동작과 동일)
+    """
+    # 세션 전체 DNN 판정 (엔진 미설치, 실패 시 None — 중계는 그대로 진행)
+    try:
+        from core import engine_bridge
+        dnn_results = engine_bridge.predict_session(features, "F1")
+    except Exception:
+        dnn_results = None
+
     rows: list[dict] = []
 
     def _num(value, digits):
@@ -1737,11 +1765,18 @@ def _broadcast_rows(features, dto5_sequence) -> list[dict]:
             return None if v is None else max(0.0, min(1.0, v))
 
         # e1, e2 대입식 표기용 구성 요소 (f1_model.compute_e1_e2와 동일 정규화)
-        hrr_c = _clip01(_num(r.get("hr_ratio_maxhr"), 3))
+        # 11차 확정(안 2) — 두 심박 축은 기준점 위 초과분만 잼 (f1_model과 동일식).
+        # 화면 대입식이 모델과 다른 공식이면 표시 e1과 구성 요소가 어긋남
+        from Model.f1_model import RATIO_CEILING, RATIO_HIKE_FLOOR, Z_BASE, Z_MAX
+        hrr_v = _num(r.get("hr_ratio_maxhr"), 3)
+        hrr_c = (_clip01(round((hrr_v - RATIO_HIKE_FLOOR)
+                               / (RATIO_CEILING - RATIO_HIKE_FLOOR), 2))
+                 if hrr_v is not None else None)
         spo2_v = _num(r.get("spo2_min_pct"), 1)
         sdrop_c = _clip01(round((98 - spo2_v) / 8, 2)) if spo2_v is not None else None
         hrz_v = _num(r.get("hr_z_personal"), 2)
-        hrz_c = _clip01(round(hrz_v / 8, 2)) if hrz_v is not None else None
+        hrz_c = (_clip01(round((hrz_v - Z_BASE) / (Z_MAX - Z_BASE), 2))
+                 if hrz_v is not None else None)
         spd_v = _num(r.get("speed_mean_mpm"), 1)
         move_c = None
         if steps is not None and spd_v is not None:
@@ -1757,7 +1792,11 @@ def _broadcast_rows(features, dto5_sequence) -> list[dict]:
             heat_n = max(0.0, min(1.0, (heat_v - 28) / 10))
             env_c = round(0.6 * heat_n + 0.4 * max(0.0, min(1.0, acc_prior)), 2)
 
-        rows.append({
+        # 이번 분의 DNN 판정 (엔진 없으면 None — 규칙 값으로 강등 표시)
+        dnn = (dnn_results[i]
+               if dnn_results is not None and i < len(dnn_results) else None)
+
+        item = {
             "b1": hrr_c, "b2": sdrop_c, "b3": hrz_c,
             "mv": move_c, "ac": accu_c, "ev": env_c,
             "m": int(_num(r.get("minute_idx"), 0) if _num(r.get("minute_idx"), 0) is not None else i),
@@ -1773,7 +1812,25 @@ def _broadcast_rows(features, dto5_sequence) -> list[dict]:
             "lb": str(risk.get("label") or "-"),
             "fs": str(fatigue.get("state") or "-"),
             "al": alert_title,
-        })
+            "eng": "rule",
+            "dc": None,
+            "do": 0,
+        }
+        if dnn is not None:
+            # [3]은 DNN 출력이 정본 — e1, e2 회귀와 분류 등급으로 교체.
+            # 알림(al)과 피로 상태(fs)는 파이프라인 발행 기록이라 유지
+            d_e1 = _num(dnn.get("e1"), 4)
+            d_e2 = _num(dnn.get("e2"), 4)
+            item.update({
+                "e1": d_e1,
+                "e2": d_e2,
+                "rep": max(d_e1 or 0.0, d_e2 or 0.0),
+                "lb": str(dnn.get("risk_level") or item["lb"]),
+                "eng": "dnn",
+                "dc": _num(dnn.get("confidence"), 2),
+                "do": (1 if dnn.get("rule_override") else 0),
+            })
+        rows.append(item)
     return rows
 
 
@@ -1784,10 +1841,13 @@ def render_training_progress_mockup(scenario_id: str) -> None:
     # 페이지 렌더러가 담아 둔 현재 세션 데이터 (세션 변경 시 함께 갱신)
     feed = st.session_state.get("_broadcast_feed")
     data_json = None
+    has_dnn = False
     if feed is not None:
         features, dto5_sequence = feed
         if features is not None and len(features) > 0:
-            data_json = json.dumps(_broadcast_rows(features, dto5_sequence), ensure_ascii=False)
+            rows = _broadcast_rows(features, dto5_sequence)
+            has_dnn = any(r.get("eng") == "dnn" for r in rows)
+            data_json = json.dumps(rows, ensure_ascii=False)
 
     html = _P3_ANIM_HTML
     if data_json:
@@ -1797,10 +1857,18 @@ def render_training_progress_mockup(scenario_id: str) -> None:
 
     st.markdown('<div class="model-section-gap"></div>', unsafe_allow_html=True)
     render_subsection("모델 계산 과정")
+    _dnn_note = (
+        ' 계산과 등급 판정 단계는 DNN v1 엔진 출력(회귀 e1, e2와 분류 등급)이며 '
+        '규칙 e1이 0.85 이상이면 위험 게이트가 발동합니다. '
+        '알림 발송은 파이프라인 발행 기록입니다.'
+        if has_dnn
+        else (" (DNN 엔진 미연결 — 규칙 공식 값으로 중계 중)" if data_json else "")
+    )
     st.markdown(
         (
             '<div class="panel-description">'
             '선택한 세션의 실제 데이터가 분 단위로 모델을 통과하는 전 과정을 중계합니다.'
+            f'{_dnn_note}'
             '</div>'
         ),
         unsafe_allow_html=True,

@@ -135,6 +135,20 @@ MODEL_STAGES = [
 
 REP_FORMULA = "representative = max(e1_biometric, e2_combined)"
 
+# DNN 모드용 카드 문구 — 값의 출처가 회귀 출력임을 명시
+#   (규칙 공식은 학습 라벨의 원천이라 툴팁에 함께 표기)
+MODEL_STAGES_DNN = [
+    {"name": "e1_biometric", "desc": "생체 신호 위험 점수 (DNN v1 회귀 출력)",
+     "formula": ("DNN v1 회귀 — 규칙 공식 e1(0.5×심박 부담 + 0.3×SpO2 저하 "
+                 "+ 0.2×개인 편차)을 학습한 근사값 (test MAE 0.0152, 상관 0.980)")},
+    {"name": "e2_combined", "desc": "종합 위험 점수 (DNN v1 회귀 출력)",
+     "formula": ("DNN v1 회귀 — 규칙 공식 e2(0.55×e1 + 0.20×이동 저하 "
+                 "+ 0.15×누적 + 0.10×환경)를 학습한 근사값 (test MAE 0.0269)")},
+]
+
+REP_FORMULA_DNN = ("representative = max(e1, e2). 등급은 DNN 분류기 출력이며 "
+                   "위험 등급은 규칙 게이트(규칙 e1 0.85 이상)가 담당")
+
 
 def _formula_tooltip(formula: str | None) -> str:
     """제목 옆 i 아이콘에 원본 계산식(대입값 없음)을 표시하는 툴팁 HTML"""
@@ -147,13 +161,16 @@ def _formula_tooltip(formula: str | None) -> str:
     )
 
 
-def _render_model_cards(values: dict[str, float], rep: float) -> None:
+def _render_model_cards(values: dict[str, float], rep: float,
+                        stages: list[dict] | None = None,
+                        rep_formula: str | None = None) -> None:
     """모델 단계들을 카드 행으로 표현한다. 마지막 대표값 카드만 초록으로 강조.
 
     모델 추가 시 MODEL_STAGES에 항목 하나만 추가하면 열이 늘어난다.
+    stages, rep_formula를 주면 카드 문구를 바꿔 쓸 수 있다 (DNN 모드)
     """
     cards: list[str] = []
-    for stage in MODEL_STAGES:
+    for stage in (stages or MODEL_STAGES):
         value = values.get(stage["name"], 0.0)
         cards.append(
             '<div class="model3-card">'
@@ -164,7 +181,7 @@ def _render_model_cards(values: dict[str, float], rep: float) -> None:
         )
     cards.append(
         '<div class="model3-card highlight">'
-        f'<div class="model3-name">representative{_formula_tooltip(REP_FORMULA)}</div>'
+        f'<div class="model3-name">representative{_formula_tooltip(rep_formula or REP_FORMULA)}</div>'
         f'<div class="model3-value">{rep:.4f}</div>'
         '<div class="model3-desc">e1과 e2 중 더 큰 값을 대표 위험도로 사용</div>'
         '</div>'
@@ -234,13 +251,38 @@ def render_model_explanation_panel(
 
     risk = dto5.get("risk", {})
     fatigue = dto5.get("fatigue", {})
-    e1 = to_float(risk.get("e1_biometric"))
-    e2 = to_float(risk.get("e2_combined"))
-    rep = to_float(risk.get("representative"))
     fatigue_state = fatigue.get("state", "-")
     comp = _score_components(row)
 
-    _render_model_cards({"e1_biometric": e1, "e2_combined": e2}, rep)
+    # [3]의 판정 값은 DNN v1 엔진 출력이 정본 — e1, e2 회귀와 분류 등급.
+    # 엔진(torch, 학습 산출물)이 없는 환경에서는 규칙 공식 값으로 강등하고 안내
+    from core import engine_bridge
+
+    dnn = engine_bridge.predict_minute(row, "F1")
+    if dnn is not None:
+        e1 = to_float(dnn.get("e1"))
+        e2 = to_float(dnn.get("e2"))
+        rep = max(e1, e2)
+        dnn_label = str(dnn.get("risk_level", "-"))
+        confidence = to_float(dnn.get("confidence"))
+        override = bool(dnn.get("rule_override"))
+    else:
+        e1 = to_float(risk.get("e1_biometric"))
+        e2 = to_float(risk.get("e2_combined"))
+        rep = to_float(risk.get("representative"))
+        dnn_label, confidence, override = None, None, False
+
+    _render_model_cards(
+        {"e1_biometric": e1, "e2_combined": e2}, rep,
+        stages=(MODEL_STAGES_DNN if dnn is not None else None),
+        rep_formula=(REP_FORMULA_DNN if dnn is not None else None),
+    )
+    if dnn is None:
+        st.markdown(
+            '<div class="safe-muted" style="margin-top:6px;">DNN 엔진 미연결 '
+            '(torch 또는 학습 산출물 없음) — 규칙 공식 값으로 표시 중입니다.</div>',
+            unsafe_allow_html=True,
+        )
 
     st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)
     render_subsection("위험 등급 그래프")
@@ -254,10 +296,16 @@ def render_model_explanation_panel(
     del reason_text  # 판단 근거는 아래에서 구조화된 형태로 직접 그린다
     from scenarios.f1.whatif_panel import GRADE_CHIP_TONES, GRADE_COLORS
 
-    risk_label = str(risk.get("label", "-"))
+    # 등급은 DNN 분류기 출력 (미연결 시 규칙 등급으로 강등)
+    risk_label = dnn_label if dnn_label is not None else str(risk.get("label", "-"))
     chip_color = GRADE_COLORS.get(risk_label, "#16734f")
     chip_bg, _chip_border = GRADE_CHIP_TONES.get(risk_label, ("#eef1e8", "#dfe6d6"))
     reason_lines: list[str] = []
+    if override:
+        reason_lines.append(
+            '<div class="story-item"><span>위험 게이트 발동 — 규칙 e1이 0.85 이상이라 '
+            'DNN 분류 출력 대신 위험 등급이 적용됨</span></div>'
+        )
     for item in build_feature_importance(row, dto5):
         hint = item.get("hint")
         # hint 내 개행은 툴팁 줄바꿈으로 변환 (괄호 보충 설명을 다음 줄에 배치)
@@ -277,7 +325,9 @@ def render_model_explanation_panel(
             '<div class="safe-card">'
             '<div class="whatif-side-status" style="margin-bottom:14px;">'
             f'위험 등급 <span class="whatif-chip" style="color:{chip_color}; background:{chip_bg};">{_safe(risk_label)}</span>'
-            f'&nbsp;피로 상태 <span class="whatif-chip">{_safe(fatigue_state)}</span>'
+            + (f'&nbsp;confidence <span class="whatif-chip">{confidence:.0%}</span>'
+               if confidence is not None else "")
+            + f'&nbsp;피로 상태 <span class="whatif-chip">{_safe(fatigue_state)}</span>'
             '</div>'
             '<b style="color:#374151; font-size:1.06rem; font-weight:800;">판정의 근거</b>'
             f'<div class="safe-muted" style="margin-top:4px;">{"".join(reason_lines)}</div>'
