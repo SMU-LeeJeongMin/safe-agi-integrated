@@ -412,7 +412,7 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 ### E2 — 기상 급변 → E-Call · `READY`
 
-> 기상 급변 × 사용자 이상 동시성(곱 게이트). E1 의 하위 조건부가 아니다 — 충격·응답 신호를 쓰지 않는다. ⚠️ OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) + PENDING:iNavi 실시간 기상 연계 경로
+> 기상 급변 × 사용자 이상 동시성(곱 게이트). E1 의 하위 조건부가 아니다 — 충격·응답 신호를 쓰지 않는다. ⚠️ OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) + PLACEHOLDER:정점 대역 실례 부재 (소방청 31,526건에 극한기상 없음 — WS p99 6.6 m/s · ERA5/AWS 극한 사례 필요)
 
 | 항목 | 값 |
 |---|---|
@@ -468,7 +468,7 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 **정박점 상태**
 
-> OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) + PENDING:iNavi 실시간 기상 연계 경로
+> OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) + PLACEHOLDER:정점 대역 실례 부재 (소방청 31,526건에 극한기상 없음 — WS p99 6.6 m/s · ERA5/AWS 극한 사례 필요)
 
 ---
 
@@ -484,21 +484,21 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 | `F4_slope` | PLACEHOLDER:DEM 대체 고도장 (Copernicus DEM 연결 시 교체) |
 | `F4_fitness_level` | PENDING (국민체력100 체력분포 확인 대기) |
 | `F4_trail_difficulty` | PENDING (trail_links×trail_nodes×mountains 유도 대기) |
-| `A2_sighting` | PENDING (야생동물 출몰 데이터 미확보 — 구조 검증용) |
 | `A5_cluster_attr` | MEASURED (사고 31,526행 → 439 클러스터 density·severity 결합분포) |
 | `A5_cluster_coord` | MEASURED (439 클러스터 center_lat/lon 실좌표 — A5 세션 프레임을 해당 좌표로 강체 평행이동. 10차: 좌표계 불일치 해소) |
 | `A5_cluster_radius` | MEASURED (쌍상관 밀도표 — 핵심 50m=배경 19.8배, 최외곽 300m=2.03배. out/a1_radius_evidence.csv) |
 | `A5_terrain` | MEASURED (클러스터 elev_mean 46~1,803m · slope_mean_deg 중위 19.2° 주입. 능선 기복 파장 800m 은 [PROJECT_DERIVED] — 실측인 것은 국소 경사 진폭이고 파장은 구조 선택이다) |
-| `A2_animal_grade` | PENDING (동물 위험등급 safe_db 부재 — 외부 확보 필요) |
-| `E1_impact` | PENDING (낙상 실측 없음, 공개 낙상 3종 상업 라이선스 제외) |
-| `E1_no_response` | PENDING (앱 응답 로그 없음 — iNavi 필수) |
-| `F3_sunset` | PLACEHOLDER (KASI 미연결 — 수도권 하절기~초가을 대표 범위 추첨, 시민박명 종료는 일몰+상수 근사) |
-| `F3_civil_twilight` | PLACEHOLDER (시민박명 종료 = 일몰+30분 근사) |
+| `A2_sighting_grade` | MEASURED:pois.cate_cd=700930 야생동물 출몰 표지 (60점 · build_anchor_poi_db) + MODELED:sighting_recency_h = 상시(표지판은 시각을 담지 않는다) |
+| `E1_impact` | OUTCOME_PROXY:충격 임계 = 실측 정상 활동 p999 x 1.25 (activity_samples 20만 표본 — 낙상 라벨은 없다) + MEASURED:app_response_log(emergency_triggers T-3 실측 1,272건) |
+| `E1_no_response` | MEASURED:app_response_log emergency_triggers T-3 실측 1,272건 + PLACEHOLDER:무응답 지속시간 임계(T-1/T-2 경계는 회의 합의값) |
+| `F1_fatigue` | OUTCOME_PROXY:규격 등급 경계(SpO2<90 위험 · MaxHR 과부하 대역) + 컷오프 도달 가능성 유도 (실측 위험 세션 0건 — 들어오면 교체) |
+| `F3_sunset` | OFFICIAL_DERIVED:NOAA Solar Calculator (좌표·날짜에서 계산 · API 키 불필요 · 오차 약 ±1분) |
+| `F3_civil_twilight` | OFFICIAL_DERIVED:태양 고도 −6도 직접 계산(NOAA) — 일몰+상수 근사가 아니다 |
 | `F3_terrain_shade` | PLACEHOLDER (지형 차폐 상수 −20분, 근거 없음. f3_params.terrain_shade_min 스텁 대기 — DEM 음영 별건) |
 | `F3_descent_speed` | PROJECT_DERIVED (GPS 관측 속도 × 1.0. GIS FLINK 방향별 소요시간 FW_TM/BW_TM 확인 전 배수 미적용) |
 | `F3_descent_dist` | PROJECT_DERIVED (등산로 폴리라인 호장 기준 들머리 잔여거리) |
 | `F2_stress` | PLACEHOLDER:stress_index (기기 산출 지표 — safe_db 스트레스 테이블 부재. 밴드 경계만 삼성헬스 UI 규격 0/25/50/75/100 준용, 운동 혼입 미검증) + PENDING:fitness_level(국민체력100) |
-| `E2_weather` | 부분 정박 — 하단 OUTCOME_PROXY (사고 31,526건의 사고 시점 기상 관측: WS p25~p75 / 강풍주의보 14m/s = 0.086~0.221) · 정점 PLACEHOLDER (이 데이터에 극한기상 부재 — WS p99 6.6 m/s. ERA5/AWS 극한기상 사례 필요). environment_logs 는 여전히 0행 |
+| `E2_weather` | OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) + PLACEHOLDER:정점 대역 실례 부재 (소방청 31,526건에 극한기상 없음 — WS p99 6.6 m/s · ERA5/AWS 극한 사례 필요) |
 | `E2_lightning` | PLACEHOLDER (WMO 95·96·99 규약만 확정 — 낙뢰 관측자료 대기) |
 | `max_hr` | OFFICIAL_DERIVED:Tanaka 208−0.7·age (정본 baseline_reference.MAX_HR_METHOD, Fox 롤백 가능) |
 

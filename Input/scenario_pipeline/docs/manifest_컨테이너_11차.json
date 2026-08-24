@@ -86,7 +86,7 @@
       "cols": 57,
       "x_cols": 57,
       "y_cols": 0,
-      "md5": "b35dbd8377f46276b2b608045610e71c"
+      "md5": "49988244e7b5b7c82ceec278d7560e8e"
     },
     "train_ready.csv": {
       "present": true,
@@ -94,11 +94,11 @@
       "cols": 203,
       "x_cols": 152,
       "y_cols": 51,
-      "md5": "0f0c562bcf5064a02075569c2e4d55bd",
+      "md5": "53ddb02feeae920388211e2d75e9d78c",
       "label_dist": {
-        "주의": 55572,
-        "경고": 28963,
-        "정상": 7521,
+        "주의": 55620,
+        "경고": 28912,
+        "정상": 7524,
         "위험": 2091
       }
     }
@@ -108,10 +108,136 @@
     "n_min": 45,
     "seed": 20260804,
     "session_date": "2026-08-23",
+    "label_evidence": {
+      "F1": {
+        "grade": "OUTCOME_PROXY",
+        "static": {
+          "F1_fatigue": "OUTCOME_PROXY"
+        },
+        "runtime": {},
+        "ungrounded": []
+      },
+      "A1": {
+        "grade": "PLACEHOLDER",
+        "static": {
+          "A1_hazard_poi": "OUTCOME_PROXY",
+          "A1_accident": "PLACEHOLDER",
+          "A1_age_risk": "PLACEHOLDER"
+        },
+        "runtime": {
+          "accident": "PLACEHOLDER",
+          "age_risk": "PLACEHOLDER",
+          "hazard_poi": "OUTCOME_PROXY",
+          "trail": "PLACEHOLDER"
+        },
+        "ungrounded": [
+          "A1_accident(정적)",
+          "A1_age_risk(정적)",
+          "accident(런타임)",
+          "age_risk(런타임)",
+          "trail(런타임)"
+        ]
+      },
+      "F4": {
+        "grade": "PENDING",
+        "static": {
+          "F4_slope": "PLACEHOLDER",
+          "F4_fitness_level": "PENDING",
+          "F4_trail_difficulty": "PENDING"
+        },
+        "runtime": {},
+        "ungrounded": [
+          "F4_fitness_level(정적)",
+          "F4_slope(정적)",
+          "F4_trail_difficulty(정적)"
+        ]
+      },
+      "A2": {
+        "grade": "MODELED",
+        "static": {
+          "A2_sighting_grade": "MODELED"
+        },
+        "runtime": {},
+        "ungrounded": []
+      },
+      "E1": {
+        "grade": "PLACEHOLDER",
+        "static": {
+          "E1_impact": "OUTCOME_PROXY",
+          "E1_no_response": "PLACEHOLDER"
+        },
+        "runtime": {},
+        "ungrounded": [
+          "E1_no_response(정적)"
+        ]
+      },
+      "F2": {
+        "grade": "PENDING",
+        "static": {
+          "F2_stress": "PENDING"
+        },
+        "runtime": {},
+        "ungrounded": [
+          "F2_stress(정적)"
+        ]
+      },
+      "F3": {
+        "grade": "PLACEHOLDER",
+        "static": {
+          "F3_sunset": "OFFICIAL_DERIVED",
+          "F3_civil_twilight": "OFFICIAL_DERIVED",
+          "F3_terrain_shade": "PLACEHOLDER",
+          "F3_descent_speed": "PROJECT_DERIVED",
+          "F3_descent_dist": "PROJECT_DERIVED"
+        },
+        "runtime": {
+          "sunset": "OFFICIAL_DERIVED"
+        },
+        "ungrounded": [
+          "F3_terrain_shade(정적)"
+        ]
+      },
+      "A5": {
+        "grade": "PROJECT_DERIVED",
+        "static": {
+          "A5_cluster_attr": "MEASURED",
+          "A5_cluster_coord": "MEASURED",
+          "A5_cluster_radius": "MEASURED",
+          "A5_terrain": "PROJECT_DERIVED"
+        },
+        "runtime": {
+          "accident_cluster": "MEASURED"
+        },
+        "ungrounded": []
+      },
+      "E2": {
+        "grade": "PLACEHOLDER",
+        "static": {
+          "E2_weather": "PLACEHOLDER",
+          "E2_lightning": "PLACEHOLDER"
+        },
+        "runtime": {},
+        "ungrounded": [
+          "E2_lightning(정적)",
+          "E2_weather(정적)"
+        ]
+      }
+    },
+    "evidence_grounded": [
+      "F1",
+      "A2",
+      "A5"
+    ],
+    "evidence_caveated": [
+      "F4",
+      "E1",
+      "F2",
+      "F3",
+      "E2"
+    ],
     "param_versions": "a1-v1.0-timeline-calibrated-CONFIRMED-20260810|f4-v1-cutoff-backderived-20260820|a2-v0-structural-20260804|e1-v0-structural-20260804|f3-v0.2-proposal-20260811|f2-v0.4-proposal-20260812|a5-v1-cutoff-backderived-20260820",
     "ready_for_training": [
       "F1",
-      "A1",
       "F4",
       "A2",
       "E1",
@@ -120,7 +246,9 @@
       "A5",
       "E2"
     ],
-    "structural_only": [],
+    "structural_only": [
+      "A1"
+    ],
     "anchor_fallback": [
       "accident",
       "age_risk",

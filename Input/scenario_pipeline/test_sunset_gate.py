@@ -29,8 +29,14 @@ _DATA = os.path.join(_HERE, "data")
 
 
 def test_gate_covers_sunset():
-    """게이트 목록에 F3 가 실제로 들어 있는가 — 없으면 아래 테스트가 헛돈다."""
-    assert "F3" in SYN.ANCHOR_GATE and "sunset" in SYN.ANCHOR_GATE["F3"]
+    """게이트에 F3 가 실제로 들어 있는가 — 없으면 아래 테스트가 헛돈다.
+
+    ⚠️ SYN.ANCHOR_GATE 를 직접 읽으면 안 된다. 그건 지연 계산 캐시라서,
+       앞선 테스트가 먼저 채워 놓았을 때만 통과한다 —
+       **실행 순서 덕에 통과하는 테스트는 없는 것보다 나쁘다**(단독 실행 시 실패).
+       11차에 실제로 그 상태였고, 단독 실행으로 잡았다."""
+    gate = SYN.anchor_gate()
+    assert "F3" in gate and "sunset" in gate["F3"]
 
 
 def test_solar_provider_is_active_by_default():

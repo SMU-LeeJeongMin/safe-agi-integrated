@@ -1,0 +1,146 @@
+# -*- coding: utf-8 -*-
+"""
+build_trail_network.py — 공식 GPX 에서 **실측 지정로** 폴리라인 (trail PLACEHOLDER 해소)
+====================================================================================
+합성 세션의 지정로는 여태 만들어 낸 능선이었다.
+
+    lat = REF_LAT + 60*sin(s/420)/111320      # PLACEHOLDER:generated_ridge_polyline
+
+'완만한 사행(S자)' 이라는 형태 가정이 들어간 곡선이다. 그 위에서 계산된
+`off_trail_dist_m` 은 **실제 등산로에서 얼마나 벗어났는가**가 아니라
+'가상의 곡선에서 얼마나 벗어났는가' 였다.
+
+`build_trail_gpx.py` 가 적재한 공식 GPX(산별 파일)에는 실측 노선이 있다.
+그중 **가장 긴 코스 하나**를 뽑아 폴리라인으로 만든다.
+
+왜 한 코스만 쓰는가
+  GPX 한 산에는 여러 코스(track)가 들어 있고 서로 떨어져 있다. 전부 이어
+  붙이면 코스 사이에 **없는 길**이 생기고, 세션이 그 위를 걷게 된다.
+  `build_trail_gpx` 가 100m 초과 점프를 링크로 만들지 않은 것과 같은 이유다.
+  세션은 45분(약 1.6~2.7km)이므로 한 코스로 충분하다.
+
+⚠️ 고도도 함께 싣는다. GPX 노드는 고도를 가지고 있고(북한산 2,215/2,215),
+   합성 고도장(altitude_field)은 PLACEHOLDER 다. 다만 **이 파일을 만드는 것과
+   파이프라인이 그 고도를 쓰는 것은 별개**다 — 여기서는 싣기만 한다.
+
+사용:
+  python build_trail_network.py --mountain 북한산
+  python build_trail_network.py --mountain 북한산 --dry-run
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+DATA_DIR = os.path.join(_HERE, "data")
+MIN_COURSE_M = 1500.0      # 세션 45분(35~60 m/분)이 들어갈 최소 길이
+
+
+def _load_gpx(mountain, data_dir):
+    p = os.path.join(data_dir, f"trail_gpx_{mountain}.json")
+    if not os.path.exists(p):
+        idx = os.path.join(data_dir, "trail_gpx_all.json")
+        have = ""
+        if os.path.exists(idx):
+            try:
+                have = ", ".join(sorted(json.load(open(idx, encoding="utf-8"))
+                                        .get("index", {}))[:8]) + " …"
+            except Exception:
+                pass
+        raise SystemExit(f"{p} 가 없습니다.\n  적재된 산: {have}\n"
+                         "  → build_trail_gpx.py 를 먼저 실행하십시오.")
+    return json.load(open(p, encoding="utf-8"))
+
+
+def pick_longest_course(gpx):
+    """course_type(트랙 번호) 별 길이를 재서 가장 긴 것을 고른다.
+
+    ⚠️ 링크 목록의 **파일 순서**를 그대로 쓴다. build_trail_gpx 가 트랙을
+       따라가며 순서대로 적었기 때문에 그 순서가 곧 노선이다. 정렬하면
+       노선이 뒤엉킨다 — 여기서는 정규화가 아니라 파괴다.
+    """
+    links = gpx.get("trail_links") or []
+    by = {}
+    for l in links:
+        by.setdefault(str(l.get("course_type")), []).append(l)
+    if not by:
+        raise SystemExit("trail_links 가 비었습니다.")
+    lens = {k: sum(float(l.get("length_m") or 0.0) for l in v) for k, v in by.items()}
+    best = max(lens, key=lambda k: lens[k])
+    return best, by[best], lens
+
+
+def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
+    gpx = _load_gpx(mountain, data_dir)
+    nodes = {n["node_id"]: n for n in (gpx.get("trail_nodes") or [])}
+    course, links, lens = pick_longest_course(gpx)
+    total_m = lens[course]
+    print(f"{mountain}: 코스 {len(lens)}개 · 최장 코스 '{course}' {total_m/1000:.2f} km "
+          f"(링크 {len(links)}개)")
+    others = sorted((v for k, v in lens.items() if k != course), reverse=True)[:4]
+    print(f"  나머지 코스 길이 상위: {[round(x/1000, 2) for x in others]} km")
+    if total_m < MIN_COURSE_M:
+        raise SystemExit(
+            f"최장 코스가 {total_m:.0f} m 로 {MIN_COURSE_M:.0f} m 미만입니다.\n"
+            "  → 45분 세션이 코스를 벗어납니다. 다른 산을 고르십시오.")
+
+    # 링크를 파일 순서대로 이어 폴리라인을 만든다(끝점 = 다음 시작점).
+    lat, lon, alt = [], [], []
+    prev_end = None
+    for l in links:
+        s, e = nodes.get(l["start_node_id"]), nodes.get(l["end_node_id"])
+        if s is None or e is None:
+            continue
+        if prev_end != l["start_node_id"]:
+            lat.append(float(s["lat"])); lon.append(float(s["lon"]))
+            alt.append(None if s.get("altitude_m") is None else float(s["altitude_m"]))
+        lat.append(float(e["lat"])); lon.append(float(e["lon"]))
+        alt.append(None if e.get("altitude_m") is None else float(e["altitude_m"]))
+        prev_end = l["end_node_id"]
+
+    n_alt = sum(1 for a in alt if a is not None)
+    print(f"  폴리라인 점 {len(lat):,} · 고도 있음 {n_alt:,}"
+          f" ({100.0*n_alt/max(len(alt),1):.1f}%)")
+    print(f"  lat {min(lat):.4f}~{max(lat):.4f} · lon {min(lon):.4f}~{max(lon):.4f}")
+    if n_alt:
+        av = [a for a in alt if a is not None]
+        print(f"  고도 {min(av):.0f}~{max(av):.0f} m")
+
+    obj = {"lat": lat, "lon": lon, "altitude_m": alt,
+           "mountain": mountain, "course_type": course,
+           "length_m": round(total_m, 1),
+           "anchor_origin": (f"MEASURED:공식 GPX {mountain} 최장 코스 "
+                             f"#{course} ({total_m/1000:.2f} km · 점 {len(lat)})"),
+           "note": ("한 코스만 쓴다. 여러 코스를 이으면 코스 사이에 없는 길이 "
+                    "생기고 세션이 그 위를 걷는다."),
+           "altitude_note": ("고도는 실려 있지만 파이프라인이 쓰는지는 별개다 — "
+                             "altitude_field 는 아직 PLACEHOLDER 다.")}
+    if dry_run:
+        print("  (dry-run — 파일을 쓰지 않습니다)")
+        return None
+    os.makedirs(out_dir, exist_ok=True)
+    p = os.path.join(out_dir, "trail_network.json")
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False)
+    print(f"wrote {p}  ({os.path.getsize(p)/1024:.0f} KB)")
+    return p
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mountain", required=True)
+    ap.add_argument("--data-dir", default=DATA_DIR)
+    ap.add_argument("--out", default=DATA_DIR)
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    build(a.mountain, a.data_dir, a.out, a.dry_run)
+
+
+if __name__ == "__main__":
+    main()

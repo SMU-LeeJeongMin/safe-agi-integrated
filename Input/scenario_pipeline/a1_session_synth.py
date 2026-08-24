@@ -70,6 +70,10 @@ TARGET_MOUNTAIN = _MT.name
 REF_LAT, REF_LON = _MT.ref_lat, _MT.ref_lon
 TRAIL_LEN_M = _MT.trail_len_m
 TRAIL_STEP_M = 50.0
+# 사고점이 지정로에서 이보다 멀면 '같은 산' 이라고 보지 않는다.
+# 산 하나의 등산 구역이 대략 이 규모다(북한산 사고점 경계상자 약 16 x 9 km).
+ACC_FRAME_MAX_M = 5000.0
+ACC_FRAME_MIN_RATIO = 0.30   # 이 비율 미만이면 프레임이 어긋난 것으로 본다
 BASE_ALT_M = _MT.base_alt_m
 ALT_GRADE = _MT.alt_grade   # 능선 평균 종단경사 — 대체 프레임 전용(레지스트리 유래)
 # 실좌표 정박 세션의 능선 기복 파장. [PROJECT_DERIVED] 국내 능선 봉우리 간격
@@ -375,7 +379,9 @@ def load_geo_context(data_dir="data"):
         tn = json.load(open(p, encoding="utf-8"))
         ctx["trail_lat"] = np.array(tn["lat"], float)
         ctx["trail_lon"] = np.array(tn["lon"], float)
-        ctx["anchor_origin"]["trail"] = "MEASURED:trail_network.json"
+        ctx["anchor_origin"]["trail"] = (
+            str(tn.get("anchor_origin")) if tn.get("anchor_origin")
+            else "MEASURED:trail_network.json")
     else:
         n = int(TRAIL_LEN_M / TRAIL_STEP_M) + 1
         s = np.arange(n) * TRAIL_STEP_M
@@ -384,6 +390,21 @@ def load_geo_context(data_dir="data"):
         lon = REF_LON + s / (111_320.0 * np.cos(np.radians(REF_LAT)))
         ctx["trail_lat"], ctx["trail_lon"] = lat, lon
         ctx["anchor_origin"]["trail"] = "PLACEHOLDER:generated_ridge_polyline"
+
+    # ── 폴리라인의 실제 점 간격 ─────────────────────────────
+    # ⚠️ [11차] build_track 은 speed(m/분) ÷ TRAIL_STEP_M 으로 '분당 인덱스'를
+    #    구한다. 상수 50m 는 **합성 능선을 그 간격으로 만들었기 때문에** 맞았다.
+    #    실측 trail_network.json 을 넣으면 간격이 다르다(공식 GPX 실측 12m).
+    #    상수를 그대로 쓰면 45분 세션이 4배 짧게 걷고, 거리·속도·잔여거리
+    #    신호가 전부 그만큼 틀어진다 — 정박점을 실측으로 올릴수록 더 틀리는
+    #    상태였다. **적혀 있는 값을 쓰지 말고 폴리라인에서 잰다.**
+    _tl, _tn = ctx["trail_lat"], ctx["trail_lon"]
+    if len(_tl) > 1:
+        _d = haversine_m(_tl[:-1], _tn[:-1], _tl[1:], _tn[1:])
+        _d = _d[np.isfinite(_d) & (_d > 0)]
+        ctx["trail_step_m"] = float(np.median(_d)) if len(_d) else TRAIL_STEP_M
+    else:
+        ctx["trail_step_m"] = TRAIL_STEP_M
 
     # 위험 POI
     p = os.path.join(data_dir, "hazard_poi.json")
@@ -447,9 +468,6 @@ def load_geo_context(data_dir="data"):
                 # (캘리브 프레임은 위험점 2개가 지정로 전 구간에 퍼져 있어 최대 54m)
                 # F3 가 목표 margin 에서 입산시각을 역산하고 A5 가 세션을 클러스터에
                 # 배치한 것과 같은 처리 — '그 시나리오가 성립하는 자리'에 놓는다.
-                ctx["hz_trail_idx"] = _hazard_trail_indices(
-                    ctx["trail_lat"], ctx["trail_lon"],
-                    ctx["hz_lat"], ctx["hz_lon"], max_m=250.0)
                 ctx["anchor_origin"]["trail"] = (
                     "PLACEHOLDER:generated_ridge_polyline + 실측 위험 POI 정박 "
                     f"({pick['anchor_lat']},{pick['anchor_lon']} 로부터 "
@@ -458,6 +476,26 @@ def load_geo_context(data_dir="data"):
                 # 수용 대역을 만족하는 앵커가 없다 → 조용히 넘기지 않고 알린다.
                 ctx["anchor_origin"]["hazard_poi"] += (
                     f" ⚠️ 정박 실패(수용 대역 {ANCHOR_BAND_M} 밖) — 캘리브 프레임 유지")
+
+        # ── A1 세션을 위험 구간에 놓기 위한 지정로 인덱스 ──────────
+        # ⚠️ [11차] 종전에는 이 계산이 **PLACEHOLDER 분기 안에만** 있었다.
+        #    실측 trail_network.json 을 넣는 순간 hz_trail_idx 가 None 이 되고,
+        #    build_track 이 A1 세션을 균등 추첨으로 놓는다 → 위험점이 2km 밖인
+        #    세션이 생기고 이탈 역산이 g=0.95 에 걸려 **A1 아키타입이 조용히
+        #    침묵한다**(anchor_trail_to_hazard docstring 이 경고하는 그 사고).
+        #    즉 '정박점을 실측으로 올리면 시나리오가 죽는' 상태였다.
+        #    지정로가 합성이든 실측이든 이 인덱스는 필요하다 — 밖으로 뺀다.
+        ctx["hz_trail_idx"] = _hazard_trail_indices(
+            ctx["trail_lat"], ctx["trail_lon"],
+            ctx["hz_lat"], ctx["hz_lon"], max_m=250.0)
+        if not ctx["hz_trail_idx"]:
+            # 위험점이 지정로 250m 안에 하나도 없다 → A1 은 성립하지 않는다.
+            # **조용히 넘기지 않는다.** 이 문구가 앵커 게이트에 걸려 A1 이
+            # ready 에서 내려간다(신호는 나오지만 근거가 없는 상태를 숨기지 않는다).
+            ctx["anchor_origin"]["hazard_poi"] = (
+                "PLACEHOLDER:위험 POI 가 지정로 250m 안에 0점 — A1 접근 구간이 "
+                "없다(대상 산과 등산로 노선이 어긋났을 수 있다). 종전 등급: "
+                + str(ctx["anchor_origin"].get("hazard_poi")))
     else:
         tl, tn_ = ctx["trail_lat"], ctx["trail_lon"]
         picks = [int(len(tl) * f) for f in (0.38, 0.74)]
@@ -477,6 +515,31 @@ def load_geo_context(data_dir="data"):
         ctx["acc_lat"] = np.array([a["lat"] for a in ap_], float)
         ctx["acc_lon"] = np.array([a["lon"] for a in ap_], float)
         ctx["anchor_origin"]["accident"] = "MEASURED:accident_points.json"
+        # ── 프레임 일치 검사 ────────────────────────────────
+        # ⚠️ [11차] 파일이 있다는 것과 **그 산의** 사고라는 것은 다르다.
+        #    다른 산의 사고점을 실으면 지정로에서 수십 km 떨어지고
+        #    accident_density 가 전 구간 0 이 된다 — 그런데 종전에는 등급을
+        #    그대로 MEASURED 라고 말했다(북한산 사고점 + 청계산 지정로 실측:
+        #    최근접 중위 29km · 밀도 상한 붕괴).
+        #    "모른다" 를 "실측" 이라고 말하는 상태다. 재서 말한다.
+        _n_near = 0
+        if len(ctx["acc_lat"]):
+            _tl, _tn = ctx["trail_lat"], ctx["trail_lon"]
+            _step = max(1, len(ctx["acc_lat"]) // 400)      # 표본으로 충분하다
+            for _i in range(0, len(ctx["acc_lat"]), _step):
+                _d = haversine_m(np.full(len(_tl), ctx["acc_lat"][_i]),
+                                 np.full(len(_tn), ctx["acc_lon"][_i]), _tl, _tn)
+                if float(np.min(_d)) <= ACC_FRAME_MAX_M:
+                    _n_near += 1
+            _n_chk = len(range(0, len(ctx["acc_lat"]), _step))
+            _ratio = _n_near / max(_n_chk, 1)
+            ctx["accident_frame_near_ratio"] = round(_ratio, 4)
+            if _ratio < ACC_FRAME_MIN_RATIO:
+                ctx["anchor_origin"]["accident"] = (
+                    f"PLACEHOLDER:프레임 불일치 — 사고점의 {100*_ratio:.1f}% 만 "
+                    f"지정로 {ACC_FRAME_MAX_M/1000:.0f}km 안에 있다 "
+                    f"(다른 산의 사고점일 수 있다). accident_density 가 전 구간 "
+                    f"0 에 가까워진다.")
     else:
         rng = np.random.default_rng(20260804)
         # 위험 POI 주변 집중 + 능선 전반 산포 (실족·추락 상시 다발)
@@ -737,7 +800,8 @@ def build_track(rng, ctx, archetype, n_min):
     name, active, target_rng = archetype
     poi_lat, poi_lon = ctx["hz_lat"], ctx["hz_lon"]
     speed = rng.uniform(35.0, 60.0)                  # m/min
-    step_idx = speed / TRAIL_STEP_M
+    # 상수가 아니라 **이 폴리라인의 실측 간격**으로 나눈다(위 주석 참조).
+    step_idx = speed / float(ctx.get("trail_step_m") or TRAIL_STEP_M)
     span = n_min * step_idx
     hz_idx = ctx.get("hz_trail_idx")
     if active == "A1" and hz_idx:

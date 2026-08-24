@@ -42,6 +42,7 @@ from geo_engine import (haversine_m, slope_deg_from_track, nearest_hazard,
 import derive as D                      # 파생 신호 계산층 (합성·DB 공용)
 import hr_axis as HA
 import a1_session_synth as A1S
+import anchor_map as AM
 import a1_params as AP
 import f4_params as FP
 import f1_params as F1P
@@ -50,6 +51,7 @@ import e1_params as EP
 import f3_params as F3P
 import f2_params as F2P
 import a5_params as A5P
+import e2_params as E2P
 import kasi_sunset as KASI
 
 # ── 아키타입: 어느 시나리오를 발동시키는가 ────────────────
@@ -140,7 +142,7 @@ ANCHORS = {
     "F4_slope": "PLACEHOLDER:DEM 대체 고도장 (Copernicus DEM 연결 시 교체)",
     "F4_fitness_level": "PENDING (국민체력100 체력분포 확인 대기)",
     "F4_trail_difficulty": "PENDING (trail_links×trail_nodes×mountains 유도 대기)",
-    "A2_sighting": "PENDING (야생동물 출몰 데이터 미확보 — 구조 검증용)",
+
     "A5_cluster_attr": "MEASURED (사고 31,526행 → 439 클러스터 density·severity 결합분포)",
     "A5_cluster_coord": ("MEASURED (439 클러스터 center_lat/lon 실좌표 — A5 세션 프레임을 "
                          "해당 좌표로 강체 평행이동. 10차: 좌표계 불일치 해소)"),
@@ -149,21 +151,28 @@ ANCHORS = {
     "A5_terrain": ("MEASURED (클러스터 elev_mean 46~1,803m · slope_mean_deg 중위 19.2° "
                    "주입. 능선 기복 파장 800m 은 [PROJECT_DERIVED] — 실측인 것은 "
                    "국소 경사 진폭이고 파장은 구조 선택이다)"),
-    "A2_animal_grade": "PENDING (동물 위험등급 safe_db 부재 — 외부 확보 필요)",
-    "E1_impact": "PENDING (낙상 실측 없음, 공개 낙상 3종 상업 라이선스 제외)",
-    "E1_no_response": "PENDING (앱 응답 로그 없음 — iNavi 필수)",
+    # ⚠️ [11차] 종전에는 여기 옛 PENDING 문자열이 박혀 있었고, 같은 정박점의
+    #    승급 결과는 각 params 모듈의 *_ANCHOR_STATUS 에만 반영돼 있었다.
+    #    **장부가 두 벌**이었다는 뜻이고, 이 표를 보고 답한 사람은 이미 승급된
+    #    정박점을 PENDING 이라고 말하게 된다. params 상수를 정본으로 삼는다.
+    "A2_sighting_grade": AP2.A2_ANCHOR_STATUS,
+    "E1_impact": EP.E1_ANCHOR_STATUS,
+    "E1_no_response": ("MEASURED:app_response_log emergency_triggers T-3 실측 1,272건 "
+                       "+ PLACEHOLDER:무응답 지속시간 임계(T-1/T-2 경계는 회의 합의값)"),
+    "F1_fatigue": F1P.F1_ANCHOR_STATUS,
     "F3_sunset": KASI.ACTIVE_PROVIDER.anchor_origin,
-    "F3_civil_twilight": "PLACEHOLDER (시민박명 종료 = 일몰+30분 근사)",
+    # ⚠️ [11차 정정] 이 표는 '일몰+30분 근사' 라고 적고 있었으나, SolarSunsetProvider
+    #    는 태양 고도 −6도 시각을 **직접 계산**한다(근사가 아니다). 표가 코드보다
+    #    낡아 있었다 — 실제보다 스스로를 낮게 말하는 것도 장부의 오류다.
+    "F3_civil_twilight": ("OFFICIAL_DERIVED:태양 고도 −6도 직접 계산(NOAA) — "
+                          "일몰+상수 근사가 아니다"),
     "F3_terrain_shade": ("PLACEHOLDER (지형 차폐 상수 −20분, 근거 없음. "
                          "f3_params.terrain_shade_min 스텁 대기 — DEM 음영 별건)"),
     "F3_descent_speed": ("PROJECT_DERIVED (GPS 관측 속도 × 1.0. GIS FLINK 방향별 "
                          "소요시간 FW_TM/BW_TM 확인 전 배수 미적용)"),
     "F3_descent_dist": "PROJECT_DERIVED (등산로 폴리라인 호장 기준 들머리 잔여거리)",
     "F2_stress": F2P.F2_ANCHOR_STATUS,
-    "E2_weather": ("부분 정박 — 하단 OUTCOME_PROXY (사고 31,526건의 사고 시점 기상 "
-                   "관측: WS p25~p75 / 강풍주의보 14m/s = 0.086~0.221) · "
-                   "정점 PLACEHOLDER (이 데이터에 극한기상 부재 — WS p99 6.6 m/s. "
-                   "ERA5/AWS 극한기상 사례 필요). environment_logs 는 여전히 0행"),
+    "E2_weather": E2P.E2_ANCHOR_STATUS,
     "E2_lightning": "PLACEHOLDER (WMO 95·96·99 규약만 확정 — 낙뢰 관측자료 대기)",
     "max_hr": ("OFFICIAL_DERIVED:Tanaka 208−0.7·age "
                "(정본 baseline_reference.MAX_HR_METHOD, Fox 롤백 가능)"),
@@ -922,16 +931,70 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
 
 # 시나리오 → 그 시나리오의 판정을 좌우하는 런타임 앵커 키.
 # 이 앵커가 폴백이면 라벨의 근거가 사라지므로 READY 에서 내린다.
-# ⚠️ [11차] "F3": ("sunset",) 이 없어서 뚫렸다.
-#    작업 PC 의 kasi_sunset.py 가 구버전이라 ACTIVE_PROVIDER 가
-#    PlaceholderSunsetProvider(= **일몰을 대표 범위에서 추첨**)였는데,
-#    파이프라인은 F3 를 '학습 가능' 으로 내보냈다. 게이트가 런타임
-#    anchor_origin 만 보는데 일몰 공급자의 등급은 정적 ANCHORS 표에만
-#    있었기 때문이다 — 즉 **게이트의 시야 밖에 있었다.**
-#    이제 공급자 등급을 런타임 anchor_origin 에 심어(build_sessions 참조)
-#    같은 게이트로 본다. 컬럼이 나온다는 것과 근거가 있다는 것은 다르다.
-ANCHOR_GATE = {"A5": ("accident_cluster",), "A1": ("hazard_poi",),
-               "F3": ("sunset",)}
+# ── 앵커 게이트 ────────────────────────────────────────────
+# ⚠️ [11차] 종전에는 {"A5": ("accident_cluster",), "A1": ("hazard_poi",)} 로
+#    **손으로 적힌 3개**였다. 앵커는 20개인데 3개만 봤다는 뜻이고, 나머지 6종은
+#    정박점이 폴백해도 검사조차 되지 않은 채 '학습 가능' 으로 나갔다.
+#    (실제로 작업 PC 에서 일몰이 추첨인 상태로 F3 가 통과했다.)
+#    이제 **시나리오가 쓰는 신호에서 유도한다** — 손으로 적는 목록은 늘 뒤처진다.
+_ANCHOR_GATE_CACHE = {}
+ANCHOR_GATE = _ANCHOR_GATE_CACHE      # 종전 이름 유지(외부 참조 보존)
+
+
+def anchor_gate():
+    """시나리오 → 그 시나리오가 기대는 정박점 키들.
+
+    scenario_spec 을 import 해야 하는데 그쪽이 이 모듈을 참조하므로(순환)
+    최초 호출 때 채운다."""
+    if not _ANCHOR_GATE_CACHE:
+        import scenario_spec as SS
+        for sid, spec in SS.REGISTRY.items():
+            dyn, ctx_sig = spec.signals()
+            keys = AM.anchors_for_signals(list(dyn) + list(ctx_sig))
+            if keys:
+                _ANCHOR_GATE_CACHE[sid] = tuple(keys)
+    return _ANCHOR_GATE_CACHE
+
+
+def label_evidence(scenario_ids=None, runtime=None):
+    """시나리오별 **근거 등급 장부**.
+
+    두 축을 구별해 적는다 — 섞으면 둘 다 못 읽는다.
+      정적(static)  : 그 정박점이 애초에 무엇인가 (ANCHORS 표)
+      런타임(runtime): 이번 실행에서 실제로 무엇이 붙었는가 (파일이 없으면 폴백)
+
+    시나리오의 등급은 **가장 약한 정박점**이 정한다. 강한 것 하나로 약한 것을
+    가릴 수 없다 — 'A5 는 MEASURED 4종' 이라고 말하면서 terrain 이
+    PROJECT_DERIVED 인 것을 빼놓으면 그게 과장이다.
+    """
+    import scenario_spec as SS
+    rt = dict(runtime or {})
+    out = {}
+    for sid in (scenario_ids or list(SS.REGISTRY)):
+        rkeys = anchor_gate().get(sid, ())
+        run = {k: AM.grade_of(rt[k]) for k in rkeys if k in rt}
+        # ⚠️ 같은 정박점을 정적 표와 런타임이 둘 다 말하면 **런타임이 정본**이다.
+        #    정적 표는 '무엇을 기대하는가' 이고 런타임은 '이번에 실제로 붙은 것' 이다.
+        #    실제로 사고 좌표 6,664점을 적재한 뒤에도 정적 표의
+        #    "A1_accident: PLACEHOLDER (좌표 로딩 대기)" 가 남아 A1 을 계속
+        #    근거없음이라고 말했다(북한산 이설 직후 실측).
+        superseded = {}
+        static = {}
+        for k, v in ANCHORS.items():
+            if k.split("_")[0] != sid:
+                continue
+            rk = AM.STATIC_SUPERSEDED_BY_RUNTIME.get(k)
+            if rk and rk in run:
+                superseded[k] = rk
+                continue
+            static[k] = AM.grade_of(v)
+        allg = list(static.values()) + list(run.values())
+        worst = (max(allg, key=lambda g: AM.GRADE_RANK[g]) if allg else "STRUCTURAL")
+        ungrounded = ([f"{k}(정적)" for k, g in static.items() if g in AM.UNGROUNDED]
+                      + [f"{k}(런타임)" for k, g in run.items() if g in AM.UNGROUNDED])
+        out[sid] = {"grade": worst, "static": static, "runtime": run,
+                    "superseded": superseded, "ungrounded": sorted(ungrounded)}
+    return out
 
 
 def _scenario_status(emitted_cols, geo_ctx=None):
@@ -966,11 +1029,14 @@ def _scenario_status(emitted_cols, geo_ctx=None):
     #    같은 이름을 가려서, ctx 로 받으면 여기서 **신호 목록**을 읽는다(조용히 무동작).
     rt = dict((geo_ctx or {}).get("anchor_origin") or {})
     gated = {}
-    for sid, keys in ANCHOR_GATE.items():
+    for sid, keys in anchor_gate().items():
         if sid not in ready:
             continue
-        bad = [k for k in keys
-               if str(rt.get(k, "")).startswith(("PLACEHOLDER", "PENDING"))]
+        # ⚠️ 런타임 게이트는 '이번 실행에서 **폴백했는가**' 만 본다.
+        #    정박점이 애초에 대리 등급인 것(예: hazard_poi = OUTCOME_PROXY)은
+        #    폴백이 아니다 — 그건 아래 label_evidence 가 등급으로 말한다.
+        #    둘을 한 판정에 섞으면 '파일이 없다' 와 '근거가 약하다' 가 구별되지 않는다.
+        bad = [k for k in keys if k in rt and not AM.is_grounded(rt[k])]
         if bad:
             gated[sid] = [f"{k}={rt.get(k)}" for k in bad]
     for sid in gated:
@@ -978,10 +1044,21 @@ def _scenario_status(emitted_cols, geo_ctx=None):
         structural.append(sid)
     order = list(SS.REGISTRY)
     key = lambda v: order.index(v)
+
+    # ── 근거 장부 ────────────────────────────────────────────
+    # **'학습셋을 만들 수 있다' 와 '라벨에 근거가 있다' 는 다른 말이다.**
+    # 종전에는 앞의 것만 ready_for_training 으로 내보냈고, 그래서 "9종 전량
+    # 학습 가능" 이 "9종 전량 근거 확보" 로 읽혔다. 두 축을 나란히 내보낸다.
+    ev = label_evidence(list(SS.REGISTRY), runtime=rt)
+    grounded = [sid for sid in ready if not ev[sid]["ungrounded"]]
+    caveated = [sid for sid in ready if ev[sid]["ungrounded"]]
     return {"ready_for_training": sorted(ready, key=key),
             "structural_only": sorted(structural, key=key),
             "anchor_gated": {k: gated[k] for k in sorted(gated, key=key)},
-            "signals_not_emitted": {k: missing[k] for k in sorted(missing, key=key)}}
+            "signals_not_emitted": {k: missing[k] for k in sorted(missing, key=key)},
+            "label_evidence": {k: ev[k] for k in sorted(ev, key=key)},
+            "evidence_grounded": sorted(grounded, key=key),
+            "evidence_caveated": sorted(caveated, key=key)}
 
 
 
@@ -1008,7 +1085,19 @@ def main():
     print(f"wrote {path}")
     print(f"  세션 기준 날짜: {meta['session_date']} (일몰 정박)")
     print(f"  archetypes: {meta['archetype_counts']}")
-    print(f"  학습 가능: {meta['ready_for_training']} / 구조 검증만: {meta['structural_only']}")
+    print(f"  학습셋 생성 가능: {meta['ready_for_training']} "
+          f"/ 구조 검증만: {meta['structural_only']}")
+    # ⚠️ '생성 가능' 과 '근거 있음' 은 다른 말이다. 나란히 찍는다.
+    ev = meta.get("label_evidence") or {}
+    if ev:
+        print("  근거 등급 (가장 약한 정박점이 정한다):")
+        for sid, e in ev.items():
+            mark = "" if not e["ungrounded"] else f"  ← 근거없음 {e['ungrounded']}"
+            print(f"    {sid:<3} {e['grade']:<17}{mark}")
+        if meta.get("evidence_caveated"):
+            print(f"  ⚠️ 학습은 되지만 **근거가 없는 정박점을 포함**: "
+                  f"{meta['evidence_caveated']}")
+            print("     이 시나리오의 라벨을 '실측 근거' 라고 말하지 마십시오.")
     if meta.get("signals_not_emitted"):
         for sid, need in meta["signals_not_emitted"].items():
             print(f"  · 신호 미방출: {sid} — {', '.join(need)}")

@@ -227,7 +227,8 @@ def build_manifest(data_dir: str = "data", out_dir: str = "out",
         try:
             m = json.load(open(p_meta, encoding="utf-8"))
             man["build"] = {k: m[k] for k in ("n_sessions", "n_min", "seed",
-                                              "session_date",
+                                              "session_date", "label_evidence",
+                                              "evidence_grounded", "evidence_caveated",
                                               "param_versions", "ready_for_training",
                                               "structural_only", "anchor_fallback")
                             if k in m}
@@ -279,7 +280,14 @@ def print_manifest(man: dict) -> None:
         if e.get("label_dist"):
             print(f"       {e['label_dist']}")
     if man.get("build"):
-        print(f"■ 생성 파라미터  {man['build']}")
+        b = dict(man["build"])
+        ev = b.pop("label_evidence", None)
+        print(f"■ 생성 파라미터  {b}")
+        if ev:
+            print("■ 근거 등급 (가장 약한 정박점이 정한다)")
+            for sid, e in ev.items():
+                mark = "" if not e.get("ungrounded") else f"  ← 근거없음 {e['ungrounded']}"
+                print(f"   - {sid:<3} {e['grade']:<17}{mark}")
 
 
 def verify(man: dict, ref: dict) -> int:
