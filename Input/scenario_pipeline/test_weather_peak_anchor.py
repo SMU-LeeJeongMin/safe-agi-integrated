@@ -74,3 +74,36 @@ def test_result_is_cached_not_reread_per_session(tmp_path):
     a = E2P.weather_peak_from_extremes(p)
     os.remove(p)                      # 파일을 지워도 같은 값이 나와야 캐시다
     assert E2P.weather_peak_from_extremes(p) == a
+
+
+def test_wind_advisory_is_an_or_condition(tmp_path):
+    """⚠️ 강풍 특보는 풍속 **또는 순간풍속**이다 — 절반만 옮기면 안 된다.
+
+    11차 실측(ASOS 서울 3년): 최대 풍속 9.3 m/s(특보 0일)인데
+    최대 순간풍속은 21.5 m/s 로 주의보 기준(20)을 넘는다.
+    순간풍속을 빼면 '서울에는 강풍이 없다' 는 잘못된 결론이 나온다."""
+    assert "wind_inst_ms" in E2P.KMA_THRESHOLDS
+    assert E2P.KMA_THRESHOLDS["wind_inst_ms"][:2] == (20.0, 26.0)
+    only_ws = E2P.weather_risk_score(wind_ms=9.3)
+    with_inst = E2P.weather_risk_score(wind_ms=9.3, wind_inst_ms=21.5)
+    assert only_ws == 0.0
+    assert with_inst > 0.5, (
+        f"순간풍속 21.5 m/s(주의보 초과)인데 위험도 {with_inst} 입니다.")
+    assert E2P.weather_risk_score(wind_inst_ms=26.0) == pytest.approx(1.0)
+
+
+def test_ratio_denominator_is_all_observed_days(tmp_path):
+    """**분모는 관측일 전체다.** 강수는 비 온 날만 값이 있다.
+
+    11차 버그: 유효값 수(307)로 나눠 '주의보 26일 = 8.5%' 라는 과대 비율이 나왔다.
+    우리가 알고 싶은 것은 '산행일 중 며칠이 특보인가' 다(26/1096 = 2.4%)."""
+    import build_weather_extremes as BW
+    rows = ([{"hr1MaxRn": "40.0"} for _ in range(26)]      # 주의보 초과 26일
+            + [{"hr1MaxRn": "1.0"} for _ in range(281)]    # 비 온 날 나머지
+            + [{"hr1MaxRn": ""} for _ in range(789)])      # 비 안 온 날
+    summ = BW.summarize(rows, n_days=len(rows))
+    r = summ["rain_mm_h"]
+    assert r["n_valid"] == 307 and r["ratio_denominator"] == 1096
+    assert r["advisory_days"] == 26
+    assert r["advisory_ratio"] == pytest.approx(26 / 1096, abs=1e-5), (
+        f"비율 {r['advisory_ratio']} — 분모가 관측일 전체가 아닙니다.")

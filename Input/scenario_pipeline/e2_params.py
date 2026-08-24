@@ -130,6 +130,13 @@ W_E2_WEATHER = {"risk": 0.75, "duration": 0.25}
 KMA_THRESHOLDS = {
     # 요소: (주의보, 경보, 방향)   방향 +1 = 클수록 위험, -1 = 작을수록 위험
     "wind_ms":   (14.0, 21.0, +1),
+    # ⚠️ [11차] 강풍 특보는 **OR 조건**이다 — 종전에는 풍속만 옮겨 절반만 반영했다.
+    #    주의보: 육상 풍속 14 m/s 이상 **또는 순간풍속 20 m/s 이상**
+    #    경보  : 육상 풍속 21 m/s 이상 **또는 순간풍속 26 m/s 이상**
+    #    ASOS 서울 3년 실측에서 최대 풍속은 9.3 m/s(특보 0일)인데 최대 순간풍속은
+    #    21.5 m/s 로 주의보 기준을 넘는다. 순간풍속을 빼면 "서울에는 강풍이 없다"
+    #    는 잘못된 결론이 나온다.
+    "wind_inst_ms": (20.0, 26.0, +1),
     "rain_mm_h": (20.0, 30.0, +1),
     "temp_low_c":  (-12.0, -15.0, -1),
     "temp_high_c": (33.0, 35.0, +1),
@@ -153,13 +160,15 @@ def kma_element_risk(value, advisory, warning, direction=1):
     return 0.5 + 0.5 * (v - a) / (w - a)
 
 
-def weather_risk_score(*, wind_ms=None, rain_mm_h=None, temp_c=None):
+def weather_risk_score(*, wind_ms=None, rain_mm_h=None, temp_c=None,
+                       wind_inst_ms=None):
     """기상 요소 → 0~1 위험. **최댓값 결합** (특보는 하나만 넘어도 발령).
 
     반환 None = 잰 요소가 하나도 없음. 0.0 과 구분한다.
     """
     vals = []
-    for key, val in (("wind_ms", wind_ms), ("rain_mm_h", rain_mm_h)):
+    for key, val in (("wind_ms", wind_ms), ("wind_inst_ms", wind_inst_ms),
+                     ("rain_mm_h", rain_mm_h)):
         a, w, d = KMA_THRESHOLDS[key]
         r = kma_element_risk(val, a, w, d)
         if r is not None:

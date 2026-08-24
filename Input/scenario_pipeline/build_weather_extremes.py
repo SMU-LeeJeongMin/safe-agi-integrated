@@ -50,8 +50,8 @@ BASE_URL = "http://apis.data.go.kr/1360000/AsosDalyInfoService/getWthrDataList"
 DEFAULT_STATION = 108
 # 특보 요소 ↔ ASOS 필드. **방향**은 e2_params.KMA_THRESHOLDS 가 정한다.
 FIELD_MAP = {
-    "wind_ms": "maxWs",        # 최대 풍속
-    "wind_inst_ms": "maxInsWs",  # 최대 순간풍속 (참고 — 특보는 풍속 기준)
+    "wind_ms": "maxWs",          # 최대 풍속        → 강풍 14/21
+    "wind_inst_ms": "maxInsWs",  # 최대 순간풍속    → 강풍 20/26 (OR 조건)
     "rain_mm_h": "hr1MaxRn",   # 1시간 최다강수량
     "temp_low_c": "minTa",     # 최저기온
     "temp_high_c": "maxTa",    # 최고기온
@@ -164,7 +164,7 @@ def fetch_year(key, station, y0101, y1231, pause=0.3):
     return rows
 
 
-def summarize(rows):
+def summarize(rows, n_days=None):
     import e2_params as E2P
     import numpy as np
     out = {}
@@ -194,7 +194,14 @@ def summarize(rows):
             hit_w = (a >= warn) if direction > 0 else (a <= warn)
             ent["advisory_days"] = int(hit.sum())
             ent["warning_days"] = int(hit_w.sum())
-            ent["advisory_ratio"] = round(float(hit.mean()), 5)
+            # ⚠️ 분모는 **관측일 전체**다. 강수는 비 온 날만 값이 있어(1,096일 중
+            #    307일) 유효값 수로 나누면 "26일/307일 = 8.5%" 라는 과대 비율이
+            #    나온다. 우리가 알고 싶은 것은 '산행일 중 며칠이 특보인가' 다.
+            denom = int(n_days or a.size)
+            ent["advisory_ratio"] = round(float(hit.sum()) / max(denom, 1), 5)
+            ent["warning_ratio"] = round(float(hit_w.sum()) / max(denom, 1), 5)
+            ent["ratio_denominator"] = denom
+            ent["n_valid"] = int(a.size)
             # 관측 극한을 특보 기준 함수에 넣어 얻는 위험도 — 정점의 정박점
             edge = float(a.max()) if direction > 0 else float(a.min())
             ent["risk_at_observed_edge"] = round(
@@ -226,7 +233,7 @@ def main():
     if not rows:
         raise SystemExit("자료가 비었습니다 — 지점번호·기간·키를 확인하십시오.")
 
-    summ = summarize(rows)
+    summ = summarize(rows, n_days=len(rows))
     print("\n요소별 관측 분포와 특보 초과")
     for k, v in summ.items():
         if not v.get("n"):
