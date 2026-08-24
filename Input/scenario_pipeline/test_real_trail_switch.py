@@ -235,3 +235,22 @@ def test_same_mountain_accident_points_stay_measured(tmp_path):
     assert str(ctx["anchor_origin"]["accident"]).startswith("MEASURED"), (
         f"같은 산 사고점인데 {str(ctx['anchor_origin']['accident'])[:70]} 로 "
         "떨어졌습니다 — 가드가 너무 빡빡합니다.")
+
+
+def test_anchor_sets_are_independent(tmp_path, monkeypatch):
+    """두 정박점 세트가 서로를 덮지 않는가.
+
+    ⚠️ 종전에는 build_* 가 전부 data/ 한 곳에 썼다. 북한산 POI 를 만들면
+       청계산 POI 가 사라져, '검증된 분포' 와 '실측 정박점' 중 하나만 가질 수
+       있었다. 세트를 나눈 뒤에도 한쪽 생성이 다른 쪽을 건드리면 같은 일이 난다."""
+    import build_anchor_sets as BAS
+    a = tmp_path / "set_a"
+    b = tmp_path / "set_b"
+    a.mkdir(); b.mkdir()
+    (a / "hazard_poi.json").write_text('[{"lat":37.4,"lon":127.0}]', encoding="utf-8")
+    (b / "hazard_poi.json").write_text('[{"lat":37.6,"lon":126.9}]', encoding="utf-8")
+    before = (a / "hazard_poi.json").read_text(encoding="utf-8")
+    BAS._copy_shared(str(b))          # 공유 정박점 복사가 다른 세트를 안 건드려야 한다
+    assert (a / "hazard_poi.json").read_text(encoding="utf-8") == before
+    assert BAS.SETS["cheonggye"]["data"] != BAS.SETS["bukhan"]["data"]
+    assert BAS.SETS["cheonggye"]["out"] != BAS.SETS["bukhan"]["out"]

@@ -1,0 +1,143 @@
+# -*- coding: utf-8 -*-
+"""
+build_anchor_sets.py — 정박점 **세트 두 벌**을 나란히 만든다
+============================================================
+왜 두 벌인가
+------------
+청계산 정박점 위에서 아키타입·컷오프가 맞춰졌고, 그 분포는 검증돼 있다.
+북한산으로 옮기자 정박점 넷이 실측으로 올라갔지만(사고 6,664점 · POI 55점
+전량 EXPLICIT · 공식 GPX 노선 · 클러스터 94), **A1 하드룰이 실측 POI 배치와
+충돌하는 것**이 드러났다.
+
+  R_INNER=25m 진입 → 무조건 level 4. 그런데 실측 절벽·급경사 표지는
+  **등산로 옆에** 세워져 있다. 11km 노선에 55점이면 200m 마다 하나다.
+  실측: 25m 안에 든 분(分)의 **99.7% 가 지정로 이탈 5m 이내**(중위 1.1m),
+  아키타입 최다는 `on_trail`. 즉 **등산로를 얌전히 걷는 것이 위험으로 판정**된다.
+  level 3 이 0 건인 것도 같은 이유다(25m 안은 즉시 4, 밖은 근접도가 낮아 2 이하).
+
+F1 이 겪은 것과 같은 부류다 — 룰이 '정상 상태'를 기준점으로 삼지 않았다.
+A1 은 승인 대상이므로 여기서 고치지 않고, **두 세트를 나란히 두어 비교
+가능하게** 한다. 무엇을 데모에 쓰든, 무엇이 왜 다른지 말할 수 있어야 한다.
+
+  data_cheonggye/  청계산 43점 (대리 38점) — 분포 검증됨. 정박점은 약하다.
+  data_bukhan/     북한산 실측 4종 — 정박점은 강하다. A1·F3 분포가 흔들린다.
+
+사용:
+  python build_anchor_sets.py                 # 두 세트 + 학습셋 2벌 + 대조
+  python build_anchor_sets.py --only bukhan   # 한쪽만
+  python build_anchor_sets.py --skip-train    # 정박점만 만들고 학습셋은 생략
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+DATA = os.path.join(_HERE, "data")
+SETS = {
+    "cheonggye": {"data": "data_cheonggye", "out": "out_cheonggye", "mountain": "청계산"},
+    "bukhan": {"data": "data_bukhan", "out": "out_bukhan", "mountain": "북한산"},
+}
+# 두 세트가 **함께 쓰는** 정박점 — 산과 무관하다.
+SHARED = ("accident_cluster_anchor.json", "age_risk_table.json")
+
+
+def _run(args, why):
+    print(f"  $ {' '.join(args)}")
+    r = subprocess.run([sys.executable] + args, cwd=_HERE,
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stdout[-1500:])
+        print(r.stderr[-1500:])
+        raise SystemExit(f"실패: {why}")
+    return r.stdout
+
+
+def _copy_shared(dst):
+    for name in SHARED:
+        src = os.path.join(DATA, name)
+        if os.path.exists(src):
+            shutil.copy(src, os.path.join(dst, name))
+
+
+def build_cheonggye(d):
+    """청계산 shapefile 판. 사고점·지정로는 **일부러 넣지 않는다** — 그게 종전 상태다."""
+    _run(["build_hazard_poi.py", "--out", d], "청계산 POI 생성")
+    _copy_shared(d)
+    for gone in ("accident_points.json", "trail_network.json"):
+        p = os.path.join(d, gone)
+        if os.path.exists(p):
+            os.remove(p)
+
+
+def build_bukhan(d):
+    """북한산 실측 4종. DB 접속(.env)과 공식 GPX 가 있어야 한다."""
+    _run(["build_anchor_poi_db.py", "--mountain", "북한산", "--out", d], "북한산 POI(DB)")
+    _run(["build_accident_points.py", "--mountain", "북한산", "--out", d], "사고 실좌표")
+    _run(["build_trail_network.py", "--mountain", "북한산",
+          "--data-dir", "data", "--out", d], "공식 GPX 지정로")
+    _copy_shared(d)
+
+
+def summarize(name, cfg):
+    """생성된 세트의 정박점 등급을 **재서** 찍는다. 적어 둔 값을 믿지 않는다."""
+    import a1_session_synth as A1S
+    import anchor_map as AM
+    ctx = A1S.load_geo_context(os.path.join(_HERE, cfg["data"]))
+    ao = ctx.get("anchor_origin") or {}
+    print(f"\n■ {name} ({cfg['mountain']})  data={cfg['data']}")
+    for k in ("hazard_poi", "accident", "trail", "accident_cluster", "age_risk"):
+        v = ao.get(k)
+        print(f"   {k:<18} {AM.grade_of(v):<16} {str(v)[:64]}")
+    return ao
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--only", choices=tuple(SETS))
+    ap.add_argument("--skip-train", action="store_true")
+    ap.add_argument("--sessions", type=int, default=484)
+    a = ap.parse_args()
+
+    todo = [a.only] if a.only else list(SETS)
+    for name in todo:
+        cfg = SETS[name]
+        d = os.path.join(_HERE, cfg["data"])
+        os.makedirs(d, exist_ok=True)
+        print(f"\n══ {name} ({cfg['mountain']}) ══")
+        (build_cheonggye if name == "cheonggye" else build_bukhan)(d)
+
+    for name in todo:
+        summarize(name, SETS[name])
+
+    if a.skip_train:
+        print("\n(--skip-train — 학습셋은 만들지 않았습니다)")
+        return
+
+    for name in todo:
+        cfg = SETS[name]
+        print(f"\n══ 학습셋 {name} ══")
+        out = _run(["export_dashboard_trainset.py", "--sessions", str(a.sessions),
+                    "--windows", "all", "--data-dir", cfg["data"],
+                    "--out-dir", cfg["out"]], f"{name} 학습셋")
+        for line in out.splitlines():
+            if ("train_ready.csv" in line or "all_sessions.csv" in line
+                    or line.strip().startswith(("y_risk_level", "y_a1_label",
+                                                "y_f3_action"))):
+                print("   " + line.strip())
+
+    print("\n■ 두 세트 대조 — 같은 코드·같은 시드, 다른 정박점")
+    print("   차이는 결함이 아니라 **정박점의 차이**다. 매니페스트로 확인하십시오:")
+    for name in todo:
+        print(f"     {SETS[name]['out']}/dataset_manifest.json")
+
+
+if __name__ == "__main__":
+    main()

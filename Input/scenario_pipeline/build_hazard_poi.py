@@ -192,6 +192,8 @@ def report(payload):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=None,
+                    help="산출 폴더(기본 data/). 정박점 세트를 나눠 만들 때 쓴다.")
     ap.add_argument("--report", action="store_true", help="생성 없이 결과만 출력")
     a = ap.parse_args()
     payload = build()
@@ -199,16 +201,19 @@ def main():
         return 1
     report(payload)
     if not a.report:
-        os.makedirs(os.path.dirname(OUT), exist_ok=True)
+        # --out 이 주어지면 그 폴더에 쓴다(정박점 세트 분리용).
+        out_path = (os.path.join(a.out, "hazard_poi.json") if getattr(a, "out", None)
+                    else OUT)
+        os.makedirs(os.path.dirname(out_path), exist_ok=True)
         # a1_session_synth 로더는 리스트를 기대한다(h["lat"]/h["lon"]/h["hazard_type"]).
         # 메타를 같은 파일에 담으려면 dict 가 되어 로더가 깨지므로, 포인트 리스트를
         # 그대로 쓰고 메타는 별 파일로 낸다 — 접점을 바꾸지 않는다.
-        json.dump(payload["points"], open(OUT, "w", encoding="utf-8"),
+        json.dump(payload["points"], open(out_path, "w", encoding="utf-8"),
                   ensure_ascii=False, indent=1)
-        meta = OUT.replace(".json", "_meta.json")
+        meta = out_path.replace(".json", "_meta.json")
         m = {k: v for k, v in payload.items() if k != "points"}
         json.dump(m, open(meta, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-        print(f"\nwrote {os.path.relpath(OUT, _HERE)} ({len(payload['points'])}점)")
+        print(f"\nwrote {os.path.relpath(out_path, _HERE)} ({len(payload['points'])}점)")
         print(f"wrote {os.path.relpath(meta, _HERE)}")
     return 0
 

@@ -17,10 +17,12 @@ Input/*/data_raw/dist_samples_*.csv
 # ── 대용량 학습셋 (seed 고정이라 생성기로 재현 가능) ──
 Input/F1/synth/windows/window_dataset*.csv
 Input/scenario_pipeline/out/
+Input/scenario_pipeline/out_*/
 *_sessions.csv
 *_windows.csv
 *_meta.json
 
 # ── 실측 정박점: 원본 데이터 재배포 방지 (각자 로컬 보관) ──
 Input/scenario_pipeline/data/*.json
+Input/scenario_pipeline/data_*/
 !Input/scenario_pipeline/data/.gitkeep

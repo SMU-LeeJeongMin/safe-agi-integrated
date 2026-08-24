@@ -69,6 +69,8 @@ def main():
     ap.add_argument("--sessions", type=int, default=60)
     ap.add_argument("--minutes", type=int, default=45)
     ap.add_argument("--data-dir", default="data")
+    ap.add_argument("--out-dir", default="out",
+                    help="산출 폴더(기본 out/). 정박점 세트를 나눠 낼 때 쓴다.")
     ap.add_argument("--seed", type=int, default=20260804)
     ap.add_argument("--date", default=None,
                     help="세션 기준 날짜 YYYY-MM-DD (기본 f3_params.SESSION_DATE)")
@@ -78,8 +80,10 @@ def main():
                     help="dashboard=w1 만(대시보드용) · all=1/3/5/10/13 전체(모델 학습셋)")
     a = ap.parse_args()
 
-    sessions_csv = os.path.join(_HERE, "out", "all_sessions.csv")
-    labels_csv = os.path.join(_HERE, "out",
+    _out = os.path.join(_HERE, a.out_dir)
+    os.makedirs(_out, exist_ok=True)
+    sessions_csv = os.path.join(_out, "all_sessions.csv")
+    labels_csv = os.path.join(_out,
                               "train_ready.csv" if a.windows == "all"
                               else "all_windows_w1.csv")
 
@@ -107,7 +111,7 @@ def main():
         print(f"  {grade_col}: {dict(counter)}")
 
     # ── 정박점 각인 ────────────────────────────────────────────
-    out_dir = os.path.join(_HERE, "out")
+    out_dir = _out
     man = DM.build_manifest(data_dir=os.path.join(_HERE, a.data_dir), out_dir=out_dir,
                             outputs=("all_sessions.csv", os.path.basename(labels_csv)))
     DM.write_manifest(data_dir=os.path.join(_HERE, a.data_dir), out_dir=out_dir,
