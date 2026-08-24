@@ -460,6 +460,10 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
     #    실측 들머리까지의 거리 배열이 있으면 **그것을 쓴다**.
     trail_arc = (ctx["trail_exit_dist"] if ctx.get("trail_exit_dist") is not None
                  else _trail_arc_length(tlat, tlon))
+    # [12차] F4 잔여거리 정박용 — **노선 총연장**. trail_arc 는 들머리까지의 거리
+    # 배열일 수 있어서(실측 trail_exit_dist) 총연장으로 쓸 수 없다. 호장을 따로 잰다.
+    _course_arc = _trail_arc_length(tlat, tlon)
+    course_total_m = float(_course_arc[-1]) if _course_arc.size else 0.0
     # accident_density 정규화 상한 — **사고점 분포에서 유도한다.**
     # 종전 상수 A1S.ACC_DENSITY_CAP(18.0)은 위험 POI 2개(사고점 66)에 맞춘 값인데,
     # 10차에 실측 POI 43개(사고점 804)로 늘면서 원시 밀도 p99 가 89 까지 올라갔다.
@@ -631,7 +635,22 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             if active == "F4":
                 fitness = float(np.clip(fitness * rng.uniform(0.35, 0.60), 0.05, 1.0))
             # 잔여거리: 코스 총연장에서 진행분을 뺀다
-            total = float(rng.uniform(3200, 6500)) * (1.25 if active == "F4" else 1.0)
+            # ⚠️ 종전에는 총연장이 **난수**였다 — 같은 등산로인데 세션마다 코스
+            #    길이가 달랐고, anchor_map 이 이 신호를 trail_route·descent_ref 에
+            #    기대는 것으로 선언하고 있는데 실제로는 아무 정박점도 안 썼다.
+            #    DB 경로는 이미 GPX 링크 호장을 쓰고 있었다(유형 C — 조용한 불일치).
+            #    플래그를 켜면 등산로 폴리라인의 실제 호장을 쓴다. 정박 강도는
+            #    그 폴리라인의 등급을 따라간다(f4_params.REMAIN_FROM_TRAIL_ARC).
+            # 🔴 추첨은 **플래그와 무관하게 항상** 한다. 켤 때 rng.uniform 을
+            #    건너뛰면 이후 추첨이 한 칸씩 밀려 F4 와 무관한 시나리오 신호가
+            #    전부 바뀐다 — 그러면 전/후 비교가 F4 의 효과를 재지 못한다.
+            #    (같은 사고를 f2 stress 전용 스트림에서 이미 한 번 막아 뒀다.)
+            _rand_total = float(rng.uniform(3200, 6500))
+            if FP.REMAIN_FROM_TRAIL_ARC and course_total_m > 0.0:
+                total = course_total_m * (FP.REMAIN_ARC_F4_MULT
+                                          if active == "F4" else 1.0)
+            else:
+                total = _rand_total * (1.25 if active == "F4" else 1.0)
             prog, remaining = D.track_progress(lat, lon, total)
             base_diff = rng.uniform(0.20, 0.55)
             if active == "F4":

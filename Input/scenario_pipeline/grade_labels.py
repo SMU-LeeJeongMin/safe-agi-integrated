@@ -128,10 +128,19 @@ ANCHOR_GRADE_DESC = {
     "STRUCTURAL":         "구조만 검증했고 라벨을 학습에 쓸 수 없다",
 }
 
-# POI 증거 등급 — build_hazard_poi / build_anchor_poi_db 가 쓰는 값.
+# POI 증거 등급 — build_hazard_poi.RULES / build_anchor_poi_db.HAZARD_CODES 가 쓰는 값.
+# ⚠️ 세 단계다. 종전에 두 단계로 적었다가 실측(청계산 43점 = EXPLICIT 5 · PROXY 23
+#    · WEAK_PROXY 15)에서 세 번째가 드러났다 — 테스트가 빌더의 실제 표에서
+#    값을 뽑아 대조하도록 고쳤다. 목록을 손으로 적으면 또 빠진다.
 POI_EVIDENCE_KO = {
-    "EXPLICIT": "명시",     # 원자료에 위험 종류가 적혀 있다
-    "PROXY":    "추정",     # 종류를 우리가 유도했다
+    "EXPLICIT":   "명시",       # 원자료에 위험 종류가 적혀 있다
+    "PROXY":      "추정",       # 종류를 우리가 유도했다
+    "WEAK_PROXY": "약한추정",   # 유도했는데 위험이 아닐 수도 있다(경계석·철조망)
+}
+POI_EVIDENCE_DESC = {
+    "EXPLICIT":   "원자료에 위험 종류가 그대로 적혀 있다",
+    "PROXY":      "시설 이름에서 위험 종류를 유도했다",
+    "WEAK_PROXY": "유도했으나 위험 시설이 아닐 수 있다 (군사·사유지 경계 등)",
 }
 
 

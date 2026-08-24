@@ -182,17 +182,30 @@ def test_unknown_grade_is_shown_not_hidden():
 
 
 def test_poi_evidence_covers_what_the_builders_emit():
-    """build_hazard_poi / build_anchor_poi_db 가 내는 evidence 값 전량."""
-    emitted = set()
-    for fname in ("build_hazard_poi.py", "build_anchor_poi_db.py"):
-        p = os.path.join(_HERE, fname)
-        if not os.path.exists(p):
-            continue
-        src = open(p, encoding="utf-8").read()
-        emitted |= set(re.findall(r'["\'](EXPLICIT|PROXY)["\']', src))
-    assert emitted, "빌더에서 evidence 리터럴을 찾지 못했습니다 — 정규식 확인"
+    """빌더의 **실제 규칙표에서** evidence 값을 뽑아 대조한다.
+
+    🔴 종전에 이 테스트를 정규식 `(EXPLICIT|PROXY)` 로 썼다가 `WEAK_PROXY` 를
+       놓쳤다. 청계산 43점의 실제 분포가 EXPLICIT 5 · PROXY 23 · WEAK_PROXY 15
+       인데 표시명 표에는 두 개만 있었다. **목록을 손으로 적으면 또 빠지므로
+       표에서 읽는다** — 이 프로젝트가 반복해 잡아 온 형태다."""
+    import build_hazard_poi as BHP
+    import build_anchor_poi_db as BPD
+
+    emitted = {r[2] for r in BHP.RULES}                    # (이름, 유형, 증거, 설명)
+    emitted |= {v[1] for v in BPD.HAZARD_CODES.values()}   # (유형, 증거, 설명)
+    assert emitted, "빌더 규칙표에서 evidence 값을 못 읽었습니다 — 표 구조가 바뀌었습니다"
+
     missing = sorted(emitted - set(GL.POI_EVIDENCE_KO))
-    assert not missing, f"한글 표시명이 없는 증거 등급: {missing}"
+    assert not missing, (
+        f"한글 표시명이 없는 증거 등급: {missing}\n"
+        f"빌더가 내는 값 전량: {sorted(emitted)}")
+    ghost = sorted(set(GL.POI_EVIDENCE_KO) - emitted)
+    assert not ghost, f"빌더가 내지 않는 증거 등급의 표시명이 남아 있습니다: {ghost}"
+
+
+def test_poi_evidence_has_a_meaning_for_each():
+    missing = sorted(set(GL.POI_EVIDENCE_KO) - set(GL.POI_EVIDENCE_DESC))
+    assert not missing, f"뜻풀이가 없는 증거 등급: {missing}"
 
 
 # ── 리터럴 검사 — 실제 산출물에 어휘 밖 라벨이 없는가 ────────
