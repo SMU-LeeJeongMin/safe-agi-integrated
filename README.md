@@ -80,7 +80,37 @@ SAFE_DB_PASSWORD=...
 
 통합 학습셋은 `.gitignore` 대상이라 clone 직후에는 없다. 시나리오 화면에 처음 들어가면 `Input/scenario_pipeline/export_dashboard_trainset.py`가 자동으로 1회 실행된다. seed가 고정되어 있어 같은 정박점 환경이면 결과가 같다.
 
-정박점 파일(`Input/scenario_pipeline/data/`)도 미커밋이다. 없으면 파이프라인이 생성값으로 폴백하며, 그 사실이 산출물의 `dataset_manifest.json`에 기록된다. **정박점이 다른 환경끼리는 행 수와 등급 분포를 직접 비교하면 안 된다.**
+정박점 파일(`Input/scenario_pipeline/data/`)도 미커밋이다. 없으면 생성값으로 폴백한다(아래 정박점 준비 절 참조). **정박점이 다른 환경끼리는 행 수와 등급 분포를 직접 비교하면 안 된다.**
+
+## 정박점 준비 (선택)
+
+**정박점 파일이 없어도 대시보드는 동작한다.** 파이프라인이 생성값으로 폴백하고 그 사실을 산출물의 `dataset_manifest.json`에 기록한다. 클론 직후 상태로 확인한 결과 학습셋이 정상 생성되고 등급 분포도 정상 범위였다. 즉 아래 스크립트는 실행 필수가 아니라, **돌리면 해당 신호가 생성값에서 실측으로 올라가는** 성격이다.
+
+학습셋 생성(`export_dashboard_trainset.py`, `scenario_synth.py`)은 손으로 돌리지 않는다. 대시보드가 시나리오 화면 첫 진입에서 1회 자동 실행한다.
+
+| 스크립트 | 올라가는 정박점 | 필요한 재료 | 클론 직후 실행 가능 |
+|---|---|---|---|
+| `build_hazard_poi.py` | 위험 POI (A1) | `Input/F1/data_raw/poi_1961.shp` | 가능 (커밋됨) |
+| `accident_cluster.py` | 사고 클러스터 (A5) | `Input/F1/data_raw/현황데이터_필수선택_정제.csv` | 불가 (원자료 미커밋) |
+| `build_accident_points.py` | 사고 실좌표 (A1 밀도) | 위 사고 CSV | 불가 (같은 재료) |
+| `build_anchor_poi_db.py` | 위험 POI, 야생동물 (A1, A2) | safe_db 접속 | DB 환경에서만 |
+| `build_trailhead_poi.py` | 들머리 기준점 (F3 하산거리) | safe_db 접속 | DB 환경에서만 |
+| `build_trail_gpx.py` | 실측 지정로와 고도 | 공개 GPX 파일 (data.go.kr 별도 수급) | 재료 확보 후 |
+| `build_trail_network.py` | 실측 지정로 (F3, A5) | 위 GPX 적재분 + `trailhead_poi.json` | 재료 확보 후 |
+
+실행 순서에 규칙이 하나 있다. **들머리 정박점을 지정로보다 먼저 만든다.** `build_trail_network.py`는 같은 폴더에 `trailhead_poi.json`이 있을 때만 잔여 하산거리의 기준점을 실측 들머리로 잡는다. 순서를 바꾸면 고도 대리로 떨어진다.
+
+```bash
+cd Input/scenario_pipeline
+python build_hazard_poi.py
+python accident_cluster.py                          # 사고 CSV 필요
+python build_anchor_poi_db.py  --mountain 북한산     # DB 필요
+python build_accident_points.py --mountain 북한산    # 사고 CSV 필요
+python build_trailhead_poi.py  --mountain 북한산     # DB 필요, 지정로보다 먼저
+python build_trail_network.py  --mountain 북한산     # GPX 적재분 필요
+```
+
+정박점을 새로 만들거나 교체한 뒤에는 학습셋을 다시 만들어야 한다. 대시보드가 파이프라인 코드와 정박점 파일의 수정 시각을 산출물과 대조해 낡았으면 자동으로 재생성하므로, 보통은 streamlit을 재시작하는 것으로 충분하다.
 
 ## 브랜치 현황
 
