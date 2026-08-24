@@ -238,6 +238,14 @@ def _a1_override(labels, rep, feats, win_scores):
         _require_feats("A1", "R_INNER 진입 → level 4", feats,
                        "dist_to_hazard_m__min")
         inner = np.asarray(feats["dist_to_hazard_m__min"]) <= AP.R_INNER
+        if getattr(AP, "HARD_RULE_INNER_REQUIRES_OFFTRAIL", False):
+            # [승인 대기 · a1_params 상단 참조] 실측 위험 표지는 등산로 **옆에**
+            # 세워져 있어서, 정상 통행만으로 25m 안에 든다. A1 의 정의는
+            # "지정로 이탈 후 위험 지점 접근" 이므로 이탈을 함께 본다.
+            _require_feats("A1", "R_INNER 진입 + 지정로 이탈", feats,
+                           "off_trail_dist_m__max")
+            inner = inner & (np.asarray(feats["off_trail_dist_m__max"])
+                             > AP.OFFTRAIL_MIN_M)
         lv[inner] = 4
 
     labels["y_a1_level"] = lv
