@@ -129,6 +129,10 @@ class SynthSessionSource(SessionSource):
 #  고도는 등산로에 정확히 붙어 있지 않아도 대역이 맞으면 쓸 만하기 때문이다)
 ELEV_MAX_SNAP_M = 100.0
 
+# 과거 부하 정규화 기준 — 연 산행 횟수. 주 1회(52회/년)를 상한 1.0 으로 본다.
+# [PROJECT_DERIVED] users 에 부하 컬럼이 없어 total_sessions/경험연수로 유도한다.
+PAST_LOAD_REF_PER_YEAR = 52.0
+
 
 def _argmin_to(lat, lon, tlat, tlon, chunk=4096):
     """각 점에서 가장 가까운 대상의 **인덱스**. derive.nearest_cell_dist_m 의 짝."""
@@ -200,6 +204,10 @@ class DbSessionSource(SessionSource):
                              "accident_cluster_density", "accident_severity"],
         "trail": ["off_trail_dist_m"],
         "elevation": ["slope_deg", "altitude_m"],
+        "user_fitness": ["fitness_level", "past_load"],
+        "trail_route": ["remaining_dist_m", "trail_difficulty",
+                        "expected_descent_min", "min_to_sunset",
+                        "sunset_margin_min"],
         "accident": ["accident_density"],
         "age_risk": ["age_risk_weight"],
     }
@@ -218,6 +226,7 @@ class DbSessionSource(SessionSource):
         self._gpx_idx = None                # 색인
         self._off_trail_summary = {}        # 세션별 실측 off_trail 요약
         self._elev_summary = {}             # 세션별 고도·경사 스냅 요약
+        self._users_has_fitness = True      # users.fitness_level 사용 가능 여부
         self.data_dir = data_dir
         self.heatwave_date = heatwave_date
         self.weather_hour = weather_hour
@@ -407,6 +416,18 @@ class DbSessionSource(SessionSource):
             return None
         nlat = np.array([n["lat"] for n in nd], float)
         nlon = np.array([n["lon"] for n in nd], float)
+        # ── 호장 — 각 링크 끝점이 그 트랙 시작점(들머리)에서 얼마나 왔나 ──
+        #    GPX 트랙은 들머리에서 정상 방향으로 기록돼 있다. 그래서 '남은
+        #    거리'(하산 잔여)는 시작점까지의 호장이다.
+        #    course_type 이 트랙 번호이므로 그 단위로 끊어 누적한다 —
+        #    트랙을 이어 누적하면 다른 코스 길이가 섞인다.
+        arc, cur, prev_ct = [], 0.0, None
+        for l in lk:
+            ct = l.get("course_type")
+            if ct != prev_ct:
+                cur, prev_ct = 0.0, ct
+            cur += float(l.get("length_m") or 0.0)
+            arc.append(cur)
         got = {
             "node_lat": nlat, "node_lon": nlon,
             "node_alt": np.array([n["altitude_m"] for n in nd], float),
@@ -415,6 +436,11 @@ class DbSessionSource(SessionSource):
             "link_lon": np.array([(l["geometry"][0]["lon"]
                                    + l["geometry"][-1]["lon"]) / 2 for l in lk], float),
             "link_slope": np.array([l["slope_deg"] for l in lk], float),
+            "link_arc_m": np.array(arc, float),
+            # difficulty 1~4 → 0~1. 없으면 NaN (경사를 모르면 난이도도 모른다)
+            "link_diff": np.array(
+                [np.nan if l.get("difficulty") is None
+                 else (float(l["difficulty"]) - 1.0) / 3.0 for l in lk], float),
             # 프레임 — 노드가 실제로 덮는 범위. 그 밖에서는 아무 말도 하지 않는다.
             "center": (float(nlat.mean()), float(nlon.mean())),
         }
@@ -468,6 +494,12 @@ class DbSessionSource(SessionSource):
                 self._gates["trail"] = True
             # 고도·경사는 공식 GPX 가 있을 때만. 궤적은 고도를 주지 못한다.
             self._gates["elevation"] = self.gpx_index() is not None
+            # 코스 신호(잔여거리·난이도·하산시간·일몰)도 GPX 가 있어야 나온다.
+            self._gates["trail_route"] = self.gpx_index() is not None
+            # 체력·부하는 세션 meta 에 users 컬럼이 실려 와야 한다. 첫 세션에서
+            # 판정할 수 없으므로(아직 안 읽었다) 스키마 존재로 본다 — 값이 없는
+            # 세션은 행 단계에서 NaN 이 된다.
+            self._gates["user_fitness"] = self._users_has_fitness
         return self._gates
 
     def emitted_cols(self):
@@ -488,6 +520,15 @@ class DbSessionSource(SessionSource):
             ao["trail"] = tg
         # 고도는 궤적이 못 준다. GPX 가 없으면 그 사실을 정박점 상태로 적는다 —
         # 비워 두면 게이트 판정이 '폴백이 아님' 으로 새어 통과한다.
+        ao["user_fitness"] = (
+            "MEASURED:users.fitness_level (4단계 0~3 · 널률 0%) + "
+            "PROJECT_DERIVED:past_load = total_sessions / 경험연수 / 52"
+            if self._users_has_fitness else
+            "PENDING:users.fitness_level 부재")
+        ao["trail_route"] = (
+            (self.gpx_origin() + " + OFFICIAL_DERIVED:NOAA 일몰 계산")
+            if self.gpx_origin() else
+            "PENDING:trail_gpx_all.json 부재 — 잔여거리·난이도는 등산로 노선이 있어야 한다")
         ao["elevation"] = self.gpx_origin() or (
             "PENDING:trail_gpx_all.json 부재 — session_gps_tracks 에 고도 컬럼이 "
             "없어 궤적으로는 못 얻는다. build_trail_gpx.py 로 공식 GPX 적재 필요")
@@ -506,6 +547,7 @@ class DbSessionSource(SessionSource):
         import numpy as np
         import derive as D
         import a5_params as A5P
+        import f3_params as F3P
         from features.resample import KST
 
         if not f1_rows:
@@ -513,6 +555,11 @@ class DbSessionSource(SessionSource):
         ctx, g = self.geo_context(), self.gates()
         lat = np.array([r["user_lat"] for r in f1_rows], float)
         lon = np.array([r["user_lon"] for r in f1_rows], float)
+        # 시각축(현지시각 자정 기준 분) — 행 루프와 **같은 정의**를 쓴다.
+        # 두 곳에서 따로 계산하면 일몰 여유와 hour_of_day 가 갈라진다.
+        clock_min_arr = np.array(
+            [(r["ts"].astimezone(KST).hour * 60.0
+              + r["ts"].astimezone(KST).minute) for r in f1_rows], float)
 
         # 공간 신호 — 정박점이 있는 것만
         spatial = {}
@@ -624,6 +671,63 @@ class DbSessionSource(SessionSource):
                                     round(float(ok_a.max()), 1)] if len(ok_a) else None,
                     "snap_p50_m": round(float(np.percentile(dn, 50)), 1),
                 }
+
+        # 체력·과거부하 — users 실측. 없으면 NaN (평균으로 채우지 않는다).
+        if g.get("user_fitness"):
+            fl = meta.get("fitness_level")
+            # DB 는 0~3 4단계다(probe1 실측). 스펙은 0~1 이므로 /3.
+            fit = np.nan if fl is None else float(np.clip(float(fl) / 3.0, 0, 1))
+            # 과거 부하 — '최근 얼마나 많이 다녔나'. total_sessions 를
+            # 경험연수로 나눠 연간 빈도로 보고, F4 가 쓰는 0~1 로 누른다.
+            # ⚠️ 이건 유도값이다. users 에 부하 컬럼이 따로 없다.
+            ts_, hy = meta.get("total_sessions"), meta.get("hiking_experience_years")
+            if ts_ is None:
+                pl = np.nan
+            else:
+                per_yr = float(ts_) / max(float(hy or 1.0), 1.0)
+                pl = float(np.clip(per_yr / PAST_LOAD_REF_PER_YEAR, 0, 1))
+            spatial["fitness_level"] = np.full(len(lat), fit)
+            spatial["past_load"] = np.full(len(lat), pl)
+
+        # 코스 신호 — 잔여거리·난이도·하산시간·일몰. GPX 노선에서 나온다.
+        if g.get("trail_route"):
+            gx = self.trail_gpx(mtn) if mtn else None
+            if gx is None or not len(gx["link_arc_m"]):
+                for k in self._GATED["trail_route"]:
+                    spatial[k] = np.full(len(lat), np.nan)
+            else:
+                i_l = _argmin_to(lat, lon, gx["link_lat"], gx["link_lon"])
+                dl = D.nearest_cell_dist_m(lat, lon, gx["link_lat"], gx["link_lon"])
+                far = dl > ELEV_MAX_SNAP_M
+                # 잔여거리 = 가장 가까운 링크의 호장 = 들머리까지 되짚어 갈 거리.
+                # GPX 트랙은 들머리 → 정상 방향이므로 호장이 곧 하산 잔여다.
+                rem = np.where(far, np.nan, gx["link_arc_m"][i_l])
+                spatial["remaining_dist_m"] = rem
+                spatial["trail_difficulty"] = np.where(far, np.nan,
+                                                       gx["link_diff"][i_l])
+                # 하산 예상시간 — 개인 하산속도 추정(인과적)으로 나눈다.
+                # 합성과 **같은 함수**를 쓴다(derive). 두 경로가 갈라지지 않게.
+                sp_obs = np.array([r.get("descent_speed_mpm") or 0.0
+                                   for r in f1_rows], float)
+                exp_d, _pers = D.expected_descent_min(
+                    np.nan_to_num(rem, nan=0.0), sp_obs,
+                    min_samples=F3P.DESCENT_SPEED_MIN_SAMPLES,
+                    factor=F3P.DESCENT_SPEED_FACTOR,
+                    floor_mpm=F3P.DESCENT_SPEED_FLOOR_MPM,
+                    no_obs_fallback_mpm=F3P.GIS_FLINK_WALK_SPEED_MPM)
+                exp_d = np.where(far, np.nan, exp_d)
+                spatial["expected_descent_min"] = exp_d
+                # 일몰 — 천문 계산(NOAA). API 키가 필요 없다.
+                #   dark_eff = 시민박명 종료 − 지형차폐보정
+                import kasi_sunset as KS
+                d0 = f1_rows[0]["ts"]
+                dark = KS.ACTIVE_PROVIDER.dark_eff_clock_min(
+                    np.random.default_rng(0), float(np.nanmean(lat)),
+                    float(np.nanmean(lon)),
+                    d0.date() if hasattr(d0, "date") else None)
+                m2s, marg = D.sunset_signals(clock_min_arr, float(dark), exp_d)
+                spatial["min_to_sunset"] = m2s
+                spatial["sunset_margin_min"] = marg
 
         if g.get("accident_cluster"):
             nc = D.nearest_cluster(lat, lon, ctx.get("cl_geo"), ctx.get("cl_joint"),
