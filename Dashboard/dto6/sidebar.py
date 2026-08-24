@@ -119,9 +119,13 @@ def _render_profile_picker() -> profile.UserProfile:
 
         kst_now = datetime.now(timezone(timedelta(hours=9)))
         time_key = "dto6_request_time"
+        # 기본값은 최초 1회만 심음 — value 인자를 매 실행 넘기면 분이 넘어갈 때마다
+        #   기본값이 달라져 streamlit이 위젯 상태를 초기화하고, 사용자가 고른
+        #   시각이 되돌아가는 문제가 생김 (고른 값이 한 번에 안 먹히는 증상)
+        if time_key not in st.session_state:
+            st.session_state[time_key] = kst_now.time().replace(second=0, microsecond=0)
         st.time_input(
             "요청 시각 (KST, 시연용)",
-            value=kst_now.time().replace(second=0, microsecond=0),
             key=time_key,
             step=900,
         )
