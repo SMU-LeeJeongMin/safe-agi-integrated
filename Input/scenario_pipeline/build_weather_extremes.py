@@ -58,21 +58,80 @@ FIELD_MAP = {
 }
 
 
+ENV_VAR = "KMA_SERVICE_KEY"
+
+
+def _env_candidates():
+    """.env 후보 경로 — 스크립트 폴더부터 저장소 루트까지 올라간다."""
+    out, d = [], _HERE
+    for _ in range(4):
+        out.append(os.path.join(d, ".env"))
+        nd = os.path.dirname(d)
+        if nd == d:
+            break
+        d = nd
+    return out
+
+
+def _read_env_file(path):
+    """.env 를 직접 읽는다. python-dotenv 유무·탐색 규칙에 기대지 않는다.
+
+    ⚠️ BOM 과 따옴표를 벗긴다. 메모장이 UTF-8 BOM 을 붙이면 첫 키 이름이
+       '\ufeffKMA_SERVICE_KEY' 가 되어 조용히 안 잡힌다."""
+    try:
+        txt = open(path, encoding="utf-8-sig").read()
+    except Exception:
+        return None
+    for line in txt.splitlines():
+        # ⚠️ 줄 단위로도 BOM·제로폭 문자를 벗긴다. utf-8-sig 는 **파일 맨 앞**
+        #    하나만 벗기는데, 복붙으로 줄 중간에 들어오는 경우가 실제로 있다.
+        #    그러면 키 이름이 '\ufeffKMA_SERVICE_KEY' 가 되어 조용히 안 잡힌다.
+        line = line.strip().lstrip("\ufeff\u200b")
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip().lstrip("\ufeff\u200b") == ENV_VAR:
+            return v.strip().strip('"').strip("'")
+    return None
+
+
 def _key():
-    k = os.environ.get("KMA_SERVICE_KEY")
-    if not k:
-        try:
-            from dotenv import load_dotenv
-            load_dotenv()
-            k = os.environ.get("KMA_SERVICE_KEY")
-        except Exception:
-            pass
-    if not k:
-        raise SystemExit(
-            "KMA_SERVICE_KEY 가 없습니다.\n"
-            "  프로젝트 루트 .env 에 KMA_SERVICE_KEY=... 한 줄을 넣으십시오.\n"
-            "  ⚠️ 키를 코드나 명령줄에 적지 마십시오(셸 이력에 남습니다).")
-    return k
+    """인증키. **못 찾으면 어디를 봤는지 말한다** — 조용히 죽지 않는다."""
+    k = os.environ.get(ENV_VAR)
+    if k:
+        return k
+    cands = _env_candidates()
+    for p in cands:
+        v = _read_env_file(p)
+        if v:
+            return v
+    # 여기까지 왔으면 실패다. **무엇을 확인했는지 그대로 보여준다.**
+    lines = [f"{ENV_VAR} 를 찾지 못했습니다.", "", "확인한 곳:"]
+    for p in cands:
+        if not os.path.exists(p):
+            lines.append(f"  ✗ {p}  (파일 없음)")
+        else:
+            keys = []
+            try:
+                for ln in open(p, encoding="utf-8-sig").read().splitlines():
+                    if "=" in ln and not ln.strip().startswith("#"):
+                        keys.append(ln.split("=", 1)[0].strip())
+            except Exception as e:
+                lines.append(f"  ✗ {p}  (읽기 실패: {e})")
+                continue
+            lines.append(f"  ○ {p}  (있음 · 키 {len(keys)}개: {', '.join(keys[:6])}"
+                         + (" …" if len(keys) > 6 else "") + ")")
+    # 메모장이 .env.txt 로 저장하는 흔한 함정
+    stray = [f for f in os.listdir(_HERE)
+             if f.lower().startswith(".env") and f.lower() != ".env"]
+    if stray:
+        lines += ["", f"⚠️ 비슷한 이름의 파일이 있습니다: {stray}",
+                  "   메모장은 기본으로 .txt 를 붙입니다 — 저장할 때 파일 형식을"
+                  " '모든 파일' 로 두고 이름을 \".env\" 로 하십시오."]
+    lines += ["", "넣는 법: 위 '있음' 표시된 .env 맨 아래에 한 줄",
+              f"  {ENV_VAR}=발급받은키",
+              "⚠️ 키를 명령줄에 적지 마십시오(셸 이력에 남습니다)."]
+    raise SystemExit("\n".join(lines))
 
 
 def fetch_year(key, station, y0101, y1231, pause=0.3):
