@@ -107,3 +107,20 @@ def test_ratio_denominator_is_all_observed_days(tmp_path):
     assert r["advisory_days"] == 26
     assert r["advisory_ratio"] == pytest.approx(26 / 1096, abs=1e-5), (
         f"비율 {r['advisory_ratio']} — 분모가 관측일 전체가 아닙니다.")
+
+
+def test_stale_caveat_does_not_outlive_the_data(tmp_path, monkeypatch):
+    """⚠️ 낡은 단서가 새 정박점을 가리면 안 된다.
+
+    종전에는 "정점 대역 실례 부재" 가 E2_ANCHOR_STATUS 상수에 박혀 있었다.
+    ASOS 를 적재해 정점이 실측이 된 뒤에도 그 문장이 남아 등급이 PLACEHOLDER
+    로 고정됐다 — '장부가 코드보다 낡는' 형태다. 계산해서 말하게 했다."""
+    d = tmp_path / "e"
+    d.mkdir()
+    p = _fake(d, 30.0, 60.0)
+    monkeypatch.setattr(E2P, "weather_peak_from_extremes",
+                        lambda path=None: E2P._weather_peak_uncached(p))
+    st = E2P.e2_anchor_status()
+    assert AM.grade_of(st) != "PLACEHOLDER", (
+        f"관측을 적재했는데 등급이 {AM.grade_of(st)} 입니다 — 낡은 단서가 남았습니다.")
+    assert "MEASURED:MEASURED" not in st, "정박 접두사가 겹쳤습니다."

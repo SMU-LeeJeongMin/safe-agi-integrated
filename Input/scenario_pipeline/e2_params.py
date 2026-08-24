@@ -70,8 +70,19 @@ E2_ANCHOR_STATUS = (
     #    주지만, **이 데이터에 그 대역의 실례가 없다**(WS p99 6.6 m/s).
     #    즉 정점 쪽은 검증된 적이 없다. 11차에 상수를 통일하면서 이 문장을
     #    한 번 떨어뜨렸고, 생성 문서가 더 빈약해진 것으로 드러나 되돌린다.
-    "+ PLACEHOLDER:정점 대역 실례 부재 (소방청 31,526건에 극한기상 없음 — "
-    "WS p99 6.6 m/s · ERA5/AWS 극한 사례 필요)")
+    )
+
+
+def e2_anchor_status():
+    """E2 정박 문자열. **정점 부분은 관측 적재 여부에 따라 달라진다.**
+
+    ⚠️ 종전에는 "정점 대역 실례 부재" 를 상수에 박아 두었다. ASOS 를 적재해
+       정점이 실측으로 올라간 뒤에도 그 문장이 남아 등급이 PLACEHOLDER 로
+       고정된다 — **낡은 단서가 새 정박점을 가린다.** 오늘 여러 번 잡은
+       '장부가 코드보다 낡는' 형태와 같다. 그래서 계산해서 말한다.
+    """
+    _, _, peak_origin = weather_peak_from_extremes()
+    return E2_ANCHOR_STATUS + " | 정점: " + peak_origin
 E2_ROADMAP = "iNavi 실시간 기상 연계 경로 미연결 (실시간 값은 아직 안 들어온다)"
 
 # ── 사용자 이상 축 — E1 상수 재사용 (중복 정의 금지) ──────
@@ -278,10 +289,14 @@ def _weather_peak_uncached(path=None):
         return (WX_PEAK_CRITICAL_V0, WX_PEAK_DETERIORATING_V0,
                 "PLACEHOLDER:weather_extremes.json 에 특보 대응 요소가 없다")
     crit = max(risks)
+    # anchor_origin 이 이미 "MEASURED:" 로 시작한다 — 접두사를 겹치지 않는다.
+    src = str(obj.get("anchor_origin") or "MEASURED:ASOS 관측")
+    if not src.startswith(("MEASURED", "OFFICIAL_DERIVED")):
+        src = "MEASURED:" + src
     return (round(float(crit), 4),
             round(float(crit * WX_PEAK_DETERIORATING_FRAC), 4),
-            f"MEASURED:{obj.get('anchor_origin', 'ASOS 관측')} "
-            f"— 관측 극값의 특보 위험도 최대 {crit:.3f}")
+            f"{src} — 관측 극값의 특보 위험도 최대 {crit:.3f} "
+            f"(10년 최악의 날을 극한 아키타입의 정점으로 삼는다)")
 
 
 LIGHTNING_ANCHOR_STATUS = (

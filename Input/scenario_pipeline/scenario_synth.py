@@ -172,8 +172,7 @@ ANCHORS = {
                          "소요시간 FW_TM/BW_TM 확인 전 배수 미적용)"),
     "F3_descent_dist": "PROJECT_DERIVED (등산로 폴리라인 호장 기준 들머리 잔여거리)",
     "F2_stress": F2P.F2_ANCHOR_STATUS,
-    "E2_weather": (E2P.E2_ANCHOR_STATUS + " | 정점: "
-                   + E2P.weather_peak_from_extremes()[2]),
+    "E2_weather": E2P.e2_anchor_status(),
     "E2_lightning": E2P.LIGHTNING_ANCHOR_STATUS,
     "max_hr": ("OFFICIAL_DERIVED:Tanaka 208−0.7·age "
                "(정본 baseline_reference.MAX_HR_METHOD, Fox 롤백 가능)"),
