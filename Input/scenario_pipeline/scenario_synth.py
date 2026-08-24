@@ -139,9 +139,26 @@ ANCHORS = {
                       "낙석은 미정박(이름 0건))"),
     "A1_accident": "PLACEHOLDER (사고데이터 33,053행 좌표 로딩 대기)",
     "A1_age_risk": "PLACEHOLDER (연령대별 실족·추락 비율 유도 대기)",
-    "F4_slope": "PLACEHOLDER:DEM 대체 고도장 (Copernicus DEM 연결 시 교체)",
-    "F4_fitness_level": "PENDING (국민체력100 체력분포 확인 대기)",
-    "F4_trail_difficulty": "PENDING (trail_links×trail_nodes×mountains 유도 대기)",
+    # ⚠️ [12차 정정] 아래 세 항목은 **낡은 문장이었다.** 공식 GPX 고도와
+    #    users.fitness_level 이 실측으로 붙은 뒤에도 이 표가 갱신되지 않아
+    #    F4 가 9종 중 마지막 `PENDING` 시나리오로 남아 있었다 —
+    #    데이터가 없어서가 아니라 표가 낡아서였다. E2 정점에서 잡은 것과
+    #    같은 유형(낡은 단서가 새 정박점을 가린다)이고, 이번엔 세 건이다.
+    #    앞의 둘은 런타임(`elevation`·`user_fitness`)이 정본이므로
+    #    STATIC_SUPERSEDED_BY_RUNTIME 으로 넘겼다.
+    "F4_slope": ("MEASURED:공식 GPX 고도 → 링크 경사 (101개 산 · 링크 148,451 · "
+                 "2,009km). Copernicus DEM 은 검토했으나 채택 경로가 아니다 — "
+                 "고도 없는 점의 경사는 0 이 아니라 None 이다"),
+    "F4_fitness_level": ("MEASURED:users.fitness_level 4단계 0~3 · 널률 0% "
+                         "(db_probe1 실측). 국민체력100 대조는 승급이 아니라 "
+                         "분포 검증용 — 우선순위 낮음"),
+    # 난이도는 실측 경사에 **규격 경계**를 씌워 1~4 로 나눈 값이다. 재료는
+    # 실측이지만 등급 경계는 규격이므로 실측이라고 부르지 않는다.
+    # 외부 난이도 API 를 받으면 그때 OFFICIAL_DERIVED 로 올라간다.
+    "F4_trail_difficulty": ("PROJECT_DERIVED:공식 GPX 링크 경사 × 규격 경계 "
+                            "(f4_params.SLOPE_LO 10° / SLOPE_HI 35°) → 1~4 "
+                            "(build_trail_gpx.assign_difficulty). 등산로 난이도 "
+                            "공개 API 수령 시 OFFICIAL_DERIVED 로 교체"),
 
     "A5_cluster_attr": "MEASURED (사고 31,526행 → 439 클러스터 density·severity 결합분포)",
     "A5_cluster_coord": ("MEASURED (439 클러스터 center_lat/lon 실좌표 — A5 세션 프레임을 "

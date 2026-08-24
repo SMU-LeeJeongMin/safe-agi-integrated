@@ -412,7 +412,7 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 ### E2 — 기상 급변 → E-Call · `READY`
 
-> 기상 급변 × 사용자 이상 동시성(곱 게이트). E1 의 하위 조건부가 아니다 — 충격·응답 신호를 쓰지 않는다. ⚠️ OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) + PLACEHOLDER:정점 대역 실례 부재 (소방청 31,526건에 극한기상 없음 — WS p99 6.6 m/s · ERA5/AWS 극한 사례 필요)
+> 기상 급변 × 사용자 이상 동시성(곱 게이트). E1 의 하위 조건부가 아니다 — 충격·응답 신호를 쓰지 않는다. ⚠️ OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측)
 
 | 항목 | 값 |
 |---|---|
@@ -468,7 +468,7 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 
 **정박점 상태**
 
-> OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) + PLACEHOLDER:정점 대역 실례 부재 (소방청 31,526건에 극한기상 없음 — WS p99 6.6 m/s · ERA5/AWS 극한 사례 필요)
+> OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측)
 
 ---
 
@@ -481,9 +481,9 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 | `A1_hazard_poi` | OUTCOME_PROXY (청계산 POI 539행 → 위험 지점 43개: 명시 위험 표기 5 + 추락방지 시설 38. 지정로를 실측 지점으로 평행이동해 캘리브 66m 보존. 10차: CATE_CD 재검증 완료 — 전량 공백 확인, 이름으로 대체. 낙석은 미정박(이름 0건)) |
 | `A1_accident` | PLACEHOLDER (사고데이터 33,053행 좌표 로딩 대기) |
 | `A1_age_risk` | PLACEHOLDER (연령대별 실족·추락 비율 유도 대기) |
-| `F4_slope` | PLACEHOLDER:DEM 대체 고도장 (Copernicus DEM 연결 시 교체) |
-| `F4_fitness_level` | PENDING (국민체력100 체력분포 확인 대기) |
-| `F4_trail_difficulty` | PENDING (trail_links×trail_nodes×mountains 유도 대기) |
+| `F4_slope` | MEASURED:공식 GPX 고도 → 링크 경사 (101개 산 · 링크 148,451 · 2,009km). Copernicus DEM 은 검토했으나 채택 경로가 아니다 — 고도 없는 점의 경사는 0 이 아니라 None 이다 |
+| `F4_fitness_level` | MEASURED:users.fitness_level 4단계 0~3 · 널률 0% (db_probe1 실측). 국민체력100 대조는 승급이 아니라 분포 검증용 — 우선순위 낮음 |
+| `F4_trail_difficulty` | PROJECT_DERIVED:공식 GPX 링크 경사 × 규격 경계 (f4_params.SLOPE_LO 10° / SLOPE_HI 35°) → 1~4 (build_trail_gpx.assign_difficulty). 등산로 난이도 공개 API 수령 시 OFFICIAL_DERIVED 로 교체 |
 | `A5_cluster_attr` | MEASURED (사고 31,526행 → 439 클러스터 density·severity 결합분포) |
 | `A5_cluster_coord` | MEASURED (439 클러스터 center_lat/lon 실좌표 — A5 세션 프레임을 해당 좌표로 강체 평행이동. 10차: 좌표계 불일치 해소) |
 | `A5_cluster_radius` | MEASURED (쌍상관 밀도표 — 핵심 50m=배경 19.8배, 최외곽 300m=2.03배. out/a1_radius_evidence.csv) |
@@ -498,8 +498,8 @@ READY 와 STRUCTURAL_ONLY 는 **부착 여부가 아니다.** 9종 전부 정답
 | `F3_descent_speed` | PROJECT_DERIVED (GPS 관측 속도 × 1.0. GIS FLINK 방향별 소요시간 FW_TM/BW_TM 확인 전 배수 미적용) |
 | `F3_descent_dist` | PROJECT_DERIVED (등산로 폴리라인 호장 기준 들머리 잔여거리) |
 | `F2_stress` | PLACEHOLDER:stress_index (기기 산출 지표 — safe_db 스트레스 테이블 부재. 밴드 경계만 삼성헬스 UI 규격 0/25/50/75/100 준용, 운동 혼입 미검증) + PENDING:fitness_level(국민체력100) |
-| `E2_weather` | OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) + PLACEHOLDER:정점 대역 실례 부재 (소방청 31,526건에 극한기상 없음 — WS p99 6.6 m/s · ERA5/AWS 극한 사례 필요) |
-| `E2_lightning` | PLACEHOLDER (WMO 95·96·99 규약만 확정 — 낙뢰 관측자료 대기) |
+| `E2_weather` | OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · 한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 + MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) | 정점: PLACEHOLDER:정점 대역 실례 부재 — 관측 극한 미확보 (build_weather_extremes.py 로 ASOS 적재) |
+| `E2_lightning` | OFFICIAL_DERIVED:기상청 낙뢰연보 2023-2025 북한산 인접 4개 구 단위면적당 낙뢰 밀도 + 30-30 규칙 위험반경 10.2km + PROJECT_DERIVED:극한기상 세션 동반 모델(뇌우 대역이면 동반) |
 | `max_hr` | OFFICIAL_DERIVED:Tanaka 208−0.7·age (정본 baseline_reference.MAX_HR_METHOD, Fox 롤백 가능) |
 
 ---
