@@ -1,0 +1,76 @@
+# -*- coding: utf-8 -*-
+"""
+test_weather_peak_anchor.py — E2 정점이 **관측을 벗어나지 않는가**
+==================================================================
+종전 정점은 발명값이었다(`peak = 0.92 if weather_critical else 0.78`).
+우리가 가진 데이터에 극한기상이 없어서(소방청 사고 동반 관측 WS p99 6.6 m/s)
+정박할 근거가 없었기 때문이다. ASOS 관측 극한으로 유도한다.
+
+⚠️ 파일이 없는 환경에서 **조용히 종전 값으로 떨어지되 등급을 낮춰 말하는지**가
+   핵심이다. 값이 같다고 주장까지 같아지면 안 된다.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+import pytest
+
+import anchor_map as AM
+import e2_params as E2P
+
+
+def test_without_observations_it_says_placeholder(tmp_path):
+    c, d, origin = E2P.weather_peak_from_extremes(str(tmp_path / "none.json"))
+    assert (c, d) == (E2P.WX_PEAK_CRITICAL_V0, E2P.WX_PEAK_DETERIORATING_V0)
+    assert AM.grade_of(origin) == "PLACEHOLDER", (
+        "관측이 없는데 정점을 실측이라고 말합니다.")
+
+
+def _fake(tmp_path, wind_max, rain_max):
+    p = tmp_path / "weather_extremes.json"
+    els = {}
+    for name, edge, th in (("wind_ms", wind_max, E2P.KMA_THRESHOLDS["wind_ms"]),
+                           ("rain_mm_h", rain_max, E2P.KMA_THRESHOLDS["rain_mm_h"])):
+        adv, warn, direction = th
+        els[name] = {"n": 3650, "p50": 0.0, "p90": 0.0, "p99": 0.0,
+                     "min": 0.0, "max": edge,
+                     "risk_at_observed_edge": E2P.kma_element_risk(
+                         edge, adv, warn, direction)}
+    json.dump({"anchor_origin": "MEASURED:기상청 ASOS 일자료 지점 108 10년",
+               "elements": els}, open(p, "w", encoding="utf-8"), ensure_ascii=False)
+    return str(p)
+
+
+def test_peak_follows_the_observed_edge(tmp_path):
+    """**분포를 적지 말고 재라** — 관측 극값이 낮으면 정점도 낮아져야 한다."""
+    strong = _fake(tmp_path / "a", 30.0, 60.0) if False else None
+    d1 = tmp_path / "a"; d1.mkdir()
+    d2 = tmp_path / "b"; d2.mkdir()
+    hi = E2P.weather_peak_from_extremes(_fake(d1, 30.0, 60.0))   # 경보 훌쩍 초과
+    lo = E2P.weather_peak_from_extremes(_fake(d2, 10.0, 5.0))    # 주의보 미달
+    assert hi[0] == pytest.approx(1.0), hi
+    assert lo[0] < 0.5, (
+        f"관측 극값이 주의보에도 못 미치는데 정점이 {lo[0]} 입니다 — "
+        "관측을 따라가지 않습니다.")
+    assert AM.grade_of(hi[2]) == "MEASURED"
+
+
+def test_deteriorating_peak_is_below_critical(tmp_path):
+    d = tmp_path / "c"; d.mkdir()
+    c, det, _ = E2P.weather_peak_from_extremes(_fake(d, 25.0, 40.0))
+    assert det < c, "악화 아키타입 정점이 급변보다 높습니다 — 등급 단조가 깨집니다."
+
+
+def test_result_is_cached_not_reread_per_session(tmp_path):
+    """484세션마다 파일을 다시 읽지 않는가."""
+    d = tmp_path / "d"; d.mkdir()
+    p = _fake(d, 25.0, 40.0)
+    a = E2P.weather_peak_from_extremes(p)
+    os.remove(p)                      # 파일을 지워도 같은 값이 나와야 캐시다
+    assert E2P.weather_peak_from_extremes(p) == a

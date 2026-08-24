@@ -229,6 +229,52 @@ def lightning_session_base_rate(minutes=45.0, per_km2_year=None):
 #    동반 현상이므로 1.0 으로 둔다 — 그리고 **그래도 기저율에 못 미친다**는
 #    사실을 아래 상수로 각인한다. 낮춰 잡는 쪽으로 틀리게 둔다.
 LIGHTNING_P_IN_CRITICAL = 1.0
+# ── 정점(peak) 정박 — ASOS 관측 극한 ────────────────────────
+# ⚠️ 종전 peak(0.92 / 0.78)은 **발명값**이었다. 우리가 가진 데이터에 극한기상이
+#    없어서(소방청 사고 동반 관측 WS p99 6.6 m/s) 정박할 근거가 없었다.
+#    기상청 ASOS 일자료가 있으면 **관측 극한을 특보 기준 함수에 넣어** 유도한다.
+#    파일이 없으면 종전 상수를 그대로 쓰되 등급은 PLACEHOLDER 로 남는다.
+WX_PEAK_CRITICAL_V0 = 0.92        # 되돌림용 — 근거 없는 종전 값
+WX_PEAK_DETERIORATING_V0 = 0.78
+WX_PEAK_DETERIORATING_FRAC = 0.85  # 급변 대비 악화 아키타입의 비율(구조 선택)
+
+
+_PEAK_CACHE = {}
+
+
+def _weather_peak_uncached(path=None):
+    """관측 극한에서 정점을 유도한다. 반환: (critical, deteriorating, origin)
+
+    ⚠️ 유도에 쓰는 것은 **각 요소의 관측 극값이 특보 기준 함수에서 내는 위험도**
+       중 최댓값이다. weather_risk_score 가 요소별 max 결합이므로 같은 축이다.
+    """
+    import json as _json
+    import os as _os
+    p = path or _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
+                              "data", "weather_extremes.json")
+    if not _os.path.exists(p):
+        return (WX_PEAK_CRITICAL_V0, WX_PEAK_DETERIORATING_V0,
+                "PLACEHOLDER:정점 대역 실례 부재 — 관측 극한 미확보 "
+                "(build_weather_extremes.py 로 ASOS 적재)")
+    try:
+        obj = _json.load(open(p, encoding="utf-8"))
+        els = obj.get("elements") or {}
+    except Exception:
+        return (WX_PEAK_CRITICAL_V0, WX_PEAK_DETERIORATING_V0,
+                "PLACEHOLDER:weather_extremes.json 을 읽지 못했다")
+    risks = [float(v["risk_at_observed_edge"]) for v in els.values()
+             if isinstance(v, dict) and "risk_at_observed_edge" in v]
+    _ = None
+    if not risks:
+        return (WX_PEAK_CRITICAL_V0, WX_PEAK_DETERIORATING_V0,
+                "PLACEHOLDER:weather_extremes.json 에 특보 대응 요소가 없다")
+    crit = max(risks)
+    return (round(float(crit), 4),
+            round(float(crit * WX_PEAK_DETERIORATING_FRAC), 4),
+            f"MEASURED:{obj.get('anchor_origin', 'ASOS 관측')} "
+            f"— 관측 극값의 특보 위험도 최대 {crit:.3f}")
+
+
 LIGHTNING_ANCHOR_STATUS = (
     "OFFICIAL_DERIVED:기상청 낙뢰연보 2023-2025 북한산 인접 4개 구 단위면적당 "
     "낙뢰 밀도 + 30-30 규칙 위험반경 10.2km "
@@ -286,3 +332,10 @@ def sanity():
         assert math.sqrt(u * w) < CUT_L1, "단일 축 단독으로 등급 발동 가능 — 게이트 붕괴"
     assert CUT_L1 < CUT_L2 < CUT_L3, "컷오프 순서 위반"
     return True
+
+
+def weather_peak_from_extremes(path=None):
+    """정점 유도값. **세션마다 파일을 다시 읽지 않는다**(484회 호출된다)."""
+    if path not in _PEAK_CACHE:
+        _PEAK_CACHE[path] = _weather_peak_uncached(path)
+    return _PEAK_CACHE[path]
