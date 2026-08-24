@@ -280,34 +280,10 @@ def score_course(course: dict[str, Any], user: UserProfile,
 #   문헌의 표준 구성과 정합해 기본값으로 전환. weighted는 대비 보관
 RANKING_MODE = "difficulty_first"
 
-# 계단 감점 (무릎 부담 등 stairs_sensitive 프로필 전용)
-#   공단 계단 좌표(국립공원 권역 한정)로 산출한 코스별 계단 밀도(개/km)를
-#   difficulty_first ③ 단계의 종합 점수에서 감점. 값이 없는 코스는 감점 없음
-#   (커버리지가 공원 권역뿐이라 난이도 축에는 넣지 않고 개인화 감점으로만 사용)
-STAIRS_PENALTY_PER_KM = 0.06   # 계단 1개/km당 감점
-STAIRS_PENALTY_MAX = 0.30      # 감점 상한 (밀도 5개/km에서 도달)
-
-
-def stairs_per_km(course: dict[str, Any]) -> float:
-    """코스 계단 밀도 (개/km). 공단 좌표 미보유 코스는 0"""
-    try:
-        from dto6 import course_ref
-        scale = course_ref.scale_of(course)
-    except Exception:
-        scale = None
-    if not scale:
-        return 0.0
-    try:
-        return max(0.0, float(scale.get("stairs_per_km") or 0.0))
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def stairs_penalty(course: dict[str, Any], user: UserProfile) -> float:
-    """계단 민감 프로필의 종합 점수 감점 (0~STAIRS_PENALTY_MAX)"""
-    if not getattr(user, "stairs_sensitive", False):
-        return 0.0
-    return min(STAIRS_PENALTY_MAX, STAIRS_PENALTY_PER_KM * stairs_per_km(course))
+# 계단 감점(stairs_sensitive)은 제거함 (2026-08-23)
+#   무릎 부담이라는 사용자 속성이 규격에도 설문 3문항에도 없는 자체 발명
+#   입력이었고, 감점 상수(0.06, 0.30)도 근거 없는 임의값이라 축 자체를 내림.
+#   공단 계단, 교량 좌표의 지도 표기([5] 코스 지도)는 데이터 시각화이므로 유지
 
 
 # 안전 여유 상한 (difficulty_first ① 단계)
@@ -335,10 +311,14 @@ DIFF_GAP_BAND = 1
 #     기본값 1은 기존 동작(선호 +2등급 이상 초과 시 뒤로 = SAFETY_DIFF_GAP)과 동일.
 #     1년 미만은 0 — 선호보다 조금이라도 어려우면 뒤로 (강도축은 안전 직결이라
 #     경력이 길어도 상향 완화하지 않음. 숙련은 부하와 시간 여유만 넓힘)
+#   키는 아이나비 실문항("등산을 얼마나 하셨나요?")의 보기 원문 (2026-08-24 수신).
+#   폭 3단계(보수, 기본, 숙련)는 유지하고 보기 5개를 구간에 대응시킴
 EXPERIENCE_SAFETY: dict[str, tuple[float, float, int]] = {
-    "1년 미만": (1.15, 1.3, 0),
-    "1년 이상 3년 미만": (SAFETY_LOAD_RATIO, SAFETY_TIME_RATIO, SAFETY_DIFF_GAP - 1),
-    "3년 이상": (1.4, 1.6, SAFETY_DIFF_GAP - 1),
+    "이제 막 시작했어요": (1.15, 1.3, 0),
+    "1~2년 됐어요": (SAFETY_LOAD_RATIO, SAFETY_TIME_RATIO, SAFETY_DIFF_GAP - 1),
+    "3~5년 됐어요": (1.4, 1.6, SAFETY_DIFF_GAP - 1),
+    "6~10년 됐어요": (1.4, 1.6, SAFETY_DIFF_GAP - 1),
+    "10년 넘었어요": (1.4, 1.6, SAFETY_DIFF_GAP - 1),
 }
 
 
@@ -432,7 +412,7 @@ def rank_courses(courses: list[dict[str, Any]], user: UserProfile,
             # 일몰 초과분은 안전 다음의 최우선 정렬 축 — 전 코스가 초과인 늦은
             #   요청에서는 초과가 가장 적은(가장 빨리 하산 가능한) 코스가 앞
             return (unsafe, round(sunset_over, 1), gap,
-                    -(_sub_score(c) - stairs_penalty(c, user)),
+                    -_sub_score(c),
                     str(c["course_id"]))
 
         scored.sort(key=key)

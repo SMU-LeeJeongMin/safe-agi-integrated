@@ -90,32 +90,29 @@ def _render_profile_picker() -> profile.UserProfile:
         exp_key = "dto6_survey_experience"
         fit_key = "dto6_survey_fitness"
         pref_key = "dto6_survey_pref"
-        knee_key = "dto6_survey_knee"
         if exp_key not in st.session_state:
-            st.session_state[exp_key] = "1년 이상 3년 미만"
+            st.session_state[exp_key] = profile.DEFAULT_EXPERIENCE
         if fit_key not in st.session_state:
             st.session_state[fit_key] = profile.DEFAULT_FITNESS
         if pref_key not in st.session_state:
             st.session_state[pref_key] = 3.0
 
         st.selectbox(
-            "등산 경력",
+            "등산을 얼마나 하셨나요? (경력)",
             list(profile.EXPERIENCE_OPTIONS),
             key=exp_key,
         )
         st.selectbox(
-            "체력",
+            "평소 체력이 어느 정도인가요? (체력)",
             list(profile.FITNESS_OPTIONS.keys()),
             key=fit_key,
         )
         st.selectbox(
-            "선호 난이도",
+            "어떤 코스를 즐겨 가시나요? (선호 난이도)",
             list(profile.PREF_OPTIONS),
             format_func=lambda value: profile.PREF_LABELS.get(value, str(value)),
             key=pref_key,
         )
-        stairs = st.checkbox("무릎 부담 (계단 밀도 감점 반영)", key=knee_key)
-
         # 요청 시각 (시연용) — 실제 운영에서는 요청 수신 시각.
         #   일몰 연동(늦은 요청 → 시간 상한) 시연을 위해 조절 가능하게 둠
         from datetime import datetime, timedelta, timezone
@@ -133,7 +130,6 @@ def _render_profile_picker() -> profile.UserProfile:
         st.session_state[exp_key],
         st.session_state[fit_key],
         float(st.session_state[pref_key]),
-        stairs_sensitive=bool(stairs),
     )
 
 

@@ -120,9 +120,6 @@ def _rank_reason(course: dict, user: profile.UserProfile,
     parts = [head]
     if group_size > 1:
         parts.append(f"같은 조건의 후보 {group_size}개 중 종합 점수 {group_position + 1}위")
-    density = spec.stairs_per_km(course)
-    if getattr(user, "stairs_sensitive", False) and density > 0:
-        parts.append(f"계단 밀도 km당 {density:.1f}개소 감점 반영")
     return ". ".join(parts)
 
 

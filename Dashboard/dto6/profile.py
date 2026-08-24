@@ -46,8 +46,6 @@ class UserProfile:
     """코스 추천 입력 개인 프로필
 
     load_capacity_km      소화 가능 환산 거리 (거리 km + 누적 상승 m / 100)
-    stairs_sensitive      계단 민감 여부. 무릎 부담 프리셋만 True이며
-                          공단 계단 좌표가 있는 코스에 한해 순위 감점에 반영
     pref_difficulty       선호 난이도 (규격 difficulty 1~5 척도)
     slope_tolerance       허용 평균 경사 (도)
     available_min         확보 가능 산행 시간 (분)
@@ -64,13 +62,12 @@ class UserProfile:
     available_min: int
     minutes_per_load_km: float
     experience: str = "-"
-    stairs_sensitive: bool = False
     # 요청 시각부터 일몰까지 남은 분 (page에서 산 좌표와 요청 시각으로 산출해 주입.
     #   None이면 일몰 판정 미적용)
     sunset_remain_min: float | None = None
 
 
-# safe_db 실측 분위수 기반 프리셋 (무릎 부담만 조합 설정)
+# safe_db 실측 분위수 기반 프리셋
 PRESETS: dict[str, UserProfile] = {
     "beginner": UserProfile(
         key="beginner",
@@ -81,7 +78,7 @@ PRESETS: dict[str, UserProfile] = {
         slope_tolerance=15.0,
         available_min=96,
         minutes_per_load_km=15.5,
-        experience="1년 미만",
+        experience="이제 막 시작했어요",
     ),
     "weekend": UserProfile(
         key="weekend",
@@ -92,7 +89,7 @@ PRESETS: dict[str, UserProfile] = {
         slope_tolerance=22.0,
         available_min=137,
         minutes_per_load_km=11.4,
-        experience="1년 이상 3년 미만",
+        experience="1~2년 됐어요",
     ),
     "advanced": UserProfile(
         key="advanced",
@@ -103,54 +100,56 @@ PRESETS: dict[str, UserProfile] = {
         slope_tolerance=32.0,
         available_min=222,
         minutes_per_load_km=9.2,
-        experience="3년 이상",
-    ),
-    "knee_care": UserProfile(
-        key="knee_care",
-        label="무릎 부담 (경사 회피)",
-        description="부하는 하위 25%와 중앙값 사이, 경사 민감. 이력 파생이 아닌 조합 설정",
-        load_capacity_km=9.0,
-        pref_difficulty=2.0,
-        slope_tolerance=12.0,
-        available_min=120,
-        minutes_per_load_km=15.5,
-        experience="1년 이상 3년 미만",
-        stairs_sensitive=True,
+        experience="6~10년 됐어요",
     ),
 }
 
 DEFAULT_PRESET = "weekend"
 
-# ── 설문 3문항 개별 응답 보기 ──────────────────────────────────
-#   사이드바에서 문항별 드롭다운으로 직접 고르는 값.
-#   보기 구성은 아이나비 실문항 확정 전 임시이며, 확정되면 아래 표의
-#   키(보기 문구)만 교체하면 됨. 값은 프리셋과 동일하게 safe_db 실측
+# ── 설문 3문항 개별 응답 보기 (아이나비 실문항, 2026-08-24 수신) ──────
+#   앱 설문 화면의 실제 문항과 보기 원문. 각 보기의 대응값은 safe_db 실측
 #   분위수에서 유도한 것 (임의 발명값 없음)
 
-# 문항 1. 등산 경력 — spec.EXPERIENCE_SAFETY의 키와 일치해야 함
-EXPERIENCE_OPTIONS: tuple[str, ...] = ("1년 미만", "1년 이상 3년 미만", "3년 이상")
+# 문항 1. "등산을 얼마나 하셨나요?" — spec.EXPERIENCE_SAFETY의 키와 일치해야 함
+EXPERIENCE_OPTIONS: tuple[str, ...] = (
+    "이제 막 시작했어요",
+    "1~2년 됐어요",
+    "3~5년 됐어요",
+    "6~10년 됐어요",
+    "10년 넘었어요",
+)
+DEFAULT_EXPERIENCE = "1~2년 됐어요"
 
-# 문항 2. 체력 — 실측 분위수 3단계 (부하, 확보 시간, 페이스, 허용 경사가 한 벌)
+# 문항 2. "평소 체력이 어느 정도인가요?" — 보기 5개를 실측 분위수 3단계에 대응.
+#   실측으로 확보된 분위는 하위 25%, 중앙값, 상위 25% 세 점뿐이라 양 끝 보기
+#   쌍을 같은 단계에 둠 (값을 발명하지 않는 선택). 등산 세션의 환산 부하
+#   5분위(p10~p90)를 실측하면 다섯 보기를 각각의 분위로 분리할 수 있음
 FITNESS_OPTIONS: dict[str, dict] = {
-    "낮음 (실측 하위 25%)": dict(load_capacity_km=7.9, available_min=96,
-                                minutes_per_load_km=15.5, slope_tolerance=15.0),
-    "보통 (실측 중앙값)": dict(load_capacity_km=11.1, available_min=137,
-                              minutes_per_load_km=11.4, slope_tolerance=22.0),
-    "높음 (실측 상위 25%)": dict(load_capacity_km=15.6, available_min=222,
-                                minutes_per_load_km=9.2, slope_tolerance=32.0),
+    "조금만 걸어도 힘들어요": dict(load_capacity_km=7.9, available_min=96,
+                                  minutes_per_load_km=15.5, slope_tolerance=15.0),
+    "가벼운 운동은 할 수 있어요": dict(load_capacity_km=7.9, available_min=96,
+                                      minutes_per_load_km=15.5, slope_tolerance=15.0),
+    "보통이에요": dict(load_capacity_km=11.1, available_min=137,
+                      minutes_per_load_km=11.4, slope_tolerance=22.0),
+    "운동을 즐겨 해요": dict(load_capacity_km=15.6, available_min=222,
+                            minutes_per_load_km=9.2, slope_tolerance=32.0),
+    "체력에 자신 있어요": dict(load_capacity_km=15.6, available_min=222,
+                              minutes_per_load_km=9.2, slope_tolerance=32.0),
 }
-DEFAULT_FITNESS = "보통 (실측 중앙값)"
+DEFAULT_FITNESS = "보통이에요"
 
-# 문항 3. 선호 난이도 — 규격 difficulty 1~5 등급과 동일 척도
+# 문항 3. "어떤 코스를 즐겨 가시나요?" — 보기 5개가 규격 difficulty 1~5와 순서 대응
 PREF_OPTIONS: tuple[float, ...] = (1.0, 2.0, 3.0, 4.0, 5.0)
 PREF_LABELS: dict[float, str] = {
-    1.0: "1 (매우 쉬움)", 2.0: "2 (쉬움)", 3.0: "3 (보통)",
-    4.0: "4 (어려움)", 5.0: "5 (매우 어려움)",
+    1.0: "완만하고 편한 코스가 좋아요 (1)",
+    2.0: "약간의 오르막도 괜찮아요 (2)",
+    3.0: "적당히 힘든 코스를 좋아해요 (3)",
+    4.0: "도전적인 코스를 즐겨요 (4)",
+    5.0: "험한 코스도 거뜬해요 (5)",
 }
 
 
-def from_survey(experience: str, fitness_label: str, pref: float,
-                stairs_sensitive: bool = False) -> UserProfile:
+def from_survey(experience: str, fitness_label: str, pref: float) -> UserProfile:
     """설문 3문항 응답 조합으로 프로필 생성 (사이드바 드롭다운용)"""
     fit = FITNESS_OPTIONS.get(fitness_label, FITNESS_OPTIONS[DEFAULT_FITNESS])
     return UserProfile(
@@ -163,7 +162,6 @@ def from_survey(experience: str, fitness_label: str, pref: float,
         available_min=fit["available_min"],
         minutes_per_load_km=fit["minutes_per_load_km"],
         experience=experience,
-        stairs_sensitive=stairs_sensitive,
     )
 
 # 프리셋 근거 표기 (화면 안내 문구 공용)
