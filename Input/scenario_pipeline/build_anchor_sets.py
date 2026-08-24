@@ -46,7 +46,9 @@ SETS = {
     "bukhan": {"data": "data_bukhan", "out": "out_bukhan", "mountain": "북한산"},
 }
 # 두 세트가 **함께 쓰는** 정박점 — 산과 무관하다.
-SHARED = ("accident_cluster_anchor.json", "age_risk_table.json")
+SHARED = ("accident_cluster_anchor.json", "age_risk_table.json",
+          # 기상 극한은 산과 무관한 광역 관측이다 — 두 세트가 함께 쓴다.
+          "weather_extremes.json")
 
 
 def _child_env():

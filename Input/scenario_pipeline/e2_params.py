@@ -70,8 +70,19 @@ E2_ANCHOR_STATUS = (
     #    주지만, **이 데이터에 그 대역의 실례가 없다**(WS p99 6.6 m/s).
     #    즉 정점 쪽은 검증된 적이 없다. 11차에 상수를 통일하면서 이 문장을
     #    한 번 떨어뜨렸고, 생성 문서가 더 빈약해진 것으로 드러나 되돌린다.
-    "+ PLACEHOLDER:정점 대역 실례 부재 (소방청 31,526건에 극한기상 없음 — "
-    "WS p99 6.6 m/s · ERA5/AWS 극한 사례 필요)")
+    )
+
+
+def e2_anchor_status():
+    """E2 정박 문자열. **정점 부분은 관측 적재 여부에 따라 달라진다.**
+
+    ⚠️ 종전에는 "정점 대역 실례 부재" 를 상수에 박아 두었다. ASOS 를 적재해
+       정점이 실측으로 올라간 뒤에도 그 문장이 남아 등급이 PLACEHOLDER 로
+       고정된다 — **낡은 단서가 새 정박점을 가린다.** 오늘 여러 번 잡은
+       '장부가 코드보다 낡는' 형태와 같다. 그래서 계산해서 말한다.
+    """
+    _, _, peak_origin = weather_peak_from_extremes()
+    return E2_ANCHOR_STATUS + " | 정점: " + peak_origin
 E2_ROADMAP = "iNavi 실시간 기상 연계 경로 미연결 (실시간 값은 아직 안 들어온다)"
 
 # ── 사용자 이상 축 — E1 상수 재사용 (중복 정의 금지) ──────
@@ -130,6 +141,13 @@ W_E2_WEATHER = {"risk": 0.75, "duration": 0.25}
 KMA_THRESHOLDS = {
     # 요소: (주의보, 경보, 방향)   방향 +1 = 클수록 위험, -1 = 작을수록 위험
     "wind_ms":   (14.0, 21.0, +1),
+    # ⚠️ [11차] 강풍 특보는 **OR 조건**이다 — 종전에는 풍속만 옮겨 절반만 반영했다.
+    #    주의보: 육상 풍속 14 m/s 이상 **또는 순간풍속 20 m/s 이상**
+    #    경보  : 육상 풍속 21 m/s 이상 **또는 순간풍속 26 m/s 이상**
+    #    ASOS 서울 3년 실측에서 최대 풍속은 9.3 m/s(특보 0일)인데 최대 순간풍속은
+    #    21.5 m/s 로 주의보 기준을 넘는다. 순간풍속을 빼면 "서울에는 강풍이 없다"
+    #    는 잘못된 결론이 나온다.
+    "wind_inst_ms": (20.0, 26.0, +1),
     "rain_mm_h": (20.0, 30.0, +1),
     "temp_low_c":  (-12.0, -15.0, -1),
     "temp_high_c": (33.0, 35.0, +1),
@@ -153,13 +171,15 @@ def kma_element_risk(value, advisory, warning, direction=1):
     return 0.5 + 0.5 * (v - a) / (w - a)
 
 
-def weather_risk_score(*, wind_ms=None, rain_mm_h=None, temp_c=None):
+def weather_risk_score(*, wind_ms=None, rain_mm_h=None, temp_c=None,
+                       wind_inst_ms=None):
     """기상 요소 → 0~1 위험. **최댓값 결합** (특보는 하나만 넘어도 발령).
 
     반환 None = 잰 요소가 하나도 없음. 0.0 과 구분한다.
     """
     vals = []
-    for key, val in (("wind_ms", wind_ms), ("rain_mm_h", rain_mm_h)):
+    for key, val in (("wind_ms", wind_ms), ("wind_inst_ms", wind_inst_ms),
+                     ("rain_mm_h", rain_mm_h)):
         a, w, d = KMA_THRESHOLDS[key]
         r = kma_element_risk(val, a, w, d)
         if r is not None:
@@ -229,6 +249,56 @@ def lightning_session_base_rate(minutes=45.0, per_km2_year=None):
 #    동반 현상이므로 1.0 으로 둔다 — 그리고 **그래도 기저율에 못 미친다**는
 #    사실을 아래 상수로 각인한다. 낮춰 잡는 쪽으로 틀리게 둔다.
 LIGHTNING_P_IN_CRITICAL = 1.0
+# ── 정점(peak) 정박 — ASOS 관측 극한 ────────────────────────
+# ⚠️ 종전 peak(0.92 / 0.78)은 **발명값**이었다. 우리가 가진 데이터에 극한기상이
+#    없어서(소방청 사고 동반 관측 WS p99 6.6 m/s) 정박할 근거가 없었다.
+#    기상청 ASOS 일자료가 있으면 **관측 극한을 특보 기준 함수에 넣어** 유도한다.
+#    파일이 없으면 종전 상수를 그대로 쓰되 등급은 PLACEHOLDER 로 남는다.
+WX_PEAK_CRITICAL_V0 = 0.92        # 되돌림용 — 근거 없는 종전 값
+WX_PEAK_DETERIORATING_V0 = 0.78
+WX_PEAK_DETERIORATING_FRAC = 0.85  # 급변 대비 악화 아키타입의 비율(구조 선택)
+
+
+_PEAK_CACHE = {}
+
+
+def _weather_peak_uncached(path=None):
+    """관측 극한에서 정점을 유도한다. 반환: (critical, deteriorating, origin)
+
+    ⚠️ 유도에 쓰는 것은 **각 요소의 관측 극값이 특보 기준 함수에서 내는 위험도**
+       중 최댓값이다. weather_risk_score 가 요소별 max 결합이므로 같은 축이다.
+    """
+    import json as _json
+    import os as _os
+    p = path or _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
+                              "data", "weather_extremes.json")
+    if not _os.path.exists(p):
+        return (WX_PEAK_CRITICAL_V0, WX_PEAK_DETERIORATING_V0,
+                "PLACEHOLDER:정점 대역 실례 부재 — 관측 극한 미확보 "
+                "(build_weather_extremes.py 로 ASOS 적재)")
+    try:
+        obj = _json.load(open(p, encoding="utf-8"))
+        els = obj.get("elements") or {}
+    except Exception:
+        return (WX_PEAK_CRITICAL_V0, WX_PEAK_DETERIORATING_V0,
+                "PLACEHOLDER:weather_extremes.json 을 읽지 못했다")
+    risks = [float(v["risk_at_observed_edge"]) for v in els.values()
+             if isinstance(v, dict) and "risk_at_observed_edge" in v]
+    _ = None
+    if not risks:
+        return (WX_PEAK_CRITICAL_V0, WX_PEAK_DETERIORATING_V0,
+                "PLACEHOLDER:weather_extremes.json 에 특보 대응 요소가 없다")
+    crit = max(risks)
+    # anchor_origin 이 이미 "MEASURED:" 로 시작한다 — 접두사를 겹치지 않는다.
+    src = str(obj.get("anchor_origin") or "MEASURED:ASOS 관측")
+    if not src.startswith(("MEASURED", "OFFICIAL_DERIVED")):
+        src = "MEASURED:" + src
+    return (round(float(crit), 4),
+            round(float(crit * WX_PEAK_DETERIORATING_FRAC), 4),
+            f"{src} — 관측 극값의 특보 위험도 최대 {crit:.3f} "
+            f"(10년 최악의 날을 극한 아키타입의 정점으로 삼는다)")
+
+
 LIGHTNING_ANCHOR_STATUS = (
     "OFFICIAL_DERIVED:기상청 낙뢰연보 2023-2025 북한산 인접 4개 구 단위면적당 "
     "낙뢰 밀도 + 30-30 규칙 위험반경 10.2km "
@@ -286,3 +356,10 @@ def sanity():
         assert math.sqrt(u * w) < CUT_L1, "단일 축 단독으로 등급 발동 가능 — 게이트 붕괴"
     assert CUT_L1 < CUT_L2 < CUT_L3, "컷오프 순서 위반"
     return True
+
+
+def weather_peak_from_extremes(path=None):
+    """정점 유도값. **세션마다 파일을 다시 읽지 않는다**(484회 호출된다)."""
+    if path not in _PEAK_CACHE:
+        _PEAK_CACHE[path] = _weather_peak_uncached(path)
+    return _PEAK_CACHE[path]

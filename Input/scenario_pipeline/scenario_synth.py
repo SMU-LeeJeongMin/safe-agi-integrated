@@ -172,7 +172,7 @@ ANCHORS = {
                          "소요시간 FW_TM/BW_TM 확인 전 배수 미적용)"),
     "F3_descent_dist": "PROJECT_DERIVED (등산로 폴리라인 호장 기준 들머리 잔여거리)",
     "F2_stress": F2P.F2_ANCHOR_STATUS,
-    "E2_weather": E2P.E2_ANCHOR_STATUS,
+    "E2_weather": E2P.e2_anchor_status(),
     "E2_lightning": E2P.LIGHTNING_ANCHOR_STATUS,
     "max_hr": ("OFFICIAL_DERIVED:Tanaka 208−0.7·age "
                "(정본 baseline_reference.MAX_HR_METHOD, Fox 롤백 가능)"),
@@ -378,13 +378,16 @@ def _session_weather(rng_w, n_min, active, name):
 
     # 악화 개시 시점 — 세션 중반. 초반은 정상 대역이어야 등급 분포가 단조감소한다.
     t0 = int(rng_w.integers(int(n_min * 0.35), int(n_min * 0.60)))
-    peak = 0.92 if name == "weather_critical" else 0.78
+    # ⚠️ 종전 0.92/0.78 은 발명값이었다. ASOS 관측 극한이 있으면 거기서 유도한다
+    #    (e2_params.weather_peak_from_extremes — 없으면 종전 값 + PLACEHOLDER).
+    import e2_params as _E2P
+    _pk_c, _pk_d, _ = _E2P.weather_peak_from_extremes()
+    peak = _pk_c if name == "weather_critical" else _pk_d
     ramp = np.linspace(0.0, 1.0, max(n_min - t0, 1)) ** 0.7
     risk = base.copy()
     risk[t0:] = np.clip(base[t0:] + (peak - base[t0:]) * ramp, 0.0, 1.0)
 
     # 지속 래치
-    import e2_params as _E2P
     over = risk >= _E2P.WX_RISK_THRESHOLD
     dur, run = np.zeros(n_min), 0.0
     for i in range(n_min):
