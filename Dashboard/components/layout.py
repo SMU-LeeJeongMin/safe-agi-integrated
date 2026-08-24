@@ -527,34 +527,6 @@ def inject_global_css() -> None:
             word-break: keep-all;
         }
 
-        /* 활성 정박점 세트 표기 — 시나리오 목록 위 접힘 한 줄 */
-        .dataset-prov {
-            margin: -2px 0 18px;
-            border: 1px solid #e3e6dc;
-            border-radius: 12px;
-            background: #f6f7f2;
-            padding: 10px 14px;
-        }
-        .dataset-prov > summary {
-            cursor: pointer;
-            color: #667085;
-            font-size: .93rem;
-            font-weight: 600;
-            list-style: none;
-        }
-        .dataset-prov > summary::-webkit-details-marker { display: none; }
-        .dataset-prov > summary::before {
-            content: "＋ ";
-            color: #8a9078;
-            font-weight: 700;
-        }
-        .dataset-prov[open] > summary::before { content: "－ "; }
-        .dataset-prov-body {
-            margin-top: 10px;
-            padding-top: 10px;
-            border-top: 1px solid #e3e6dc;
-        }
-        .dataset-prov-body .feat2-text { font-size: .95rem; word-break: break-word; }
 
         /* [1] Input: 왼쪽 현재 시점 카드 + 오른쪽 2x2 입력 카드 (연초록 팔레트) */
         .dto1-grid {
@@ -2178,39 +2150,6 @@ def render_intro_page() -> None:
     st.markdown(intro_html, unsafe_allow_html=True)
 
 
-def _render_dataset_provenance() -> None:
-    """지금 보고 있는 통합 학습셋이 어느 정박점 세트인지 표기
-
-    Input이 정박점 세트를 두 벌로 나눠 내기 시작해 세트에 따라 등급 분포가
-    달라지는데, 화면에는 그것이 드러나지 않아 어느 데이터인지 물으면 답할 수
-    없었음. 파이프라인이 각인하는 manifest를 읽어 그대로 옮김
-    """
-    from core.trainset import pipeline_dataset_note, pipeline_dataset_rows
-
-    rows = pipeline_dataset_rows()
-    summary = html.escape(pipeline_dataset_note())
-    if not rows:
-        st.markdown(
-            f'<div class="panel-description" style="margin-top:-4px;">{summary}</div>',
-            unsafe_allow_html=True,
-        )
-        return
-    body = "".join(
-        f'<div class="feat2-sub">{html.escape(label)}</div>'
-        f'<div class="feat2-text">{html.escape(value)}</div>'
-        for label, value in rows
-    )
-    st.markdown(
-        (
-            '<details class="dataset-prov">'
-            f'<summary>지금 보고 있는 데이터: {summary}</summary>'
-            f'<div class="dataset-prov-body">{body}</div>'
-            '</details>'
-        ),
-        unsafe_allow_html=True,
-    )
-
-
 def _scenario_paper_card_html(
     *,
     code: str,
@@ -2293,7 +2232,6 @@ def render_scenario_select_page() -> None:
         ),
         unsafe_allow_html=True,
     )
-    _render_dataset_provenance()
 
     cards: list[str] = []
     for code, title, desc, demo_ready in SCENARIOS:
