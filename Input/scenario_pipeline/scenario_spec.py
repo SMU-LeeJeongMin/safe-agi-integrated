@@ -112,7 +112,9 @@ class ScenarioSpec:
 #  F1 · 피로/심박 이상  (rule_ref verbatim, 벡터화) — 기존 구현과 동일
 # ══════════════════════════════════════════════════════════════════
 def _f1_scores(sig):
-    hr_over   = _clipv(sig["hr_ratio_maxhr"])
+    # 11차 확정(안 2) — 두 심박 축은 **기준점 위 초과분**만 잰다. 정본: hr_axis.py
+    hr_over   = _clipv((sig["hr_ratio_maxhr"] - HA.RATIO_HIKE_FLOOR)
+                       / (HA.RATIO_CEILING - HA.RATIO_HIKE_FLOOR))
     # SpO2 미측정(NaN) → 기여 0. **f1_model.compute_e1_e2 의 기존 규약과 동일**
     #   spo2_drop = ... if spo2 is not None else 0.0
     # 실 DB 는 env='real' SpO2 가 0건이라 전 행이 미측정이다. 규약이 이미 있으므로
@@ -122,7 +124,7 @@ def _f1_scores(sig):
     spo2_drop = np.where(np.isnan(_spo2), 0.0,
                          _clipv((SPO2_REF - np.nan_to_num(_spo2, nan=SPO2_REF))
                                 / SPO2_FLOOR_RANGE))
-    hr_z      = _clipv(sig["hr_z_personal"] / K_PERSONAL_STD)
+    hr_z      = _clipv((sig["hr_z_personal"] - HA.Z_BASE) / (HA.Z_MAX - HA.Z_BASE))
     e1 = _clipv(0.5 * hr_over + 0.3 * spo2_drop + 0.2 * hr_z)
     step_drop  = _clipv((STEP_BASELINE - sig["steps_1min"]) / STEP_BASELINE)
     speed_drop = _clipv((SPEED_BASELINE - sig["speed_mean_mpm"]) / SPEED_BASELINE)

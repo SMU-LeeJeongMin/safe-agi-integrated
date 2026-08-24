@@ -27,8 +27,26 @@ def _clip(x, lo=0.0, hi=1.0):
 # 확정 가중치 (회의 결정, e2 복합): 생체55/이동20/누적15/환경10
 W = {"bio": 0.55, "move": 0.20, "accu": 0.15, "env": 0.10}
 
+# ── F1 축 기준점 (11차 확정 · 안 2) ──────────────────────
+# ⚠️ 정본은 Input/scenario_pipeline/hr_axis.py 다. 이 파일은 B(모델) 영역이고
+#    Input 패키지를 import 하지 않으므로 값만 복사한다. **어긋나면 테스트가
+#    실패한다**(Input/scenario_pipeline/test_f1_axis_consistency.py).
+#
+# 왜 기준점이 필요한가
+#   hr_z_personal 은 '안정시 대비' 값이라 **산행 중이라는 사실만으로** 4.0 근처다.
+#   종전 축(z/8)은 그 오프셋을 통째로 위험 기여로 넣었다. 그래서 정상 산행
+#   심박 120~130bpm 이 e1 0.47~0.52 를 내 주의컷 0.50 을 넘었고,
+#   on_trail 아키타입 오경보가 0.2% → 71.9% 였다.
+#   컷(0.50/0.65/0.85)은 회의 확정값이므로 건드리지 않고 **축의 0 점을 실측
+#   산행 하단에 정박**한다. A1·A2·E1·E2·F2 가 이미 같은 처리를 받았다.
+RATIO_HIKE_FLOOR = 0.718   # 117bpm ÷ MaxHR 163  (MEASURED:safe_db 산행 9세션 하단)
+RATIO_CEILING = 1.0        # 개인 최대심박 — 그 위는 없다
+Z_BASE = 3.986             # (117 − 59.6) / 14.4  KNHANES 성인 20+
+Z_MAX = 7.319              # (165 − 59.6) / 14.4  PAMAP2 정상 강도 상한
+
 # 확정 상수 (규격 근거 + 실측 baseline)
-K_PERSONAL_STD = 8         # 개인편차 정규화 계수 (hr_z / k)
+K_PERSONAL_STD = 8         # 개인편차 정규화 계수 — 종전 축. 아래에서 더는 쓰지 않는다.
+                           # (Dashboard·xAI 가 import 하므로 이름은 남긴다)
 STEP_BASELINE = 90         # 기준 걸음(1분)
 SPEED_BASELINE = 52        # 기준 속도(m/min)
 SPO2_REF = 98              # SpO2 저하 기준 상단
@@ -45,14 +63,18 @@ def compute_e1_e2(f):
        단 입력 feature·출력범위(0~1)·representative=max 규칙은 유지. ──
 
     e1 = 0.5×과부하율 + 0.3×SpO2저하 + 0.2×개인편차
+       ⚠️ 11차 확정(안 2): 과부하율·개인편차는 **기준점 위 초과분**이다.
+          컷 0.50/0.65/0.85 는 회의 확정값 그대로 유지된다.
     e2 = 0.55×e1 + 0.20×이동저하 + 0.15×누적 + 0.10×환경
     representative = max(e1, e2)  (schemas에서 처리)
     """
     # ── 공통 정규화 (0~1) ──
-    hr_overload = _clip(f["hr_ratio_maxhr"])                    # hr/MaxHR
+    # 두 심박 축은 **기준점 위** 초과분만 잰다(위 주석 참조).
+    hr_overload = _clip((f["hr_ratio_maxhr"] - RATIO_HIKE_FLOOR)
+                        / (RATIO_CEILING - RATIO_HIKE_FLOOR))
     spo2 = f.get("spo2_min_pct")
     spo2_drop = _clip((SPO2_REF - spo2) / SPO2_FLOOR_RANGE) if spo2 is not None else 0.0
-    hr_z = _clip(f["hr_z_personal"] / K_PERSONAL_STD)          # 개인편차
+    hr_z = _clip((f["hr_z_personal"] - Z_BASE) / (Z_MAX - Z_BASE))   # 개인편차
     step_drop = _clip((STEP_BASELINE - f["steps_1min"]) / STEP_BASELINE)
     speed_drop = _clip((SPEED_BASELINE - f["speed_mean_mpm"]) / SPEED_BASELINE)
     accu = _clip(f["cumulative_min"] / ACCU_REF_MIN)

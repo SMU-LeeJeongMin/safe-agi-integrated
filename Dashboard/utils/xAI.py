@@ -13,7 +13,7 @@ import pandas as pd
 # ---------------------------------------------------------------------------
 from Model.personal_baseline import PRIOR_MEAN as HR_BASELINE  # 58.0
 from Model.personal_baseline import PRIOR_STD as HR_STD        # 13.6
-from Model.f1_model import K_PERSONAL_STD
+from Model.f1_model import K_PERSONAL_STD, Z_BASE, Z_MAX
 
 MAX_HR_60S = 155.0        # 220 - 65
 HR_OVERLOAD_RATIO = 0.85  # 심박 과부하 임계 비율
@@ -280,7 +280,9 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
     if hr_z > 0:
         candidates.append({
             "feature": "hr_z_personal",
-            "importance": min(hr_z / K_PERSONAL_STD, 1.0),
+            # 11차 확정(안 2) — 기준점 위 초과분. 종전 z/8 은 산행 중이라는
+            # 사실만으로 0.5 를 내서 '중요도' 가 늘 높게 보였다.
+            "importance": max(0.0, min((hr_z - Z_BASE) / (Z_MAX - Z_BASE), 1.0)),
             "reason": f"개인 기준 대비 심박 상승 정도가 {hr_z:.2f}입니다."
         })
 

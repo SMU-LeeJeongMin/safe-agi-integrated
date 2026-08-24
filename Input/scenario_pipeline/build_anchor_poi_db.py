@@ -231,9 +231,17 @@ def main(argv=None):
         "generated_by": "build_anchor_poi_db.py",
     }
 
-    for name, obj in ((hz_name, hazard),
-                      (sg_name, sighting),
-                      (f"anchor_poi_db_meta{suffix}.json", meta)):
+    # ⚠️ hazard_poi_meta.json 을 **함께** 갱신한다.
+    #    이 파일은 build_hazard_poi.py(청계산 shapefile 판)가 만든 것이고,
+    #    dataset_manifest 가 정박점 origin 을 여기서 읽는다. 갱신하지 않으면
+    #    북한산 55점(전량 EXPLICIT)을 실어 놓고도 매니페스트가
+    #    "청계산 POI 539행 → 이름 기반 43개" 라고 말한다(11차 실측).
+    #    같은 정박점을 두 파일이 말하면 늘 한쪽이 낡는다.
+    _outs = [(hz_name, hazard), (sg_name, sighting),
+             (f"anchor_poi_db_meta{suffix}.json", meta)]
+    if not a.all_mountains:
+        _outs.append(("hazard_poi_meta.json", meta))
+    for name, obj in _outs:
         with open(os.path.join(a.out, name), "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False, indent=1)
 
@@ -247,7 +255,8 @@ def main(argv=None):
         print(f"  {s:10s} {n:4d}")
     if by_species.get("(종 미상)"):
         print(f"  ⚠️ 종 미상 {by_species['(종 미상)']}점 — 억지로 배정하지 않았다.")
-    print(f"\nwrote {a.out}/{hz_name} · {sg_name} · anchor_poi_db_meta{suffix}.json")
+    print(f"\nwrote {a.out}/{hz_name} · {sg_name} · anchor_poi_db_meta{suffix}.json"
+          + ("" if a.all_mountains else " · hazard_poi_meta.json(갱신)"))
     if a.all_mountains:
         print("\n📌 전국 집합은 **DB 소스 전용**이다 (hazard_poi_all.json).")
         print("   합성 경로가 쓰는 hazard_poi.json 은 건드리지 않았다 —")

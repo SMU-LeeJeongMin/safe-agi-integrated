@@ -7,6 +7,9 @@ Model/f1_model.py 의 compute_e1_e2 를 상대import 없이 재현한다.
 상수·공식은 f1_model 과 1:1 동일. 원본이 바뀌면 여기도 동기화 필요(단일 출처는 f1_model).
 """
 
+import hr_axis as HA          # 축 기준점의 **정본**
+
+
 def _clip(x, lo=0.0, hi=1.0):
     return max(lo, min(hi, x))
 
@@ -22,10 +25,12 @@ HEAT_RANGE = 10
 
 
 def compute_e1_e2(f):
-    hr_overload = _clip(f["hr_ratio_maxhr"])
+    # 11차 확정(안 2) — 기준점 위 초과분만 잰다. 정본: hr_axis.py
+    hr_overload = _clip((f["hr_ratio_maxhr"] - HA.RATIO_HIKE_FLOOR)
+                        / (HA.RATIO_CEILING - HA.RATIO_HIKE_FLOOR))
     spo2 = f.get("spo2_min_pct")
     spo2_drop = _clip((SPO2_REF - spo2) / SPO2_FLOOR_RANGE) if spo2 is not None else 0.0
-    hr_z = _clip(f["hr_z_personal"] / K_PERSONAL_STD)
+    hr_z = _clip((f["hr_z_personal"] - HA.Z_BASE) / (HA.Z_MAX - HA.Z_BASE))
     step_drop = _clip((STEP_BASELINE - f["steps_1min"]) / STEP_BASELINE)
     speed_drop = _clip((SPEED_BASELINE - f["speed_mean_mpm"]) / SPEED_BASELINE)
     accu = _clip(f["cumulative_min"] / ACCU_REF_MIN)
