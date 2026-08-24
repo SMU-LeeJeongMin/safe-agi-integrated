@@ -50,6 +50,7 @@ import json
 import os
 from typing import Callable, Iterable
 
+import anchor_map as AM
 import scenario_synth as SYNTH
 
 
@@ -198,19 +199,12 @@ class DbSessionSource(SessionSource):
     _BASE_CTX = ["cumulative_min", "heat_index", "accident_prior", "hour_of_day"]
 
     # 정박점 → 그 정박점이 있어야만 방출되는 신호
-    _GATED = {
-        "hazard_poi": ["dist_to_hazard_m", "approaching_flag"],
-        "accident_cluster": ["dist_to_accident_cluster_m",
-                             "accident_cluster_density", "accident_severity"],
-        "trail": ["off_trail_dist_m"],
-        "elevation": ["slope_deg", "altitude_m"],
-        "user_fitness": ["fitness_level", "past_load"],
-        "trail_route": ["remaining_dist_m", "trail_difficulty",
-                        "expected_descent_min", "min_to_sunset",
-                        "sunset_margin_min"],
-        "accident": ["accident_density"],
-        "age_risk": ["age_risk_weight"],
-    }
+    # ⚠️ 이 표는 이제 anchor_map.SIGNAL_ANCHORS 에서 **유도**한다.
+    #    종전에는 여기 리터럴로 있었고, 합성 경로의 ANCHOR_GATE 가 같은 지식을
+    #    따로 들고 있었다(그리고 20개 앵커 중 3개만 덮었다). 두 벌이 되면
+    #    한쪽만 고치는 사고가 시작된다 — 이 프로젝트가 반복해 잡아 온 형태다.
+    #    유도 결과가 종전 리터럴과 **정확히 같다**는 것은 테스트가 지킨다.
+    _GATED = AM.GATED_BY_ANCHOR
 
     def __init__(self, engine, session_ids, *, data_dir="data",
                  heatwave_date="2023-08-04", weather_hour=14,

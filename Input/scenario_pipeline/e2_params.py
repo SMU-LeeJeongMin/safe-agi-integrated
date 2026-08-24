@@ -58,11 +58,15 @@ e2_params.py — E2(기상 급변 + 사용자 이상 동시 → E-Call) 상수 �
 import e1_params as EP
 
 E2_PARAM_VERSION = "e2-v0-structural-20260812"
+# ⚠️ 등급 어휘(MEASURED·PENDING·PLACEHOLDER…)는 **지금 이 신호가 무엇에 기대고
+#    있는가**만 적는다. 앞으로 할 일은 여기 쓰지 않는다 — 로드맵의 'PENDING' 이
+#    현재 근거의 등급으로 읽혀 멀쩡한 정박점이 미정으로 보고된다(11차 실측).
+#    할 일은 E2_ROADMAP 에 따로 적는다.
 E2_ANCHOR_STATUS = (
     "OFFICIAL_DERIVED:기상청 특보 발령 기준 (강풍 14/21 · 호우 20/30mm·h · "
     "한파 -12/-15 · 폭염 33/35) — 주의보=0.5 · 경보=1.0 "
-    "+ MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측) "
-    "+ PENDING:iNavi 실시간 기상 연계 경로")
+    "+ MEASURED:정상 기상 대역 (소방청 사고 31,526건 동반 관측)")
+E2_ROADMAP = "iNavi 실시간 기상 연계 경로 미연결 (실시간 값은 아직 안 들어온다)"
 
 # ── 사용자 이상 축 — E1 상수 재사용 (중복 정의 금지) ──────
 # W_ER1(impact 0.40 / no_motion 0.30 / hr 0.30) 에서 impact 항을 제거하고 재정규화 →
