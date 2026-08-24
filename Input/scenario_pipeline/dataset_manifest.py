@@ -117,13 +117,41 @@ def _canon(obj, nd: int = CANON_NDIGITS):
     return obj
 
 
+# 🔴 [12차] 종전에는 **JSON 만** 내용 지문을 냈다. CSV·shapefile 은 None 이었다.
+#    그래서 위 (a)/(b) 구분이 **JSON 에만 있었다** — CSV 는 "다르다" 밖에 못 말했다.
+#    실제로 그 구멍으로 하나 지나갔다: Windows 체크아웃이 LF 를 CRLF 로 바꿔
+#    같은 KNHANES 요약표가 Linux 21,094 / Windows 21,271 bytes 가 됐는데,
+#    이 파일이 감시 목록에도 없었고 CSV 정규화도 없어서 **장치가 침묵했다.**
+_TEXT_EXT = (".csv", ".tsv", ".md", ".txt", ".sql", ".prj", ".cpg")
+
+
 def _content_md5(path: str):
-    """JSON 이 아니거나 못 읽으면 None — '못 쟀다'와 '같다'를 구별한다."""
+    """정규형 지문. 못 재면 None — '못 쟀다'와 '같다'를 구별한다.
+
+    JSON  키 순서·좌표 표기에 둔감한 정규형 (_canon)
+    텍스트 줄바꿈(CRLF→LF)·후행 공백에 둔감한 정규형
+    그 외  None (바이너리는 바이트가 곧 내용이다 — md5 가 이미 그것을 잰다)
+    """
     try:
         obj = json.load(open(path, encoding="utf-8"))
     except Exception:
+        pass
+    else:
+        return _md5_text(json.dumps(_canon(obj), sort_keys=True, ensure_ascii=False))
+    if not path.lower().endswith(_TEXT_EXT):
         return None
-    return _md5_text(json.dumps(_canon(obj), sort_keys=True, ensure_ascii=False))
+    try:
+        data = open(path, "rb").read()
+    except Exception:
+        return None
+    # 줄바꿈을 LF 로 통일하고 각 줄의 후행 공백을 떼어 낸다. BOM 도 벗긴다.
+    data = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    lines = [ln.rstrip() for ln in data.split(b"\n")]
+    while lines and not lines[-1]:
+        lines.pop()
+    return _md5_text("\n".join(ln.decode("utf-8", "replace") for ln in lines))
 
 
 def _origin_of(data_dir: str, name: str):
@@ -201,6 +229,31 @@ def _csv_entry(path: str, label_col: str = "y_risk_level"):
     return ent
 
 
+def _raw_inputs():
+    """정박점의 **원재료** 지문. 목록은 external_sources 등재부에서 읽는다.
+
+    ⚠️ 손으로 적지 않는다. 등재부가 정본이고, 자료가 추가되면 자동으로 감시된다 —
+       목록을 두 벌 만들면 한쪽이 낡는다(이 프로젝트가 반복해 잡은 사고).
+    ⚠️ 여기 지문은 **내용 정규형**이다. 원바이트 md5 를 쓰면 git autocrlf 가
+       플랫폼마다 다른 값을 만들어 '데이터가 다르다' 는 오보가 난다.
+    """
+    try:
+        import external_sources as _ES
+    except Exception:
+        return {}, None
+    out = {}
+    for src in _ES.SOURCES:
+        for rel in src.get("artifacts", ()):
+            p = os.path.abspath(os.path.join(_HERE, "..", "..", rel))
+            if not os.path.exists(p):
+                continue
+            out[rel] = {"present": True, "source_id": src["id"],
+                        "content_md5": _content_md5(p),
+                        "md5": _md5_file(p), "bytes": os.path.getsize(p)}
+    joined = "\n".join(f"{k}:{v['content_md5']}" for k, v in sorted(out.items()))
+    return out, (_md5_text(joined) if out else None)
+
+
 def build_manifest(data_dir: str = "data", out_dir: str = "out",
                    outputs=("all_sessions.csv", "all_windows.csv", "train_ready.csv",
                             "db_sessions.csv", "db_windows.csv")) -> dict:
@@ -213,6 +266,7 @@ def build_manifest(data_dir: str = "data", out_dir: str = "out",
 
     db = {n: _file_entry(data_dir, n) for n in DB_ANCHOR_FILES}
     groups = {pat: _group_entry(data_dir, pat) for pat in DB_ANCHOR_GROUPS}
+    raw, raw_md5 = _raw_inputs()
 
     man = {
         "manifest_version": 1,
@@ -220,7 +274,10 @@ def build_manifest(data_dir: str = "data", out_dir: str = "out",
                  "anchors.synth_md5 가 다르면 행 수·등급 분포 비교는 무효다."),
         "anchors": {"synth": synth, "synth_md5": synth_md5,
                     "synth_content_md5": synth_content_md5,
-                    "db": db, "db_groups": groups},
+                    "db": db, "db_groups": groups,
+                    # 🔴 [12차 신설] 정박점의 **원재료**. 종전에는 감시 밖이었다 —
+                    #    data/*.json 만 보고 그것을 만든 KNHANES·소방청 CSV 는 안 봤다.
+                    "raw": raw, "raw_content_md5": raw_md5},
         "outputs": {name: _csv_entry(os.path.join(out_dir, name)) for name in outputs},
     }
     # 세션 meta 가 있으면 생성 파라미터를 함께 각인 (시드·세션수가 다르면 당연히 다르다)
@@ -295,6 +352,22 @@ def print_manifest(man: dict) -> None:
                 print(f"   - {sid:<3} {e['grade']:<17} {ko:<14}{mark}")
 
 
+def _diff_raw(a: dict, b: dict):
+    """원재료가 어긋난 지점을 파일 단위로 펼친다."""
+    for k in sorted(set(a) | set(b)):
+        x, y = a.get(k), b.get(k)
+        if x is None:
+            print(f"   + 저쪽에만 {k}")
+        elif y is None:
+            print(f"   - 이쪽에만 {k}")
+        elif x.get("content_md5") != y.get("content_md5"):
+            print(f"   ✗ {k}  (등재 {x.get('source_id')})")
+        elif x.get("md5") != y.get("md5"):
+            print(f"   ~ {k}  내용은 같고 바이트만 다름 "
+                  f"({x.get('bytes'):,} vs {y.get('bytes'):,}) — "
+                  f"줄바꿈·표기 차이입니다")
+
+
 def verify(man: dict, ref: dict) -> int:
     """두 매니페스트를 맞댄다. 반환값은 프로세스 종료 코드.
 
@@ -307,6 +380,19 @@ def verify(man: dict, ref: dict) -> int:
     3 은 '같은 정박점인데 파일이 안 맞다'다. 조치가 정반대다.
     """
     a, b = man["anchors"], ref["anchors"]
+
+    # ── 원재료부터 본다. 원재료가 다르면 정박점이 같아도 우연이다. ──
+    ar, br = a.get("raw_content_md5"), b.get("raw_content_md5")
+    if ar and br:
+        if ar == br:
+            print(f"입력 원재료   내용 동일  {ar}")
+        else:
+            print(f"입력 원재료   🔴 **내용이 다릅니다**\n"
+                  f"              이쪽 {ar}\n              저쪽 {br}")
+            _diff_raw(a.get("raw") or {}, b.get("raw") or {})
+    elif ar or br:
+        print("입력 원재료   한쪽만 재고 있습니다 — 매니페스트 판이 다릅니다")
+
     same_bytes = a["synth_md5"] == b["synth_md5"]
     ac, bc = a.get("synth_content_md5"), b.get("synth_content_md5")
     same_content = ac is not None and ac == bc
