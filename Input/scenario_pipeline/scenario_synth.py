@@ -173,7 +173,7 @@ ANCHORS = {
     "F3_descent_dist": "PROJECT_DERIVED (등산로 폴리라인 호장 기준 들머리 잔여거리)",
     "F2_stress": F2P.F2_ANCHOR_STATUS,
     "E2_weather": E2P.E2_ANCHOR_STATUS,
-    "E2_lightning": "PLACEHOLDER (WMO 95·96·99 규약만 확정 — 낙뢰 관측자료 대기)",
+    "E2_lightning": E2P.LIGHTNING_ANCHOR_STATUS,
     "max_hr": ("OFFICIAL_DERIVED:Tanaka 208−0.7·age "
                "(정본 baseline_reference.MAX_HR_METHOD, Fox 롤백 가능)"),
 }
@@ -394,7 +394,9 @@ def _session_weather(rng_w, n_min, active, name):
     # 낙뢰는 위험 대역 세션의 후반 일부에만. 하드룰(level ≥ 2) 단독 검증용이라
     # 연속 점수에는 넣지 않는다(이중 계산 방지).
     lit = np.zeros(n_min)
-    if name == "weather_critical" and rng_w.random() < 0.5:
+    # ⚠️ 종전 0.5 는 근거 없는 값이었다. 기상청 낙뢰연보에서 정박한다
+    #    (e2_params.LIGHTNING_P_IN_CRITICAL — 뇌우 대역이면 낙뢰는 동반 현상).
+    if name == "weather_critical" and rng_w.random() < _E2P.LIGHTNING_P_IN_CRITICAL:
         ls = int(rng_w.integers(max(n_min - 6, t0), n_min - 1))
         lit[ls:ls + int(rng_w.integers(1, 4))] = 1.0
     return risk, dur, lit
@@ -430,7 +432,13 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
         KASI.ACTIVE_PROVIDER.anchor_origin)
     trail_lon0 = float(ctx["trail_lon"][0])
     tlat, tlon = ctx["trail_lat"], ctx["trail_lon"]
-    trail_arc = _trail_arc_length(tlat, tlon)
+    # ⚠️ [11차] 종전에는 **호장(index 0 = 들머리 가정)** 만 썼다. 북한산 실측에서
+    #    최장 코스의 양 끝이 들머리에서 618m·1,035m 떨어져 있는 것이 드러났다 —
+    #    이 트랙은 들머리에서 시작하지 않는다. 기준점이 틀리면 '남은 하산거리' 가
+    #    최대 10km 로 잡히고 일몰 전 하산 불가가 쏟아진다(F3 즉시 하산 34.8%).
+    #    실측 들머리까지의 거리 배열이 있으면 **그것을 쓴다**.
+    trail_arc = (ctx["trail_exit_dist"] if ctx.get("trail_exit_dist") is not None
+                 else _trail_arc_length(tlat, tlon))
     # accident_density 정규화 상한 — **사고점 분포에서 유도한다.**
     # 종전 상수 A1S.ACC_DENSITY_CAP(18.0)은 위험 POI 2개(사고점 66)에 맞춘 값인데,
     # 10차에 실측 POI 43개(사고점 804)로 늘면서 원시 밀도 p99 가 89 까지 올라갔다.

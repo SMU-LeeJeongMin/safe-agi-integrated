@@ -168,14 +168,15 @@ def render_feature_engineering_panel(
     calc_by_feature = {item["feature"]: item for item in calc_rows}
     # 기여도 그래프 축(spo2_drop, hr_z_norm)에 해당하는 계산 항목 보강
     # (e1 공식의 정규화 항 — model/f1_model.py와 동일한 계산)
-    from Model.f1_model import K_PERSONAL_STD, SPO2_FLOOR_RANGE, SPO2_REF
+    from Model.f1_model import SPO2_FLOOR_RANGE, SPO2_REF, Z_BASE, Z_MAX
     from utils.explanation import to_float as _to_float
 
     _clip01 = lambda x: max(0.0, min(1.0, float(x)))  # noqa: E731 - 짧은 정규화 헬퍼
     _spo2 = _to_float(row.get("spo2_min_pct"))
     _spo2_drop = _clip01((SPO2_REF - _spo2) / SPO2_FLOOR_RANGE) if _spo2 else 0.0
     _z = _to_float(row.get("hr_z_personal"))
-    _hr_z_norm = _clip01(_z / K_PERSONAL_STD)
+    # 11차 확정(안 2) — 기준점 위 초과분 (f1_model과 동일식)
+    _hr_z_norm = _clip01((_z - Z_BASE) / (Z_MAX - Z_BASE))
     calc_by_feature["spo2_drop"] = {
         "feature": "spo2_drop",
         "값": f"{_spo2_drop:.3f}",
@@ -188,7 +189,7 @@ def render_feature_engineering_panel(
     calc_by_feature["hr_z_norm"] = {
         "feature": "hr_z_norm",
         "값": f"{_hr_z_norm:.3f}",
-        "계산 과정": f"{_z:.2f} ÷ {K_PERSONAL_STD:.0f}",
+        "계산 과정": f"({_z:.2f} − {Z_BASE:.2f}) ÷ {Z_MAX - Z_BASE:.2f}",
     }
 
     render_subsection("F1 시나리오에 사용되는 대표 Feature", first=True)

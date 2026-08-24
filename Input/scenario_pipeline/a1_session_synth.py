@@ -382,6 +382,16 @@ def load_geo_context(data_dir="data"):
         ctx["anchor_origin"]["trail"] = (
             str(tn.get("anchor_origin")) if tn.get("anchor_origin")
             else "MEASURED:trail_network.json")
+        # 하산거리 기준점 — 실측 들머리까지의 거리 배열(있으면).
+        # ⚠️ 없으면 싣지 않는다. 그래야 상류가 '가정 경로' 임을 알고 등급을 낮춘다.
+        if tn.get("exit_dist_m"):
+            ctx["trail_exit_dist"] = np.array(tn["exit_dist_m"], float)
+            ctx["anchor_origin"]["descent_ref"] = str(
+                tn.get("exit_dist_origin") or "MEASURED:exit_dist_m")
+        else:
+            ctx["anchor_origin"]["descent_ref"] = (
+                "PLACEHOLDER:폴리라인 index 0 을 들머리로 가정 "
+                "(trail_network.json 에 exit_dist_m 이 없다)")
     else:
         n = int(TRAIL_LEN_M / TRAIL_STEP_M) + 1
         s = np.arange(n) * TRAIL_STEP_M
@@ -390,6 +400,8 @@ def load_geo_context(data_dir="data"):
         lon = REF_LON + s / (111_320.0 * np.cos(np.radians(REF_LAT)))
         ctx["trail_lat"], ctx["trail_lon"] = lat, lon
         ctx["anchor_origin"]["trail"] = "PLACEHOLDER:generated_ridge_polyline"
+        ctx["anchor_origin"]["descent_ref"] = (
+            "PLACEHOLDER:생성 능선 index 0 을 들머리로 가정")
 
     # ── 폴리라인의 실제 점 간격 ─────────────────────────────
     # ⚠️ [11차] build_track 은 speed(m/분) ÷ TRAIL_STEP_M 으로 '분당 인덱스'를

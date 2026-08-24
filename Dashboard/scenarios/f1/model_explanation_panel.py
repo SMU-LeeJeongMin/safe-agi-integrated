@@ -19,7 +19,10 @@ from Model.f1_model import (
     ACCU_REF_MIN,
     HEAT_BASE,
     HEAT_RANGE,
-    K_PERSONAL_STD,
+    RATIO_HIKE_FLOOR,
+    RATIO_CEILING,
+    Z_BASE,
+    Z_MAX,
     SPEED_BASELINE,
     SPO2_FLOOR_RANGE,
     SPO2_REF,
@@ -67,10 +70,14 @@ def _risk_zone_class(rep: float) -> str:
 
 def _score_components(row: pd.Series) -> dict[str, float]:
     """model/f1_model.py와 같은 정규화 흐름을 화면 설명용으로 계산한다."""
-    hr_ratio = _clip(to_float(row.get("hr_ratio_maxhr")))
+    # 11차 확정(안 2) — 두 심박 축은 기준점 위 초과분만 잼.
+    # 화면 설명이 모델과 다른 공식을 그리면 사용자는 모델이 하지 않은
+    # 계산을 근거로 보게 됨 — f1_model과 같은 식 유지 (정본: hr_axis.py)
+    hr_ratio = _clip((to_float(row.get("hr_ratio_maxhr")) - RATIO_HIKE_FLOOR)
+                     / (RATIO_CEILING - RATIO_HIKE_FLOOR))
     spo2 = to_float(row.get("spo2_min_pct"))
     spo2_drop = _clip((SPO2_REF - spo2) / SPO2_FLOOR_RANGE) if spo2 else 0.0
-    hr_z_norm = _clip(to_float(row.get("hr_z_personal")) / K_PERSONAL_STD)
+    hr_z_norm = _clip((to_float(row.get("hr_z_personal")) - Z_BASE) / (Z_MAX - Z_BASE))
 
     step_drop = _clip((STEP_BASELINE - to_float(row.get("steps_1min"))) / STEP_BASELINE)
     speed_drop = _clip((SPEED_BASELINE - to_float(row.get("speed_mean_mpm"))) / SPEED_BASELINE)

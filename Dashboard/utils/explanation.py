@@ -13,7 +13,7 @@ import pandas as pd
 #   - MAX_HR_60S: Input/F1 baseline_reference의 활성 방식(MAX_HR_METHOD) 추종
 from Model.personal_baseline import PRIOR_MEAN as HR_BASELINE  # 58.0
 from Model.personal_baseline import PRIOR_STD as HR_STD        # 13.6
-from Model.f1_model import K_PERSONAL_STD
+from Model.f1_model import K_PERSONAL_STD, Z_BASE, Z_MAX
 
 
 def _load_max_hr_60s() -> float:
@@ -385,9 +385,11 @@ def build_feature_importance(row: pd.Series, dto5: dict[str, Any]) -> list[dict[
     if hr_z > 0:
         candidates.append({
             "feature": "hr_z_personal",
-            "importance": min(hr_z / K_PERSONAL_STD, 1.0),
+            # 11차 확정(안 2) — 기준점 위 초과분만 중요도로 반영.
+            # 종전 z/8은 산행 중이라는 사실만으로 0.5가 나와 중요도가 늘 높게 보임
+            "importance": max(0.0, min((hr_z - Z_BASE) / (Z_MAX - Z_BASE), 1.0)),
             "reason": f"평소 안정 시보다 심박이 표준편차의 {hr_z:.1f}배만큼 높음",
-            "hint": f"값이 높을수록 평소보다 힘들어하고 있음을 의미\n({K_PERSONAL_STD:.0f} 이상이면 뚜렷한 상승)"
+            "hint": f"정상 산행 대역(기준점 {Z_BASE:.2f} 이하)은 기여 0\n({Z_MAX:.2f} 이상이면 최대)"
         })
 
     if to_bool(row.get("hr_overload_5min")):
