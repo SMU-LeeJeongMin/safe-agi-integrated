@@ -135,13 +135,15 @@ MODEL_STAGES = [
 
 REP_FORMULA = "representative = max(e1_biometric, e2_combined)"
 
-# DNN 모드용 카드 문구 — 값의 출처가 DNN 출력임을 명시
+# DNN 모드용 카드 문구
+#   제목에는 출처를 적지 않음 — 섹션 설명이 이미 DNN 출력임을 말하고 있어
+#   카드마다 반복하면 군더더기가 됨. 근사 정확도는 제목 옆 i에 둠
 #   (규칙 공식은 학습 라벨의 원천이라 툴팁에 함께 표기)
 MODEL_STAGES_DNN = [
-    {"name": "e1_biometric", "desc": "생체 신호 위험 점수 (DNN 출력)",
+    {"name": "e1_biometric", "desc": "생체 신호 위험 점수",
      "formula": ("DNN 출력. 규칙 공식 e1(0.5×심박 부담 + 0.3×SpO2 저하 "
                  "+ 0.2×개인 편차)을 학습한 근사값 (test MAE 0.0152, 상관 0.980)")},
-    {"name": "e2_combined", "desc": "종합 위험 점수 (DNN 출력)",
+    {"name": "e2_combined", "desc": "종합 위험 점수",
      "formula": ("DNN 출력. 규칙 공식 e2(0.55×e1 + 0.20×이동 저하 "
                  "+ 0.15×누적 + 0.10×환경)를 학습한 근사값 (test MAE 0.0269)")},
 ]
@@ -327,7 +329,7 @@ def render_model_explanation_panel(
             '<div class="safe-card">'
             '<div class="whatif-side-status" style="margin-bottom:14px;">'
             f'위험 등급 <span class="whatif-chip" style="color:{chip_color}; background:{chip_bg};">{_safe(risk_label)}</span>'
-            + (f'&nbsp;confidence <span class="whatif-chip">{confidence:.0%}</span>'
+            + (f'&nbsp;모델 신뢰도 <span class="whatif-chip">{confidence:.0%}</span>'
                if confidence is not None else "")
             + f'&nbsp;피로 상태 <span class="whatif-chip">{_safe(fatigue_state)}</span>'
             '</div>'

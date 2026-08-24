@@ -201,7 +201,16 @@ def _hard_rules_single(scenario_id: str, level: int, sig: dict[str, float], nsig
         if getattr(p, "HARD_RULE_AWAY_DOWNGRADE", False) and sig.get("approaching_flag", 0.0) <= 0.0:
             lv = max(lv - 1, 0)
         if getattr(p, "HARD_RULE_INNER_RADIUS", False) and sig.get("dist_to_hazard_m", float("inf")) <= p.R_INNER:
-            lv = 4
+            # [승인 대기 · 기본값 꺼짐] 실측 위험 표지가 등산로 옆에 세워져 있어
+            #   정상 통행만으로 R_INNER 안에 들어옴. A1의 정의가 "지정로 이탈 후
+            #   위험 지점 접근"이므로 이탈을 함께 보는 조건이 Input에 제안돼 있음.
+            #   플래그가 켜지면 화면 재현이 CSV 라벨과 조용히 갈라지므로 미리 맞춰 둠
+            #   (scenario_spec._a1_override와 동일 판정)
+            if getattr(p, "HARD_RULE_INNER_REQUIRES_OFFTRAIL", False):
+                if sig.get("off_trail_dist_m", 0.0) > p.OFFTRAIL_MIN_M:
+                    lv = 4
+            else:
+                lv = 4
     elif sid == "F4":
         if getattr(p, "HARD_RULE_SPO2_DESCEND", False) and sig.get("spo2_min_pct", 100.0) < p.SPO2_DANGER:
             lv = 2

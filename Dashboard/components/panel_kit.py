@@ -1279,11 +1279,11 @@ function tick() {
   $("v_e1").textContent = fmtv(d.e1, 4);
   $("v_e2").textContent = fmtv(d.e2, 4);
   $("v_rep").textContent = fmtv(d.rep, 4);
-  // 등급: DNN 모드에서는 분류 confidence를 함께 표기
-  $("v_lb").textContent = d.lb + (d.dc == null ? "" : " (" + Math.round(d.dc * 100) + "%)");
-  $("v_eng").textContent = (d.eng === "dnn"
-    ? (d.do ? "공식이 위험으로 덮음 (점수 0.85 이상)" : "학습 모델(DNN)이 판정")
-    : "확정 공식이 판정 (컷 .50 / .65 / .85)");
+  // 등급 칸은 등급명만 — 스테이션 칸이 좁아 백분율을 붙이면 줄이 꺾임.
+  //   모델 신뢰도는 아래 중계 로그의 판정 계산 줄에서 확인함
+  $("v_lb").textContent = d.lb;
+  // 판정 주체는 엔진 이름만 — 컷 값과 게이트 조건은 섹션 설명에 이미 있음
+  $("v_eng").textContent = (d.eng === "dnn" ? "학습 모델 (DNN)" : "확정 공식");
   $("fs").textContent = d.fs;
 
   const g = $("grade");
@@ -1308,7 +1308,7 @@ function tick() {
     if (d.eng === "dnn") {
       calc = "DNN e1 " + fmtv(d.e1, 4) + ", e2 " + fmtv(d.e2, 4)
         + " → rep " + fmtv(d.rep, 4)
-        + (d.dc == null ? "" : " (confidence " + Math.round(d.dc * 100) + "%)");
+        + (d.dc == null ? "" : " (모델 신뢰도 " + Math.round(d.dc * 100) + "%)");
     } else if (d.e1 != null && d.e2 != null && d.e2 >= d.e1 && d.mv != null && d.ac != null && d.ev != null) {
       calc = "representative(e2) = 0.55×" + fmtv(d.e1, 2) + " + 0.20×" + fmtv(d.mv, 2)
         + " + 0.15×" + fmtv(d.ac, 2) + " + 0.10×" + fmtv(d.ev, 2)
@@ -1729,7 +1729,7 @@ def _broadcast_rows(features, dto5_sequence) -> list[dict]:
     """현재 세션의 분 단위 실데이터를 중계용 행 목록으로 변환 (열 부재 시 None)
 
     DNN 엔진(Model/engines)이 사용 가능하면 분마다 DNN 판정도 함께 실음
-    (dl = DNN 등급, dc = confidence, do = 위험 게이트 발동). 엔진이 없으면
+    (dl = DNN 등급, dc = 모델 신뢰도, do = 위험 게이트 발동). 엔진이 없으면
     해당 키가 빠지고 위젯은 규칙 판정만 중계함 (기존 동작과 동일)
     """
     # 세션 전체 DNN 판정 (엔진 미설치, 실패 시 None — 중계는 그대로 진행)
@@ -1859,6 +1859,8 @@ def render_training_progress_mockup(scenario_id: str) -> None:
     render_subsection("모델 계산 과정")
     _dnn_note = (
         ' 3번 계산과 4번 판정 칸의 값은 학습한 모델(DNN)이 낸 것입니다. '
+        '모델이 그 등급이라고 확신하는 정도는 아래 중계 로그에 모델 신뢰도로 적습니다 '
+        '(100%면 다른 등급일 가능성을 거의 안 본다는 뜻입니다). '
         '다만 가장 높은 위험 등급만은 모델에 맡기지 않습니다. '
         '확정 공식으로 계산한 위험 점수가 0.85를 넘으면 모델 판정을 덮고 위험으로 올립니다 '
         '(학습 자료에 위험 사례가 없어 모델이 그 등급을 배우지 못했기 때문입니다). '
