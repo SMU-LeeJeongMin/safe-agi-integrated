@@ -84,6 +84,9 @@ MANIFEST = "dataset_manifest.json"
 BASELINE = "manifest_기준_정본.json"
 
 SHARED = ("accident_cluster_anchor.json", "age_risk_table.json",
+          # 하산 속도비는 사람의 보행 특성에 가깝다 — 두 세트가 함께 쓴다.
+          # ⚠️ 세트 안에 있어야 매니페스트 지문이 이 값을 본다.
+          "descent_ratio.json",
           # 기상 극한은 산과 무관한 광역 관측이다 — 두 세트가 함께 쓴다.
           "weather_extremes.json")
 
@@ -189,6 +192,9 @@ def build_bukhan(d):
     _run(["build_shelter_poi.py", "--mountain", "북한산", "--out", d], "쉼터 POI")
     _run(["build_trail_network.py", "--mountain", "북한산",
           "--data-dir", "data", "--out", d], "공식 GPX 지정로")
+    # ⚠️ 지정로 **뒤에** 잰다 — 능선 기복 파장은 그 폴리라인의 고도에서 나온다.
+    #    순서를 바꾸면 파일이 없어 국내 일반론(800m)으로 폴백한다.
+    _run(["build_relief_wave.py", "--data-dir", os.path.basename(d)], "능선 기복 파장")
     _copy_shared(d)
 
 

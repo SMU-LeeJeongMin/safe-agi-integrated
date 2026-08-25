@@ -180,7 +180,7 @@ ANCHORS = {
     #    **장부가 두 벌**이었다는 뜻이고, 이 표를 보고 답한 사람은 이미 승급된
     #    정박점을 PENDING 이라고 말하게 된다. params 상수를 정본으로 삼는다.
     "A2_sighting_grade": AP2.A2_ANCHOR_STATUS,
-    "E1_impact": EP.E1_ANCHOR_STATUS,
+    "E1_impact": EP.e1_anchor_status(),
     # 🔴 [12차 결정] `PLACEHOLDER` → `PROJECT_DERIVED`. **값은 바꾸지 않는다.**
     #
     #    T-3(5.0분)은 실측으로 확인됐다 — emergency_triggers 1,272건 · 95세션,
@@ -840,7 +840,8 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             expected_descent, pers_speed = D.expected_descent_min(
                 descent_dist, sp_obs,
                 min_samples=F3P.DESCENT_SPEED_MIN_SAMPLES,
-                factor=F3P.DESCENT_SPEED_FACTOR,
+                factor=float(ctx.get("descent_speed_factor")
+                             or F3P.DESCENT_SPEED_FACTOR),
                 floor_mpm=F3P.DESCENT_SPEED_FLOOR_MPM,
                 no_obs_fallback_mpm=F3P.GIS_FLINK_WALK_SPEED_MPM)
             # ④ 일몰 정박점 — 공급자 경유(KASI 연결 시 ACTIVE_PROVIDER 만 교체).
