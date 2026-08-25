@@ -411,6 +411,22 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
     else:
         print("  하산거리 기준: ⚠️ 들머리 POI 없음 — index 0 을 들머리로 **가정**한다")
 
+    # ── 노선이 세션을 담을 만큼 긴가 ─────────────────────────
+    # 45분 세션은 35~60 m/분으로 1,575~2,700 m 를 걷는다. 노선이 그보다 짧으면
+    # 빠른 사람이 **끝을 넘어간다.** 값을 만들어 덮지 않고 사실을 적는다.
+    network_m = sum(lens["sums"].values())
+    _sess_max_m = 45 * 60.0
+    _short_note = ""
+    if total_m < _sess_max_m:
+        _short_note = (f". 🔴 45분 세션 상한 보행거리 {_sess_max_m:,.0f} m 보다 "
+                       f"노선이 짧다({total_m:,.0f} m) — 빠른 세션은 노선 끝을 "
+                       "넘어선다. GPX 원본이 코스별로 끊겨 있어 한 줄기가 "
+                       "여기까지다(교차점 연결로도 늘지 않았다)")
+        print(f"  🔴 노선 {total_m:,.0f} m 가 45분 세션 상한 {_sess_max_m:,.0f} m "
+              "보다 짧습니다 — 빠른 세션은 노선 끝을 넘어섭니다.")
+        print("     GPX 원본이 코스별로 끊겨 있어 한 줄기가 여기까지입니다. "
+              "정박점 문장에 그대로 적습니다.")
+
     n_alt = sum(1 for a in alt if a is not None)
     print(f"  폴리라인 점 {len(lat):,} · 고도 있음 {n_alt:,}"
           f" ({100.0*n_alt/max(len(alt),1):.1f}%)")
@@ -433,13 +449,19 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
            #    아무도 안 본다 — 실제로 11차에 방향이 '고도 대리' 인지 '실측
            #    들머리' 인지 모른 채로 지나갔다. 등급도 방향 근거를 따라간다:
            #    들머리를 짐작한 지정로는 MEASURED 라고 말할 수 없다.
-           "anchor_origin": ((f"MEASURED:공식 GPX {mountain} 최장 코스 "
-                              f"#{course} ({total_m/1000:.2f} km · 점 {len(lat)})"
-                              f" · 방향 {orient}({orient_origin.split(':')[0]})")
+           # ⚠️ [14차] 종전 문장은 "최장 코스 #4 (10.00 km)" 였다. 10.00 km 는
+           #    걸을 수 있는 길이가 아니라 **그 코스 망의 총연장**이었고, 실제
+           #    폴리라인은 그 망을 지그재그로 훑은 33.3 km 짜리였다.
+           #    이제 **한 줄기 길이**를 적고, 산 전체 망과 나란히 둔다.
+           "anchor_origin": ((f"MEASURED:공식 GPX {mountain} 한 줄기 노선 "
+                              f"{total_m/1000:.2f} km (코스 #{course} · 점 {len(lat)}"
+                              f" · 산 전체 망 {network_m/1000:.2f} km 중)"
+                              f" · 방향 {orient}({orient_origin.split(':')[0]})"
+                              + _short_note)
                              if orient_origin.startswith("MEASURED") else
                              (f"PLACEHOLDER:들머리 방향 미정박 — 공식 GPX "
-                              f"{mountain} 최장 코스 #{course} "
-                              f"({total_m/1000:.2f} km) · {orient_origin}")),
+                              f"{mountain} 한 줄기 노선 {total_m/1000:.2f} km "
+                              f"(코스 #{course}) · {orient_origin}" + _short_note)),
            "note": ("한 코스만 쓴다. 여러 코스를 이으면 코스 사이에 없는 길이 "
                     "생기고 세션이 그 위를 걷는다."),
            "altitude_note": ("고도는 실려 있지만 파이프라인이 쓰는지는 별개다 — "

@@ -430,3 +430,52 @@ def test_descent_reference_without_trailheads_is_declared_a_guess(tmp_path):
     assert AM.grade_of(meta["anchor_origin"]["descent_ref"]) == "PLACEHOLDER"
     assert "F3" not in meta["ready_for_training"], (
         "하산거리 기준점이 가정인데 F3 가 '학습 가능' 으로 남았습니다.")
+
+
+# ══════════════════════════════════════════════════════════
+#  🔴 [14차] 노선 길이를 **과장하지 않는다**
+# ══════════════════════════════════════════════════════════
+def test_anchor_says_single_thread_length_not_network_total():
+    """종전 문장은 "최장 코스 #4 (10.00 km)" 였다.
+
+    10.00 km 는 걸을 수 있는 길이가 아니라 **그 코스 망의 총연장**이었고,
+    실제 폴리라인은 그 망을 지그재그로 훑은 33.3 km 짜리였다.
+    정박점 문장이 '한 줄기' 를 말하고 산 전체 망과 나란히 두어야 한다.
+    """
+    import tempfile, json as _j
+    with tempfile.TemporaryDirectory() as d:
+        _reversed_gpx(os.path.join(d, "trail_gpx_테스트산.json"))
+        BTN.build("테스트산", d, d)
+        tn = _j.load(open(os.path.join(d, "trail_network.json"), encoding="utf-8"))
+        og = tn["anchor_origin"]
+        assert "한 줄기 노선" in og, og
+        assert "산 전체 망" in og or og.startswith("PLACEHOLDER"), og
+        assert "최장 코스" not in og, "망 총연장을 '최장 코스' 로 말하고 있다"
+
+
+def test_a_course_shorter_than_a_session_says_so():
+    """노선이 45분 세션보다 짧으면 **그 사실이 정박점 문장에 남아야 한다.**
+
+    값을 만들어 덮지 않는다 — 빠른 세션이 노선 끝을 넘어간다는 것은
+    받는 쪽이 알아야 할 한계다.
+    """
+    import tempfile, json as _j
+    with tempfile.TemporaryDirectory() as d:
+        # 짧은 노선 하나만 있는 GPX
+        nodes, links = [], []
+        for i in range(21):
+            nodes.append({"node_id": f"n{i}", "lat": 37.60 + i * 2e-4,
+                          "lon": 126.95, "altitude_m": 200.0 + i * 5})
+        for i in range(20):
+            links.append({"start_node_id": f"n{i}", "end_node_id": f"n{i+1}",
+                          "length_m": 90.0, "course_type": "1"})
+        _j.dump({"trail_nodes": nodes, "trail_links": links},
+                open(os.path.join(d, "trail_gpx_짧은산.json"), "w", encoding="utf-8"))
+        try:
+            BTN.build("짧은산", d, d)
+        except SystemExit as e:
+            # 최소 길이 미달로 멈추는 것도 정당한 동작 — 다만 이유를 말해야 한다
+            assert "단일 경로" in str(e) or "망" in str(e), str(e)
+            return
+        tn = _j.load(open(os.path.join(d, "trail_network.json"), encoding="utf-8"))
+        assert "45분 세션" in tn["anchor_origin"], tn["anchor_origin"]
