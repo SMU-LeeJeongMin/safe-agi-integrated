@@ -18,7 +18,174 @@ from core.registry import REPO_ROOT
 from core.source_loader import _fingerprint
 
 # ── scenario_pipeline 통합 산출물 규약 ──
-PIPELINE_OUT_DIR = REPO_ROOT / "Input" / "scenario_pipeline" / "out"
+#
+# 정본 세트 우선 탐색 (Input 14차)
+#   build_anchor_sets.py 가 정박점 세트별로 산출 폴더를 나눔
+#     out_bukhan     북한산 · 정본 (인계 대상)
+#     out_cheonggye  청계산 · 대조(회귀 감시) — 대시보드는 읽지 않음
+#     out            export_dashboard_trainset.py 를 단독 실행한 기본 경로
+#   앞에서부터 처음 있는 것을 씀. 대조군을 후보에 넣지 않는 이유는
+#   정본이 없을 때 조용히 다른 산의 학습셋을 읽게 되기 때문임
+#   (Input 쪽도 같은 이유로 쉼터 POI 폴백을 막았음)
+_PIPELINE_ROOT = REPO_ROOT / "Input" / "scenario_pipeline"
+PIPELINE_OUT_CANDIDATES = ("out_bukhan", "out")
+
+
+def pipeline_out_dir() -> Path:
+    """통합 산출물 폴더. 정본을 먼저 찾고, 없으면 마지막 후보를 그대로 반환"""
+    for name in PIPELINE_OUT_CANDIDATES:
+        path = _PIPELINE_ROOT / name
+        if path.is_dir() and any(path.glob("all_sessions*.csv")):
+            return path
+    for name in PIPELINE_OUT_CANDIDATES:
+        path = _PIPELINE_ROOT / name
+        if path.is_dir():
+            return path
+    return _PIPELINE_ROOT / PIPELINE_OUT_CANDIDATES[-1]
+
+
+def pipeline_set_name() -> str:
+    """지금 읽고 있는 산출 폴더 이름 (화면 표기용)"""
+    return pipeline_out_dir().name
+
+
+def pipeline_manifest() -> dict[str, Any]:
+    """산출물에 동봉된 dataset_manifest.json (컬럼 수와 정박점 시점의 정본)"""
+    path = pipeline_out_dir() / "dataset_manifest.json"
+    if not path.is_file():
+        return {}
+    try:
+        with open(path, encoding="utf-8") as fp:
+            return json.load(fp)
+    except Exception:
+        return {}
+
+
+def pipeline_stale_note() -> str | None:
+    """산출물이 낡은 정박점 위에서 만들어졌는지 (매니페스트 자체 판정)
+
+    종전에는 대시보드가 파일 시각만으로 낡음을 추정했음. Input 14차에
+    매니페스트가 build 절과 anchors 절의 시점을 스스로 대조해 stale 을
+    담기 시작했으므로, 추정보다 그 판정을 앞세움.
+    낡음이 아니면 None
+    """
+    stale = (pipeline_manifest().get("stale") or {})
+    if not isinstance(stale, dict):
+        return None
+    why = str(stale.get("why") or "").strip()
+    if stale.get("stale"):
+        return ("이 산출물은 낡은 정박점 위에서 만들어졌습니다 — "
+                "매니페스트의 build 절과 anchors 절이 서로 다른 시점입니다."
+                + (f" {why}" if why else ""))
+    if stale.get("comparable") is False and why:
+        return why
+    return None
+
+
+# ── F1 nearest_shelter 정박점 (Input build_shelter_poi.py 산출물) ──
+#
+# 규격 5.6 nearest_shelter 는 종전까지 null 이었음. Input 14차에
+# build_shelter_poi.py 가 DB pois 실측 코드 8종으로 shelter_poi.json 을
+# 만들었으므로 그것을 읽어 현재 위치 기준 최근접 쉼터를 채움
+#
+# 세트별 폴더를 훑어 먼저 걸리는 것을 쓰지 않음 — 다른 산의 쉼터가 조용히
+# 들어오는 것을 Input 쪽이 막았고 대시보드도 같은 규약을 씀
+_SHELTER_DIR_CANDIDATES = ("data_bukhan", "data")
+
+
+@st.cache_data(show_spinner=False)
+def _shelter_anchor() -> dict[str, Any]:
+    """shelter_poi.json 을 읽어 점 목록과 등급을 반환. 없으면 빈 dict"""
+    for name in _SHELTER_DIR_CANDIDATES:
+        path = _PIPELINE_ROOT / name / "shelter_poi.json"
+        if not path.is_file():
+            continue
+        try:
+            with open(path, encoding="utf-8") as fp:
+                payload = json.load(fp)
+        except Exception:
+            continue
+        points = [p for p in (payload.get("points") or [])
+                  if p.get("lat") is not None and p.get("lon") is not None]
+        if not points:
+            continue
+        return {
+            "points": points,
+            "grade": str(payload.get("grade") or "MEASURED"),
+            "origin": str(payload.get("anchor_origin") or ""),
+            "mountain": payload.get("mountain"),
+            "dir": name,
+        }
+    return {}
+
+
+def shelter_anchor_status() -> dict[str, Any]:
+    """쉼터 정박점 상태 (화면 안내 문구 생성용)"""
+    anchor = _shelter_anchor()
+    if not anchor:
+        return {"available": False}
+    points = anchor["points"]
+    return {
+        "available": True,
+        "count": len(points),
+        "grade": anchor["grade"],
+        "origin": anchor["origin"],
+        "mountain": anchor.get("mountain"),
+        # 이름을 안내 문구로 쓸 수 없는 점 수 (200200 계곡은 이름이 전량 "계곡")
+        "unusable_names": sum(1 for p in points if not p.get("name_usable", True)),
+    }
+
+
+def nearest_shelter(lat: Any, lon: Any, speed_mpm: float = 50.0) -> dict[str, Any] | None:
+    """현재 위치에서 가장 가까운 쉼터. 정박점이나 좌표가 없으면 None
+
+    est_min 은 거리 ÷ 보행 속도이며 개방 여부는 알 수 없음 — pois 에
+    운영 시간이 없으므로 "거기 있다"까지만 말함
+    """
+    from core.poi_ref import haversine_m
+
+    anchor = _shelter_anchor()
+    if not anchor:
+        return None
+    try:
+        user_lat = float(lat)
+        user_lon = float(lon)
+    except (TypeError, ValueError):
+        return None
+    if pd.isna(user_lat) or pd.isna(user_lon):
+        return None
+
+    best = None
+    best_m = None
+    for point in anchor["points"]:
+        try:
+            distance = haversine_m(user_lat, user_lon,
+                                   float(point["lat"]), float(point["lon"]))
+        except (TypeError, ValueError):
+            continue
+        if best_m is None or distance < best_m:
+            best, best_m = point, distance
+    if best is None:
+        return None
+
+    # 점 스키마는 build_shelter_poi.to_points 규약 (name, poi_type, name_usable)
+    usable = bool(best.get("name_usable", True))
+    poi_type = str(best.get("poi_type") or "쉼터")
+    name = str(best.get("name") or "").strip()
+    return {
+        # 이름을 못 쓰는 점은 유형 이름으로 대체 (200200 계곡은 이름이 전량 "계곡")
+        "name": name if (usable and name) else poi_type,
+        "name_usable": usable,
+        "poi_type": poi_type,
+        "lat": float(best["lat"]),
+        "lon": float(best["lon"]),
+        "distance_m": int(round(best_m)),
+        "est_min": int(round(best_m / max(speed_mpm, 1.0))),
+        "open_hours_known": False,
+        "grade": anchor["grade"],
+    }
+
+
 # ── 부착 시나리오 목록 (유도 + 대조) ──────────────────────
 #
 # 후보는 scenario_spec.REGISTRY에서 유도하고(rulebook.label_columns), 실제 부착 여부는
@@ -256,16 +423,18 @@ def windows_csv(scenario_id: str) -> Path | None:
 # ── scenario_pipeline 통합 산출물 경로 탐색 ──
 
 def _pipeline_sessions_csv() -> Path | None:
-    if not PIPELINE_OUT_DIR.is_dir():
+    out = pipeline_out_dir()
+    if not out.is_dir():
         return None
-    candidates = sorted(PIPELINE_OUT_DIR.glob("all_sessions*.csv"))
+    candidates = sorted(out.glob("all_sessions*.csv"))
     return candidates[0] if candidates else None
 
 
 def _pipeline_labels_csv() -> Path | None:
-    if not PIPELINE_OUT_DIR.is_dir():
+    out = pipeline_out_dir()
+    if not out.is_dir():
         return None
-    candidates = sorted(PIPELINE_OUT_DIR.glob("all_windows*.csv"))
+    candidates = sorted(out.glob("all_windows*.csv"))
     return candidates[0] if candidates else None
 
 
@@ -304,13 +473,20 @@ def _newest_input_mtime() -> float:
             newest = max(newest, path.stat().st_mtime)
         except OSError:
             continue
-    for path in (pipeline_dir / "data").rglob("*"):
-        if not path.is_file():
+    # 정박점 폴더는 세트별로 나뉘어 있음 (data_bukhan 정본, data 공용).
+    #   14차부터 build_anchor_sets 가 세트 폴더에 직접 쓰므로 data/ 만 보면
+    #   정박점 교체 시각을 놓침
+    for name in ("data", *_SHELTER_DIR_CANDIDATES):
+        anchor_dir = pipeline_dir / name
+        if not anchor_dir.is_dir():
             continue
-        try:
-            newest = max(newest, path.stat().st_mtime)
-        except OSError:
-            continue
+        for path in anchor_dir.rglob("*"):
+            if not path.is_file():
+                continue
+            try:
+                newest = max(newest, path.stat().st_mtime)
+            except OSError:
+                continue
     return newest
 
 
@@ -654,6 +830,27 @@ def session_minute_labels(scenario_id: str, session_id: int) -> pd.DataFrame:
     return labels[labels["session_id"] == int(session_id)].reset_index(drop=True)
 
 
+def session_minute_coords(scenario_id: str, session_id: int) -> dict[int, tuple[float, float]]:
+    """분 인덱스 → (위도, 경도)
+
+    좌표는 신호 CSV(all_sessions)에 있고 라벨 CSV에는 205컬럼 정본부터 들어옴.
+    203컬럼 산출물을 쓰는 환경에서도 지도와 nearest_shelter가 같은 좌표를 보게
+    신호 쪽에서 끌어옴 — 라벨에 좌표가 생기면 그쪽이 우선함
+    """
+    frame = session_frame(scenario_id, session_id)
+    if frame.empty or not {"user_lat", "user_lon"} <= set(frame.columns):
+        return {}
+    minute_col = "minute_idx" if "minute_idx" in frame.columns else None
+    coords: dict[int, tuple[float, float]] = {}
+    for index, row in frame.iterrows():
+        lat, lon = row.get("user_lat"), row.get("user_lon")
+        if pd.isna(lat) or pd.isna(lon):
+            continue
+        minute = int(row[minute_col]) if minute_col is not None else int(index)
+        coords[minute] = (float(lat), float(lon))
+    return coords
+
+
 def _risk_level_and_label(value: Any) -> tuple[int | None, str | None]:
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return None, None
@@ -739,6 +936,9 @@ def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
 
     sequence: list[dict[str, Any]] = []
     prev_alert_level = 0
+    # 라벨에 좌표가 없는 산출물(203컬럼)에서도 쉼터를 채우기 위한 보조 조회표
+    coords = ({} if {"user_lat", "user_lon"} <= set(rows.columns)
+              else session_minute_coords(scenario_id, session_id))
     for _, row in rows.iterrows():
         e1 = row.get("y_e1")
         e2 = row.get("y_e2")
@@ -751,6 +951,11 @@ def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
         fired = build_alert("F1", alert_level) if alert_level > prev_alert_level else None
         alerts = [fired] if fired is not None else []
         prev_alert_level = alert_level
+        # 규격 5.6 nearest_shelter — 정박점(shelter_poi.json)과 좌표가 다 있을 때만 채움
+        lat, lon = row.get("user_lat"), row.get("user_lon")
+        if (lat is None or pd.isna(lat)) and coords:
+            lat, lon = coords.get(int(minute) if not pd.isna(minute) else -1, (None, None))
+        shelter = nearest_shelter(lat, lon)
         sequence.append(
             {
                 "uuid": None,
@@ -768,7 +973,7 @@ def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
                 "fatigue": {
                     "state": None if pd.isna(fatigue_state) else str(fatigue_state),
                     "confidence": None,
-                    "nearest_shelter": None,
+                    "nearest_shelter": shelter,
                 },
                 "descent_warning": {
                     "required": False,
@@ -798,16 +1003,21 @@ def display_age_group(age: Any) -> str | None:
     return f"{decade}대"
 
 
+# 읽는 산출 폴더 이름을 문구에 넣음 — 세트가 여러 벌이라 어느 것을 보고 있는지가
+#   화면에서 구분되어야 함 (out_bukhan 정본, out 단독 실행분)
 PIPELINE_TRAINSET_NOTE = (
-    "통합 학습셋(Input/scenario_pipeline/out)을 {scenario_id} 시나리오 기준으로 잘라 관찰 중: "
-    "위험도와 상태는 규칙 오라클 정답(y) 기준이며 모델 추론 결과가 아닙니다."
+    "통합 학습셋(Input/scenario_pipeline/{set_name})을 {scenario_id} 시나리오 기준으로 "
+    "잘라 관찰 중: 위험도와 상태는 규칙 오라클 정답(y) 기준이며 모델 추론 결과가 아닙니다."
 )
 
 
 def trainset_note(scenario_id: str) -> str:
-    if uses_pipeline(scenario_id):
-        return PIPELINE_TRAINSET_NOTE.format(scenario_id=scenario_id)
-    return TRAINSET_NOTE.format(scenario_id=scenario_id)
+    if not uses_pipeline(scenario_id):
+        return TRAINSET_NOTE.format(scenario_id=scenario_id)
+    note = PIPELINE_TRAINSET_NOTE.format(scenario_id=scenario_id,
+                                         set_name=pipeline_set_name())
+    stale = pipeline_stale_note()
+    return f"{note} {stale}" if stale else note
 
 
 def build_payload(scenario_id: str, session_id: int):

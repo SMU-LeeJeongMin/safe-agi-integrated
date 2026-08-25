@@ -65,9 +65,17 @@ def _a1_components(row: pd.Series) -> dict[str, float]:
     gate = _clip(to_float(row.get("approaching_flag")))
     bio = _bio_axis(to_float(row.get("hr_z_personal")), p)
     env = _clip((to_float(row.get("heat_index")) - p.HEAT_BASE) / p.HEAT_RANGE)
+    # 연령 가중이 라벨에 실제로 곱해지는지는 a1_params.AGE_WEIGHT_MODE 가 정함.
+    #   12차에 "off"로 내려갔고 14차에도 그대로임(연령이 생체축의 Tanaka와
+    #   KNHANES에 이미 두 번 들어가 이중 계상이 되는 문제는 데이터로 안 풀림).
+    #   화면이 곱셈을 그리면 라벨 생성기가 하지 않는 계산을 보여 주게 되므로
+    #   파라미터를 따라가는 배수(agew_mul)를 쓰고, 원값(agew)은 표기용으로 남김
+    age_mode = str(getattr(p, "AGE_WEIGHT_MODE", "off")).lower()
+    agew_mul = agew if age_mode == "multiply" else 1.0
     return {
         "dist": dist, "prox": prox, "off": off, "slope": slope,
-        "dens": dens, "agew": agew, "gate": gate, "bio": bio, "env": env,
+        "dens": dens, "agew": agew, "agew_mul": agew_mul,
+        "age_mode": age_mode, "gate": gate, "bio": bio, "env": env,
     }
 
 
@@ -97,7 +105,11 @@ def _a1_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
                 ("경사도", fmt(row.get("slope_deg"), 1, "°")),
                 ("지정로 이탈", fmt(row.get("off_trail_dist_m"), 1, " m")),
                 ("개인 심박 편차", fmt(row.get("hr_z_personal"), 2), "hr_z_personal — 생체 확신도 보조 입력"),
-                ("연령 위험 가중", fmt(row.get("age_risk_weight"), 2), "연령대별 실족 및 추락 위험 가중치"),
+                ("연령 위험 가중", fmt(row.get("age_risk_weight"), 2),
+                 "age_risk_weight — 연령대별 사고율(사고 점유율 ÷ 노출 점유율, "
+                 "노출 = 인구 × 등산 참여율)로 정박된 학습셋 컬럼. "
+                 "A1 룰에서는 연령이 생체축(최대심박 Tanaka, 안정심박 KNHANES)에 "
+                 "이미 반영되어 있어 이중 계상을 피하려 쓰지 않음"),
             ],
         ),
     ]
@@ -138,6 +150,14 @@ def _a1_feature_cards(row: pd.Series) -> list[dict[str, str]]:
             "formula": "accident_density × age_risk_weight",
             "calc": f"{c['dens']:.3f} × {c['agew']:.2f}",
             "value": f"{c['dens'] * c['agew']:.3f}",
+        } if c["age_mode"] == "multiply" else {
+            "feature": "density",
+            "title": "사고 밀도",
+            "desc": "주변 과거 사고 좌표 기반 밀도를 그대로 반영 "
+                    "(연령 가중은 생체축과 이중 계상이라 곱하지 않음)",
+            "formula": "accident_density",
+            "calc": f"{c['dens']:.3f}",
+            "value": f"{c['dens']:.3f}",
         },
     ]
 
@@ -201,7 +221,7 @@ def _a1_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
             "value": f"{y_a1:.4f}",
             "rows": [
                 ("공식", f"접근 게이트 × ({w['proximity']:.2f}×근접 + {w['off_trail']:.2f}×이탈 + {w['slope']:.2f}×경사 + {w['density']:.2f}×밀도)"),
-                ("대입", f"{c['gate']:.0f} × ({w['proximity']:.2f}×{c['prox']:.3f} + {w['off_trail']:.2f}×{c['off']:.3f} + {w['slope']:.2f}×{c['slope']:.3f} + {w['density']:.2f}×{c['dens'] * c['agew']:.3f})"),
+                ("대입", f"{c['gate']:.0f} × ({w['proximity']:.2f}×{c['prox']:.3f} + {w['off_trail']:.2f}×{c['off']:.3f} + {w['slope']:.2f}×{c['slope']:.3f} + {w['density']:.2f}×{c['dens'] * c['agew_mul']:.3f})"),
             ],
         },
         {
@@ -246,7 +266,8 @@ def _a1_contributions(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
                 ("위험 지점 근접도", p.W_A1["proximity"], c["prox"], "green"),
                 ("지정로 이탈", p.W_A1["off_trail"], c["off"], ""),
                 ("경사 위험", p.W_A1["slope"], c["slope"], "amber"),
-                ("사고 밀도 (연령 가중)", p.W_A1["density"], c["dens"] * c["agew"], "gray"),
+                ("사고 밀도 (연령 가중)" if c["age_mode"] == "multiply" else "사고 밀도",
+                 p.W_A1["density"], c["dens"] * c["agew_mul"], "gray"),
             ],
             "bottom_label": "가중치 출처",
             "bottom_text": f"a1_params W_A1 ({p.A1_PARAM_VERSION})",
@@ -266,30 +287,44 @@ def _a1_contributions(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
 
 
 def _a1_personas(row: pd.Series) -> list[dict[str, Any]]:
-    current = to_float(row.get("age_risk_weight"))
+    """A1 What-If 축
+
+    종전에는 age_risk_weight를 0.20과 0.90으로 흔들었음. 그러나
+    a1_params.AGE_WEIGHT_MODE가 "off"라 그 값을 바꿔도 판정이 전혀 움직이지
+    않아 세 카드가 같은 결과를 보였음 (죽은 입력).
+    축을 지정로 이탈 거리로 바꿈 — 14차에 A1_OFFTRAIL_PRIMARY와
+    HARD_RULE_INNER_REQUIRES_OFFTRAIL이 켜져 A1의 주 축이 된 값임
+    """
+    p = rulebook.params("A1")
+    current = to_float(row.get("off_trail_dist_m"))
+    buffer_m = float(getattr(p, "OFF_TRAIL_BUFFER", 0.0))
+    inner_min = float(getattr(p, "OFFTRAIL_MIN_M", 10.0))
     return [
         {
             "title": "현재 사용자",
-            "subtitle": "세션의 연령 위험 가중 그대로 판정",
+            "subtitle": "세션의 지정로 이탈 거리 그대로 판정",
             "overrides": {},
-            "metric_value": f"{current:.2f}",
-            "interpretation": "현재 연령대의 실족 및 추락 위험 가중이 그대로 반영된 결과",
+            "metric_value": f"{current:.0f} m",
+            "interpretation": "관측된 이탈 거리가 그대로 반영된 결과",
             "tone": "neutral",
         },
         {
-            "title": "저위험 연령 가중",
-            "subtitle": "age_risk_weight 0.20 가정",
-            "overrides": {"age_risk_weight": 0.20},
-            "metric_value": "0.20",
-            "interpretation": "연령 가중이 낮으면 사고 밀도 항의 기여가 줄어 같은 위치도 점수가 낮아지는 효과",
+            "title": "지정로 위",
+            "subtitle": "off_trail_dist_m 0 가정",
+            "overrides": {"off_trail_dist_m": 0.0},
+            "metric_value": "0 m",
+            "interpretation": (f"이탈이 없으면 이탈 항이 0이 되고, 하드 룰의 이탈 조건"
+                              f"({inner_min:.0f} m 초과)도 성립하지 않아 근접만으로는 "
+                              "최고 등급으로 올라가지 않음"),
             "tone": "low",
         },
         {
-            "title": "고위험 연령 가중",
-            "subtitle": "age_risk_weight 0.90 가정",
-            "overrides": {"age_risk_weight": 0.90},
-            "metric_value": "0.90",
-            "interpretation": "고연령 가중에서는 같은 사고 밀도도 더 큰 위험으로 해석 (안전 우선 고정 규칙은 연령과 무관하게 유지)",
+            "title": "이탈 확대",
+            "subtitle": f"off_trail_dist_m {buffer_m + 40:.0f} 가정",
+            "overrides": {"off_trail_dist_m": buffer_m + 40.0},
+            "metric_value": f"{buffer_m + 40:.0f} m",
+            "interpretation": ("완충 구간을 넘어선 이탈은 이탈 항을 키우고 하드 룰의 "
+                               "이탈 조건도 충족시켜, 같은 위치에서도 등급이 올라가는 효과"),
             "tone": "high",
         },
     ]
@@ -1562,6 +1597,28 @@ def _f3_components(row: pd.Series) -> dict[str, float]:
     return {"margin": margin, "m_risk": m_risk, "speed": speed, "slow": slow}
 
 
+def _f3_descent_factor_note() -> str:
+    """하산 속도 배수의 근거 문장을 값에서 만듦
+
+    종전 문구는 "GIS FLINK 보행속도 기반"이었으나 실제 원천이 바뀜.
+    f3_params가 배수와 정박 문장을 함께 들고 오므로 그것을 읽음 —
+    상수를 화면에 적어 두면 파일이 없는 환경에서 실측이라고 거짓말하게 됨
+    """
+    p = rulebook.params("F3")
+    factor = float(getattr(p, "DESCENT_SPEED_FACTOR", 1.0))
+    status = getattr(p, "descent_speed_anchor_status", None)
+    origin = str(status() if callable(status)
+                 else getattr(p, "DESCENT_SPEED_ORIGIN", "") or "")
+    if abs(factor - 1.0) < 1e-9:
+        return ("미적용(1.0)이며, 근거 없이 배수를 쓰지 않는다는 결정임. "
+                "산림빅데이터거래소 등산로 상행 및 하행 소요시간으로 실측 정박 가능")
+    head = f"{factor:.3f}배"
+    if origin.startswith("MEASURED"):
+        return (f"{head}이며 산림빅데이터거래소 등산로 표준데이터의 같은 구간 "
+                "상행 및 하행 소요시간(PMNTN_UPPL, PMNTN_GODN) 중위수 실측임")
+    return f"{head} ({origin[:80]})" if origin else head
+
+
 def _f3_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
     return [
         ("사용자 정보", user_info_items(row)),
@@ -1577,11 +1634,12 @@ def _f3_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
             "하산 정보",
             [
                 ("예상 하산 시간", fmt(row.get("expected_descent_min"), 0, "분"),
-                 "들머리 잔여거리 ÷ 개인 하산 속도 (GIS FLINK 보행속도 기반).\n"
+                 "들머리 잔여거리 ÷ 개인 하산 속도.\n"
                  "잔여거리의 기준점은 safe_db pois 실측 들머리(cate_cd 100000)이며 "
-                 "정박점 descent_ref에 기댐"),
+                 f"하산 속도 배수는 {_f3_descent_factor_note()}"),
                 ("하산 속도", fmt(row.get("descent_speed_mpm"), 1, " m/min"),
-                 "최근 구간 실측 이동 속도. 정박점 descent_ref"),
+                 "최근 구간 실측 이동 속도 (관측 평활 창 "
+                 f"{getattr(rulebook.params('F3'), 'DESCENT_SPEED_WINDOW_MIN', 3):.0f}분)"),
                 ("들머리 잔여 거리", fmt(row.get("descent_dist_m"), 0, " m"),
                  "현재 지점부터 실측 들머리까지 등산로를 따라 남은 거리.\n"
                  "종전에는 GPX 트랙의 첫 점을 들머리로 가정했으나 트랙 방향이 "
@@ -2228,7 +2286,7 @@ F2_VIEW = ScenarioView(
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
     map_target=MapTarget(label="추천 쉼터 (nearest_shelter)",
-                        pending_note="규격 5.6 nearest_shelter가 null 상태입니다. DTO-3 쉼터 POI가 연계되면 쉼터까지 거리를 반경으로 표시합니다."),
+                        pending_note="쉼터 정박점(shelter_poi.json)이 없어 거리를 표시할 수 없습니다. Input의 build_shelter_poi.py를 1회 실행하면 safe_db pois 쉼터 코드 8종 실측 좌표로 채워집니다."),
 )
 
 
@@ -3146,7 +3204,8 @@ def _a1_story(row: pd.Series) -> dict[str, Any]:
         ("proximity", p.W_A1["proximity"], c["prox"]),
         ("off_trail", p.W_A1["off_trail"], c["off"]),
         ("slope_norm", p.W_A1["slope"], c["slope"]),
-        ("density × age", p.W_A1["density"], c["dens"] * c["agew"]),
+        ("density × age" if c["age_mode"] == "multiply" else "density",
+         p.W_A1["density"], c["dens"] * c["agew_mul"]),
     ])
     top_name, top_share = max(shares, key=lambda item: item[1])
     if not approaching:
