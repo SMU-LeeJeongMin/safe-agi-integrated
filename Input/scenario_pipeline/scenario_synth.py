@@ -204,8 +204,9 @@ ANCHORS = {
     #    낡아 있었다 — 실제보다 스스로를 낮게 말하는 것도 장부의 오류다.
     "F3_civil_twilight": ("OFFICIAL_DERIVED:태양 고도 −6도 직접 계산(NOAA) — "
                           "일몰+상수 근사가 아니다"),
-    "F3_terrain_shade": ("PLACEHOLDER (지형 차폐 상수 −20분, 근거 없음. "
-                         "f3_params.terrain_shade_min 스텁 대기 — DEM 음영 별건)"),
+    # ⚠️ 손으로 적지 않는다 — 값에서 만든다. 종전에는 "상수 −20분" 이라고
+    #    적혀 있었고 12차에 값이 0 이 된 뒤에도 그대로였다.
+    "F3_terrain_shade": F3P.terrain_shade_anchor_status(),
     "F3_descent_speed": ("PROJECT_DERIVED (GPS 관측 속도 × 1.0. GIS FLINK 방향별 "
                          "소요시간 FW_TM/BW_TM 확인 전 배수 미적용)"),
     "F3_descent_dist": "PROJECT_DERIVED (등산로 폴리라인 호장 기준 들머리 잔여거리)",

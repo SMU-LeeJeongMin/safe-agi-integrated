@@ -164,9 +164,34 @@ HARD_RULE_INNER_RADIUS = True     # R_INNER 진입 → level 4
 # 이탈 기준을 몇 m 로 볼 것인가
 #   등산로 격자 셀 10m(build_trail_grid) + GPS 지터 1.8m. 격자 밖이면 이탈로
 #   본 것과 같은 기준을 쓴다. 임의로 고른 값이 아니다.
-HARD_RULE_INNER_REQUIRES_OFFTRAIL = False
+# ── [단독 확정 2026-08-24] 켠다. 근거와 측정 ──────────────────
+#   대상 산이 북한산으로 확정되어 이 조건 없이는 A1 라벨을 쓸 수 없다.
+#     북한산 세트 현행: 정상 64,448 · 주의 16,553 · 경고 2,034 · 위험 10,982
+#                       → 단조감소 **깨짐** (위험 > 경고)
+#     북한산 세트 제안: 정상 64,513 · 주의 20,808 · 경고 8,666 · 위험 30 → 성립
+#   청계산 세트는 **한 건도 바뀌지 않는다**(이 환경 실측 2026-08-24:
+#   R_INNER 안 35분이 전부 이탈 10m 초과 · 이탈 중위 46.1m · 전량
+#   off_trail_approach). 즉 청계산에서는 하드룰이 이미 의도대로 동작했다.
+#   ⚠️ 이것만 켜면 A1 위험 표본이 30건이 된다 — 아래 A1_OFFTRAIL_PRIMARY 와
+#      **함께** 켜야 한다. 원인은 하드룰이 아니라 별개의 결함이다.
+HARD_RULE_INNER_REQUIRES_OFFTRAIL = True
 OFFTRAIL_MIN_M = 10.0             # 등산로 격자 셀 크기 — 이 밖이면 이탈
 HARD_RULE_AWAY_DOWNGRADE = True   # approaching_flag=false → 1단 하향
+
+# ── [단독 확정 2026-08-24] 실측 지정로에서 이탈을 만든다 ──────────
+# 두 번째 결함: `build_track` 은 이탈량을 '위험 POI 최근접 목표거리' 에서
+#   g = (d_trail_min − target) / d_trail_min
+# 로 역산한다. 그래서 **위험점이 이미 목표보다 가까우면 g=0 이 되어 이탈이
+# 아예 생기지 않는다.** 합성 프레임에서는 anchor_trail_to_hazard 가 지정로를
+# 평행이동해 d_trail_min ≈ 66m 를 보장했지만, 그 보정은 지정로가 PLACEHOLDER
+# 일 때만 돈다 — 실측 trail_network.json 을 넣으면 건너뛴다.
+# 북한산 픽스처 실측: off_trail_approach 이탈 p50 1.3m · max 5.6m 로
+# on_trail(p50 1.2m · max 7.2m)과 구별되지 않았다 — 이탈 아키타입이 침묵했다.
+#
+# A1 의 정의가 "**지정로 이탈 후** 위험 지점 접근" 이므로 이탈량이 1차 목표여야
+# 한다. 켜면 g=0 이 되는 경우에만 갈아타 target 을 '최근접거리' 대신
+# '이탈량' 으로 읽는다. g>0 인 경우(청계산 전량)는 종전 경로 그대로다.
+A1_OFFTRAIL_PRIMARY = True
 
 # ⚠️ 라벨 문자열은 grade_labels 가 정본이다 — 종전에는 이 튜플이 저장소에 5벌 있었다.
 #    level 4(하드룰)는 3 과 같은 라벨을 쓴다(의도. test_grade_reachability 참조).

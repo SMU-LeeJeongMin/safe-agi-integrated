@@ -854,13 +854,39 @@ def build_track(rng, ctx, archetype, n_min):
 
     target = float(rng.uniform(*target_rng))
     g_peak = float(np.clip((d_trail_min - target) / max(d_trail_min, 1e-6), 0.0, 0.95))
-    if g_peak <= 0.0:
-        # 지정로가 이미 목표보다 가까움 → 이탈 없이 통과
+
+    # ── 이탈량 1차 목표 모드로 갈아탈지 판정한다 ─────────────────────
+    # ⚠️ 판정 기준은 g_peak 이 **아니다.** d_trail_min 은 50m 간격으로 뽑은
+    #    base 점에서 잰 값이라 '노선 방향 거리' 가 섞여 있다. 실측 북한산에서
+    #    위험 표지가 길에서 1.2m 옆인데도 d_trail_min 이 23m 로 나왔고, 그래서
+    #    g_peak 는 0 이 아니라 작은 양수가 되어 이탈이 3m 대에 그쳤다
+    #    (첫 구현이 g_peak<=0 으로 판정해 이 함정을 놓쳤다).
+    #    옳은 기준은 **위험점의 지정로 수직거리** 다. 이 값이 목표 이탈량보다
+    #    작으면 역산으로는 의도한 이탈을 만들 수 없다.
+    d_perp = float(np.asarray(point_to_polyline_dist_m(
+        float(hlat), float(hlon), tl, tn_)).ravel()[0])
+    offtrail_primary = bool(getattr(AP, "A1_OFFTRAIL_PRIMARY", False)
+                            and d_perp <= target)
+    if g_peak <= 0.0 and not offtrail_primary:
+        # 지정로가 이미 목표보다 가까움 → 이탈 없이 통과 (종전 동작)
         return base_lat + jit[:, 0], base_lon + jit[:, 1]
 
     t1 = max(t_close - int(rng.integers(5, 10)), 1)          # 이탈 시작
     dwell = int(rng.integers(1, 4))                          # 체류(촬영)
     t3 = min(t_close + dwell + int(rng.integers(4, 9)), n_min - 1)   # 복귀 완료
+
+    # 이탈 1차 목표 모드의 **도착점**. 지정로 수직 최근접점(발)에서 위험점
+    # 방향으로 target 미터 나간 자리다. 위험점이 길에 붙어 있으면 그 점을
+    # 지나쳐 선다 — 이탈량은 target, 위험점 최근접은 |target − d_perp| 가 된다.
+    # ⚠️ 방향은 '지금 위치 → 위험점' 이 아니라 '발 → 위험점' 이다. 앞쪽에서
+    #    위험점을 보면 그 벡터가 대부분 진행방향 성분이라 옆으로 안 나간다.
+    p_lat = p_lon = None
+    if offtrail_primary:
+        foot = int(np.argmin(np.asarray(
+            haversine_m(tl, tn_, float(hlat), float(hlon)), float)))
+        sc = target / max(d_perp, 1e-6)
+        p_lat = tl[foot] + sc * (hlat - tl[foot])
+        p_lon = tn_[foot] + sc * (hlon - tn_[foot])
 
     lat, lon = base_lat.copy(), base_lon.copy()
     for t in range(t1, t3 + 1):
@@ -870,7 +896,13 @@ def build_track(rng, ctx, archetype, n_min):
             f = 1.0
         else:
             f = max(0.0, 1.0 - (t - t_close - dwell) / max(t3 - t_close - dwell, 1))
-        g = g_peak * float(np.clip(f, 0.0, 1.0))
+        f = float(np.clip(f, 0.0, 1.0))
+        if offtrail_primary:
+            # 목표점을 향해 f 만큼 다가간다. 목표점은 아래에서 한 번만 잡는다.
+            lat[t] = base_lat[t] + f * (p_lat - base_lat[t])
+            lon[t] = base_lon[t] + f * (p_lon - base_lon[t])
+            continue
+        g = g_peak * f
         lat[t] = base_lat[t] + g * (hlat - base_lat[t])
         lon[t] = base_lon[t] + g * (hlon - base_lon[t])
     return lat + jit[:, 0], lon + jit[:, 1]
