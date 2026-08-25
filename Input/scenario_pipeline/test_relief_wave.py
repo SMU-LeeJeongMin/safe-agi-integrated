@@ -291,3 +291,75 @@ def test_an_ordered_polyline_passes(tmp_path):
         assert r.returncode == 0, (r.stdout + r.stderr)[-800:]
     finally:
         shutil.rmtree(dst, ignore_errors=True)
+
+
+# ══════════════════════════════════════════════════════════
+#  링크 정렬 — 파일 순서가 걷는 순서가 아니었다
+# ══════════════════════════════════════════════════════════
+import build_trail_network as BTN
+
+
+def _chain(links):
+    return [(l["start_node_id"], l["end_node_id"]) for l in links]
+
+
+def _is_contiguous(ch):
+    return all(ch[i][1] == ch[i + 1][0] for i in range(len(ch) - 1))
+
+
+def test_shuffled_links_are_reordered_into_a_path():
+    """결함 주입: 파일 순서를 섞어도 경로가 복원돼야 한다."""
+    import random
+    links = [{"start_node_id": i, "end_node_id": i + 1, "length_m": 100.0}
+             for i in range(12)]
+    random.Random(0).shuffle(links)
+    out, why, dropped = BTN.order_links(links)
+    assert dropped == 0 and len(out) == 12, why
+    assert _is_contiguous(_chain(out)), _chain(out)
+
+
+def test_reversed_links_are_flipped_not_just_reordered():
+    """순서만 맞추고 방향을 두면 폴리라인 조립부가 '끊긴 자리' 로 읽어 점프한다."""
+    import random
+    links = [{"start_node_id": i, "end_node_id": i + 1, "length_m": 100.0}
+             for i in range(12)]
+    rng = random.Random(1)
+    for l in rng.sample(links, 6):
+        l["start_node_id"], l["end_node_id"] = l["end_node_id"], l["start_node_id"]
+    rng.shuffle(links)
+    out, why, _ = BTN.order_links(links)
+    assert _is_contiguous(_chain(out)), _chain(out)
+    assert "방향 뒤집음" in why
+
+
+def test_a_branch_is_dropped_and_said_out_loud():
+    """갈래는 단일 경로가 아니다 — 버리되 **몇 개 버렸는지 말한다.**"""
+    links = [{"start_node_id": i, "end_node_id": i + 1, "length_m": 100.0}
+             for i in range(8)]
+    links.append({"start_node_id": 3, "end_node_id": 99, "length_m": 50.0})
+    out, why, dropped = BTN.order_links(links)
+    assert dropped >= 1 and "버림" in why, why
+    assert _is_contiguous(_chain(out))
+
+
+def test_the_longest_component_wins():
+    """끊긴 조각이 섞여 있으면 **가장 긴 것**을 쓴다(짧은 쪽을 이어 붙이지 않는다)."""
+    long_ = [{"start_node_id": i, "end_node_id": i + 1, "length_m": 100.0}
+             for i in range(10)]
+    short = [{"start_node_id": 500 + i, "end_node_id": 501 + i, "length_m": 100.0}
+             for i in range(3)]
+    out, why, dropped = BTN.order_links(short + long_)
+    assert len(out) == 10 and dropped == 3, why
+    assert all(l["start_node_id"] < 100 for l in out)
+
+
+def test_ordering_does_not_invent_length():
+    """정렬은 길이를 늘리지 않는다 — 링크를 복제하면 코스가 길어진다."""
+    import random
+    links = [{"start_node_id": i, "end_node_id": i + 1, "length_m": 100.0}
+             for i in range(12)]
+    random.Random(2).shuffle(links)
+    out, _, _ = BTN.order_links(links)
+    assert sum(l["length_m"] for l in out) == 1200.0
+    assert len({(min(l["start_node_id"], l["end_node_id"]),
+                 max(l["start_node_id"], l["end_node_id"])) for l in out}) == 12

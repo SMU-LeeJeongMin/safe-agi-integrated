@@ -58,12 +58,119 @@ def _load_gpx(mountain, data_dir):
     return json.load(open(p, encoding="utf-8"))
 
 
+def order_links(links):
+    """링크를 **실제 경로 순서**로 잇는다.
+
+    🔴 [14차] 종전에는 파일 순서를 그대로 썼다. 주석이 "build_trail_gpx 가
+       트랙을 따라가며 순서대로 적었기 때문에 그 순서가 곧 노선이다" 라고
+       적고 있었는데, **측정이 그것을 반증했다.**
+
+           링크 길이 합(length_m)        10,001 m
+           점을 순서대로 이어 잰 호장     33,333 m   (3.33배)
+
+       파일 순서가 걷는 순서가 아니라서 폴리라인이 왔다 갔다 한다.
+       그 위에서 계산한 `exit_dist`(하산 잔여거리)도 함께 틀려 있었다.
+
+    복원 방법 — 노드 인접으로 경로를 걷는다.
+      · 각 노드의 차수를 세고, 차수 1인 끝점에서 출발한다.
+      · 끝점이 없으면(순환) 아무 데서나 시작한다.
+      · 갈래가 있으면(차수 ≥3) 단일 경로가 아니다 — **가장 긴 경로**를 쓰고
+        버린 링크 수와 길이를 **말한다.** 조용히 버리지 않는다.
+
+    반환: (정렬된 링크, 사유 문자열, 버린 링크 수)
+    """
+    if len(links) <= 1:
+        return list(links), "링크 1개 이하 — 정렬 불필요", 0
+
+    adj = {}
+    for i, l in enumerate(links):
+        a, b = l.get("start_node_id"), l.get("end_node_id")
+        if a is None or b is None or a == b:
+            continue
+        adj.setdefault(a, []).append((i, b))
+        adj.setdefault(b, []).append((i, a))
+    if not adj:
+        return list(links), "노드 식별자가 없다 — 파일 순서 유지", 0
+
+    # ── 연결 성분 중 가장 긴 것 ──────────────────────────────
+    def component(start):
+        seen_n, seen_l, stack = {start}, set(), [start]
+        while stack:
+            u = stack.pop()
+            for li, v in adj.get(u, ()):
+                seen_l.add(li)
+                if v not in seen_n:
+                    seen_n.add(v); stack.append(v)
+        return seen_n, seen_l
+
+    comps, visited = [], set()
+    for n0 in adj:
+        if n0 in visited:
+            continue
+        nodes_c, links_c = component(n0)
+        visited |= nodes_c
+        comps.append((nodes_c, links_c))
+    _len = lambda ls: sum(float(links[i].get("length_m") or 0.0) for i in ls)
+    comps.sort(key=lambda c: _len(c[1]), reverse=True)
+    keep_nodes, keep_links = comps[0]
+    dropped = len(links) - len(keep_links)
+
+    # ── 그 성분에서 가장 긴 경로 (이중 BFS) ──────────────────
+    def farthest(src):
+        dist, prev_l, prev_n = {src: 0.0}, {}, {}
+        order, qi = [src], 0
+        while qi < len(order):
+            u = order[qi]; qi += 1
+            for li, v in adj.get(u, ()):
+                if li not in keep_links or v in dist:
+                    continue
+                dist[v] = dist[u] + float(links[li].get("length_m") or 0.0)
+                prev_l[v], prev_n[v] = li, u
+                order.append(v)
+        far = max(dist, key=lambda k: dist[k])
+        return far, prev_l, prev_n
+
+    a, _, _ = farthest(next(iter(keep_nodes)))
+    b, prev_l, prev_n = farthest(a)
+    path, cur = [], b
+    while cur in prev_l:
+        path.append(prev_l[cur]); cur = prev_n[cur]
+    path.reverse()
+    if not path:
+        return list(links), "경로를 복원하지 못했다 — 파일 순서 유지", 0
+
+    dropped += len(keep_links) - len(path)
+
+    # ── 링크 **방향**도 맞춘다 ────────────────────────────────
+    # ⚠️ 순서만 맞추고 방향을 두면 폴리라인 조립부가 그것을 '끊긴 자리' 로
+    #    읽어 점프를 넣는다(`if prev_end != l["start_node_id"]`).
+    #    경로를 따라 걸으며 앞 링크의 끝점이 다음 링크의 시작점이 되게 뒤집는다.
+    node_seq, cur = [], b
+    while cur in prev_n:
+        node_seq.append(cur); cur = prev_n[cur]
+    node_seq.append(cur)
+    node_seq.reverse()                      # 출발 노드 → 도착 노드
+
+    out = []
+    for li, u in zip(path, node_seq):       # u = 이 링크에 들어설 때의 노드
+        l = dict(links[li])
+        if l.get("start_node_id") != u:     # 반대로 적혀 있으면 뒤집는다
+            l["start_node_id"], l["end_node_id"] = (
+                l.get("end_node_id"), l.get("start_node_id"))
+            l["_flipped"] = True
+        out.append(l)
+    n_flip = sum(1 for l in out if l.get("_flipped"))
+
+    why = (f"노드 인접으로 경로 복원 — 링크 {len(out)}개 사용 · 방향 뒤집음 {n_flip}개"
+           + (f" · **{dropped}개 버림**(갈래·다른 성분)" if dropped else ""))
+    return out, why, dropped
+
+
 def pick_longest_course(gpx):
     """course_type(트랙 번호) 별 길이를 재서 가장 긴 것을 고른다.
 
-    ⚠️ 링크 목록의 **파일 순서**를 그대로 쓴다. build_trail_gpx 가 트랙을
-       따라가며 순서대로 적었기 때문에 그 순서가 곧 노선이다. 정렬하면
-       노선이 뒤엉킨다 — 여기서는 정규화가 아니라 파괴다.
+    ⚠️ 링크 **순서**는 여기서 정하지 않는다 — `order_links` 가 노드 인접으로
+       실제 경로를 복원한다(파일 순서는 걷는 순서가 아니었다, 14차 실측).
     """
     links = gpx.get("trail_links") or []
     by = {}
@@ -175,7 +282,12 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
     gpx = _load_gpx(mountain, data_dir)
     nodes = {n["node_id"]: n for n in (gpx.get("trail_nodes") or [])}
     course, links, lens = pick_longest_course(gpx)
-    total_m = lens[course]
+    links, order_why, n_dropped = order_links(links)
+    total_m = sum(float(l.get("length_m") or 0.0) for l in links)
+    print(f"  경로 정렬: {order_why}")
+    if n_dropped:
+        print(f"     ⚠️ 코스 길이가 {lens[course]:,.0f} m → {total_m:,.0f} m 로 "
+              "줄었습니다(단일 경로만 씁니다).")
     print(f"{mountain}: 코스 {len(lens)}개 · 최장 코스 '{course}' {total_m/1000:.2f} km "
           f"(링크 {len(links)}개)")
     others = sorted((v for k, v in lens.items() if k != course), reverse=True)[:4]
