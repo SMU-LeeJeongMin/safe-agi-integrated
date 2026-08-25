@@ -20,10 +20,21 @@ from data_adapters import location as L
 from data_adapters.location import REST_POI_PRIORITY
 
 
+def _row(name, cd, lat, lon, mtn, alt=None):
+    """`build_anchor_poi_db.fetch_pois` 가 돌려주는 행 모양 그대로.
+
+    ⚠️ 이 픽스처가 실제 질의 결과와 어긋나면 테스트가 통과하면서 실행이
+       죽는다 — 실제로 그렇게 죽었다(poi_nm / mntn_nm 로 SQL 을 따로 썼다).
+       그래서 아래 test_row_shape_matches_the_real_query 가 실제 SELECT 절과
+       이 픽스처의 키를 대조한다.
+    """
+    return {"poi_id": 1, "mountain_id": 1, "mountain_name": mtn,
+            "poi_name": name, "cate_cd": cd, "lat": lat, "lon": lon,
+            "altitude_m": alt}
+
+
 def _pt(name, cd, lat, lon, mtn):
-    return {"name": name, "cate_cd": cd, "poi_type": REST_POI_PRIORITY[cd][1],
-            "priority": REST_POI_PRIORITY[cd][0], "lat": lat, "lon": lon,
-            "mountain": mtn, "name_usable": name != REST_POI_PRIORITY[cd][1]}
+    return S.to_points([_row(name, cd, lat, lon, mtn)])[0]
 
 
 def _write(d, points, mountain):
@@ -87,8 +98,8 @@ def test_valley_names_are_flagged_unusable():
 
     지도에는 찍을 수 있으나 안내 문구로는 못 쓴다.
     """
-    pts = S.to_points([("계곡", "200200", 37.66, 126.98, "북한산"),
-                       ("백운대쉼터", "300200", 37.659, 126.977, "북한산")])
+    pts = S.to_points([_row("계곡", "200200", 37.66, 126.98, "북한산"),
+                       _row("백운대쉼터", "300200", 37.659, 126.977, "북한산")])
     by = {p["name"]: p for p in pts}
     assert by["계곡"]["name_usable"] is False
     assert by["백운대쉼터"]["name_usable"] is True
@@ -97,7 +108,7 @@ def test_valley_names_are_flagged_unusable():
 
 def test_unusable_names_are_kept_not_dropped():
     """쓸 수 없다는 것과 없다는 것은 다르다 — 좌표는 남는다."""
-    pts = S.to_points([("계곡", "200200", 37.66, 126.98, "북한산")])
+    pts = S.to_points([_row("계곡", "200200", 37.66, 126.98, "북한산")])
     assert len(pts) == 1 and pts[0]["lat"] == 37.66
 
 
@@ -106,9 +117,9 @@ def test_unusable_names_are_kept_not_dropped():
 # ══════════════════════════════════════════════════════════
 def test_point_order_is_canonical():
     """행 순서가 DB 반환 순서를 타면 파일 지문이 실행마다 흔들린다."""
-    rows = [("나", "300100", 37.7, 126.9, "북한산"),
-            ("가", "300200", 37.6, 126.8, "북한산"),
-            ("다", "300700", 37.6, 126.8, "북한산")]
+    rows = [_row("나", "300100", 37.7, 126.9, "북한산"),
+            _row("가", "300200", 37.6, 126.8, "북한산"),
+            _row("다", "300700", 37.6, 126.8, "북한산")]
     a = S.to_points(rows)
     b = S.to_points(list(reversed(rows)))
     assert a == b
@@ -117,11 +128,55 @@ def test_point_order_is_canonical():
 def test_origin_says_what_it_does_not_know():
     """'거기 있다' 는 실측이고 '지금 쓸 수 있다' 는 아니다."""
     pl = S.build_payload(S.to_points(
-        [("백운대쉼터", "300200", 37.659, 126.977, "북한산")]), "북한산")
+        [_row("백운대쉼터", "300200", 37.659, 126.977, "북한산")]), "북한산")
     assert pl["grade"] == "MEASURED"
     assert "개방" in pl["anchor_origin"] and "운영 시간" in pl["anchor_origin"]
 
 
 def test_unknown_code_does_not_silently_become_a_shelter():
-    pts = S.to_points([("무엇", "999999", 37.6, 126.9, "북한산")])
+    pts = S.to_points([_row("무엇", "999999", 37.6, 126.9, "북한산")])
     assert pts[0]["priority"] == 9 and pts[0]["poi_type"] == "기타"
+
+
+# ══════════════════════════════════════════════════════════
+#  질의를 두 벌 두지 않는다 — 이 파일의 첫 실행이 여기서 죽었다
+# ══════════════════════════════════════════════════════════
+def test_query_is_not_duplicated():
+    """쉼터 빌더는 자기 SQL 을 갖지 않는다.
+
+    처음에 `SELECT poi_nm, ... mntn_nm FROM pois` 를 따로 썼다가 실제 스키마
+    (`poi_name` · `mountains.mountain_name` 조인)와 어긋나 UndefinedColumn 으로
+    죽었다. 표를 두 벌 두면 한쪽이 낡는다.
+    """
+    import inspect
+    src = inspect.getsource(S)
+    body = src[src.index("def fetch("):]
+    assert "SELECT" not in body.upper().split("def to_points")[0], (
+        "build_shelter_poi 가 자기 SQL 을 들고 있다 — "
+        "build_anchor_poi_db.fetch_pois 를 쓰십시오")
+    assert S.fetch.__module__ == S.__name__
+    assert hasattr(S.PDB, "fetch_pois")
+
+
+def test_row_shape_matches_the_real_query():
+    """픽스처의 키가 실제 SELECT 절이 내는 이름과 같아야 한다.
+
+    어긋나면 테스트는 통과하는데 실행이 죽는다 — 그게 실제로 일어났다.
+    """
+    import inspect, re
+    sql = inspect.getsource(S.PDB.fetch_pois)
+    select = sql[sql.index("SELECT"):sql.index("FROM")]
+    cols = set(re.findall(r"\bp\.(\w+)|\bm\.(\w+)", select))
+    names = {a or b for a, b in cols}
+    fixture = set(_row("가", "300200", 37.6, 126.8, "북한산"))
+    missing = names - fixture
+    assert not missing, (
+        f"실제 질의가 내는 컬럼인데 픽스처에 없습니다: {sorted(missing)}")
+
+
+def test_altitude_missing_is_none_not_zero():
+    """고도 결측을 0 으로 만들면 해수면에 쉼터가 생긴다."""
+    p = S.to_points([_row("쉼터", "300200", 37.6, 126.8, "북한산", alt=None)])[0]
+    assert p["altitude_m"] is None
+    q = S.to_points([_row("쉼터", "300200", 37.6, 126.8, "북한산", alt=0.0)])[0]
+    assert q["altitude_m"] == 0.0        # 진짜 0 은 통과시킨다

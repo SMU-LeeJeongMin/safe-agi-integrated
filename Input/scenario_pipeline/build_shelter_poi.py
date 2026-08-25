@@ -51,8 +51,6 @@ for _p in (_HERE, _F1, _DBA):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from sqlalchemy import text  # noqa: E402
-
 DATA_DIR = os.path.join(_HERE, "data")
 
 # 코드 목록과 우선순위의 **정본은 location.REST_POI_PRIORITY** 다.
@@ -63,54 +61,41 @@ from data_adapters.location import REST_POI_PRIORITY  # noqa: E402
 
 SHELTER_CODES = tuple(REST_POI_PRIORITY.keys())
 
-
-def _make_engine():
-    try:
-        from db_adapter import make_engine
-        return make_engine()
-    except Exception:
-        from dotenv import load_dotenv
-        from sqlalchemy import create_engine
-        load_dotenv()
-        h = os.environ.get("SAFE_DB_HOST")
-        p = os.environ.get("SAFE_DB_PORT", "5432")
-        u = os.environ.get("SAFE_DB_USER")
-        w = os.environ.get("SAFE_DB_PASSWORD")
-        d = os.environ.get("SAFE_DB_NAME", "safe_db")
-        if not (h and u and w):
-            raise SystemExit(
-                "DB 접속 정보가 없습니다 — .env 에 SAFE_DB_* 를 두십시오. "
-                "(키는 코드·명령행에 적지 않습니다)")
-        return create_engine(f"postgresql+psycopg2://{u}:{w}@{h}:{p}/{d}",
-                             connect_args={"options": "-c default_transaction_read_only=on"})
+# 접속과 질의는 **build_anchor_poi_db 의 것을 그대로 쓴다.**
+# ⚠️ 처음에 여기서 SQL 을 따로 썼다가 컬럼명을 틀렸다 —
+#      SELECT poi_nm, cate_cd, lat, lon, mntn_nm FROM pois
+#    실제 스키마는 `pois.poi_name` 이고 산 이름은 `mountains.mountain_name`
+#    조인이다. 실행하자마자 UndefinedColumn 으로 죽었다.
+#    같은 질의를 두 벌 두면 한쪽이 낡는다 — REST_POI_PRIORITY 에 적용한 원칙을
+#    질의에도 적용한다. 스키마가 바뀌면 build_anchor_poi_db 한 곳만 고친다.
+import build_anchor_poi_db as PDB  # noqa: E402
 
 
-def fetch(mountain=None):
+def fetch(mountain=None, all_mountains=False):
     """읽기 전용 조회. 좌표·코드·이름만. 개인정보 후보 컬럼은 만지지 않는다."""
-    eng = _make_engine()
-    q = ("SELECT poi_nm, cate_cd, lat, lon, mntn_nm FROM pois "
-         "WHERE cate_cd = ANY(:codes) AND lat IS NOT NULL AND lon IS NOT NULL")
-    params = {"codes": list(SHELTER_CODES)}
-    if mountain:
-        q += " AND mntn_nm LIKE :m"
-        params["m"] = f"%{mountain}%"
+    eng = PDB._make_engine()
     with eng.connect() as c:
-        rows = c.execute(text(q), params).fetchall()
-    return rows
+        return PDB.fetch_pois(c, list(SHELTER_CODES), mountain,
+                              all_mountains or not mountain)
 
 
 def to_points(rows):
+    """`build_anchor_poi_db.fetch_pois` 의 dict 행 → 쉼터 POI 점."""
     out = []
-    for nm, cd, lat, lon, mntn in rows:
-        cd = str(cd).strip()
+    for r in rows:
+        cd = str(r["cate_cd"]).strip()
         pri, label = REST_POI_PRIORITY.get(cd, (9, "기타"))
-        name = (nm or "").strip()
+        name = str(r.get("poi_name") or "").strip()
         # 🔴 이름이 유형명과 같으면 안내 문구로 못 쓴다(200200 계곡 전량).
         name_usable = bool(name) and name != label and name not in label
+        alt = r.get("altitude_m")
         out.append({
             "name": name, "cate_cd": cd, "poi_type": label, "priority": int(pri),
-            "lat": round(float(lat), 7), "lon": round(float(lon), 7),
-            "mountain": (mntn or "").strip(),
+            "lat": round(float(r["lat"]), 7), "lon": round(float(r["lon"]), 7),
+            "mountain": str(r.get("mountain_name")
+                            or r.get("mountain_id") or "").strip(),
+            # 고도는 없을 수 있다. 없는 값을 0 으로 만들지 않는다.
+            "altitude_m": (None if alt is None else float(alt)),
             "name_usable": name_usable,
         })
     # 재현성: 좌표·코드·이름 사전순. 파일이 실행마다 흔들리면 지문이 무의미하다.
