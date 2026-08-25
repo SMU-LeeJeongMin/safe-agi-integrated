@@ -119,4 +119,104 @@ def test_origin_keeps_the_prominence_it_used():
     arc, alt = _sine(900.0)
     pl = R.build_payload(R.measure(arc, alt, 10.0), "테스트산", 800.0)
     assert "최소 기복 진폭" in pl["anchor_origin"]
-    assert "라벨에 들어가지 않는다" in pl["anchor_origin"]
+    # 🔴 라벨 영향의 **양쪽**을 다 적어야 한다 — 능선 항은 무관, 절벽 근방은 움직인다.
+    #    한쪽만 적으면 "안 바뀐다" 로 읽힌다(14차에 실제로 그렇게 적었다).
+    og = pl["anchor_origin"]
+    assert "파장에 무관" in og, "능선 항 불변식이 문장에 없다"
+    assert "위험 POI 근방" in og and "움직일 수 있다" in og, (
+        "절벽 근방에서 깨진다는 사실이 문장에 없다")
+
+
+# ══════════════════════════════════════════════════════════
+#  `grade` 경로 — 정박점 없는 환경이 지나가지 않던 자리
+# ══════════════════════════════════════════════════════════
+# 🔴 [14차] 여기서 죽었다. `altitude_field` 안에 `ctx.get(...)` 를 넣었는데
+#    그 함수에는 ctx 가 없다(모듈 함수다). 그런데 **정박점 파일이 없는 환경은
+#    grade=None 경로만 타서 이 분기를 지나가지 않는다.** 그래서 정박점이 있는
+#    환경에서만 NameError 가 났다.
+#    → 정박점 없이도 이 분기를 **직접** 밟는 테스트를 둔다.
+
+_LAT = np.linspace(37.60, 37.62, 60)
+_LON = np.linspace(126.94, 126.96, 60)
+_HZ_LAT, _HZ_LON = np.array([37.610]), np.array([126.950])
+
+
+def _alt(wave, grade=0.35):
+    return A1S.altitude_field(_LAT, _LON, _HZ_LAT, _HZ_LON, 126.930,
+                              base_alt_m=400.0, grade=grade, relief_wave_m=wave)
+
+
+def test_the_grade_branch_runs_without_anchor_files():
+    """정박점이 없어도 `grade` 경로가 돌아야 한다 — 여기가 사각지대였다."""
+    a = _alt(800.0)
+    assert np.all(np.isfinite(a)) and len(a) == len(_LAT)
+
+
+def test_wavelength_is_a_parameter_not_a_global_lookup():
+    """파장을 함수 안에서 전역·ctx 로 찾으면 호출부마다 다른 값이 샌다."""
+    import inspect
+    src = inspect.getsource(A1S.altitude_field)
+    assert "relief_wave_m" in inspect.signature(A1S.altitude_field).parameters
+    assert "ctx." not in src, "함수 안에서 ctx 를 찾고 있다 — 거기엔 ctx 가 없다"
+
+
+def test_a_bigger_wavelength_gives_a_bigger_amplitude():
+    """amp = g·WAVE/2π — 파장이 커지면 진폭도 커진다."""
+    spans = [float(np.ptp(_alt(w))) for w in (400.0, 800.0, 1600.0)]
+    assert spans[0] < spans[1] < spans[2], spans
+
+
+_FAR_LAT, _FAR_LON = np.array([38.5]), np.array([128.5])     # 절벽 영향 밖
+_ALONG = ((_LON - 126.930) * 111_320.0 * np.cos(np.radians(37.61)))
+
+
+def _peak_slope(hz_lat, hz_lon, wave, n=400):
+    lat = np.linspace(37.60, 37.62, n)
+    lon = np.linspace(126.94, 126.96, n)
+    along = (lon - 126.930) * 111_320.0 * np.cos(np.radians(37.61))
+    a = A1S.altitude_field(lat, lon, hz_lat, hz_lon, 126.930,
+                           base_alt_m=400.0, grade=0.35, relief_wave_m=wave)
+    return float(np.nanmax(np.abs(np.gradient(a, along))))
+
+
+def test_ridge_term_slope_is_independent_of_the_wavelength():
+    """**절벽에서 먼 곳**에서는 국소 경사가 파장에 무관하다.
+
+    실측: 파장 400/800/1600m 에서 0.5421 / 0.5424 / 0.5425
+    (= g_eff = grade x RELIEF_SLOPE_GAIN). 이것이 능선 항의 불변식이다.
+    """
+    peaks = [_peak_slope(_FAR_LAT, _FAR_LON, w) for w in (400.0, 800.0, 1600.0)]
+    g_eff = 0.35 * A1S.RELIEF_SLOPE_GAIN
+    for pk in peaks:
+        assert abs(pk - g_eff) < 0.01, f"{peaks} vs g_eff {g_eff}"
+
+
+def test_near_a_cliff_the_slope_does_move_with_the_wavelength():
+    """🔴 **절벽 근방에서는 불변식이 깨진다.** 이 사실을 테스트가 들고 있어야 한다.
+
+    고도장은 능선 사인파에 절벽 급강하(−CLIFF_DROP·exp(−d/DECAY))를 **더한다.**
+    급강하 항은 파장에 무관하므로, 파장이 바뀌면 그 지점에서 두 항의 위상이
+    달라지고 합성 기울기가 달라진다.
+
+        실측(절벽 위) 400/800/1600m → 2.9775 / 2.6792 / 2.9795
+
+    slope_deg 는 A1 라벨에 들어간다. 따라서 **파장을 바꾸면 위험 POI 근방
+    라벨이 조금 움직일 수 있다.** 14차에 "라벨은 안 바뀐다" 고 적었던 것을
+    이 테스트가 정정했다 — 능선 항만 보고 전체를 말한 것이었다.
+    """
+    peaks = [_peak_slope(_HZ_LAT, _HZ_LON, w) for w in (400.0, 800.0, 1600.0)]
+    assert max(peaks) - min(peaks) > 0.05, (
+        f"절벽 근방에서도 파장 무관이면 위 설명이 틀린 것이다: {peaks}")
+    # 그래도 상한은 지켜져야 한다 — 절벽이 무한 경사를 만들면 안 된다.
+    assert max(peaks) < 10.0, peaks
+
+
+def test_zero_wavelength_is_refused_not_divided_by():
+    with pytest.raises(ValueError):
+        _alt(0.0)
+
+
+def test_none_falls_back_to_the_v0_constant():
+    a = _alt(None)
+    b = _alt(A1S.RELIEF_WAVE_V0_PROJECT_DERIVED_M)
+    assert np.allclose(a, b)

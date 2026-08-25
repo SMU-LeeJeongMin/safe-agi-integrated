@@ -814,7 +814,7 @@ def place_session_cluster(rng, lat, lon, target_m):
 
 
 def altitude_field(lat, lon, hz_lat, hz_lon, trail_lon0,
-                   base_alt_m=None, grade=None):
+                   base_alt_m=None, grade=None, relief_wave_m=None):
     """
     DEM 대체 고도장. 능선 종단경사 + 위험 POI 근방 급강하.
     → 절벽에 다가갈수록 slope_deg 가 커지는 지형을 만든다.
@@ -847,7 +847,14 @@ def altitude_field(lat, lon, hz_lat, hz_lon, trail_lon0,
         # ① 국소 경사 설계 상한 — 실측 최대를 넘지 않게 이득 적용분을 자른다
         g_eff = min(float(grade) * RELIEF_SLOPE_GAIN,
                     float(np.tan(np.radians(RELIEF_SLOPE_MAX_DEG))))
-        _wave = float(ctx.get("relief_wave_m") or RELIEF_WAVE_M)
+        # ⚠️ 파장은 **인자로 받는다.** 모듈 전역이나 ctx 를 함수 안에서 찾으면
+        #    호출부마다 다른 값이 새어 들고, 애초에 ctx 는 여기 없다
+        #    (14차에 내가 그렇게 넣었다가 NameError 로 죽었다 — clone 환경은
+        #     정박점이 없어 grade=None 경로만 타서 이 분기를 지나가지 않았다).
+        _wave = float(RELIEF_WAVE_V0_PROJECT_DERIVED_M
+                      if relief_wave_m is None else relief_wave_m)
+        if _wave <= 0:
+            raise ValueError(f"능선 기복 파장이 0 이하다: {_wave}")
         amp = g_eff * _wave / (2.0 * np.pi)
         # ② 고도 하한 — 기복 최저점 + 절벽 급강하가 RELIEF_MIN_ALT_M 아래로 못 가게
         amp = min(amp, max(b - CLIFF_DROP_M - RELIEF_MIN_ALT_M, 0.0))

@@ -615,7 +615,8 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                 f_base_alt, f_grade = None, None
 
             alt = A1S.altitude_field(lat, lon, f_hz_lat, f_hz_lon, f_lon0,
-                                     base_alt_m=f_base_alt, grade=f_grade)
+                                     base_alt_m=f_base_alt, grade=f_grade,
+                                     relief_wave_m=ctx.get("relief_wave_m"))
 
             # ── A1 공간 신호 ──
             _a1 = D.a1_spatial(
