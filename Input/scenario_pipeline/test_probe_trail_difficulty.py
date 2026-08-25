@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """프로브가 **아무거나 난이도라고 부르지 않는지** 지킨다."""
 import os, tempfile
+import pytest
 import probe_trail_difficulty as P
 
 
@@ -19,11 +20,15 @@ def _scan(path):
     return P._scan_one(open(path, "rb").read(), os.path.basename(path))
 
 
+def _scan_n(path, max_rows):
+    return P._scan_one(open(path, "rb").read(), os.path.basename(path), max_rows)
+
+
 def test_finds_a_real_grade_column():
     with tempfile.TemporaryDirectory() as d:
         _csv(d, "a.csv", "노선명,난이도\n" + "".join(
             f"코스{i},{'상중하'[i % 3]}\n" for i in range(30)))
-        good, _ = P.verdict([_scan(os.path.join(d, "a.csv"))])
+        good, _, un = P.verdict([_scan(os.path.join(d, "a.csv"))])
         assert good and good[0]["column"] == "난이도"
 
 
@@ -31,23 +36,23 @@ def test_an_id_column_is_not_a_grade():
     """결함 주입: '등급' 이 이름에 있지만 값이 전부 다른 식별자면 등급이 아니다."""
     with tempfile.TemporaryDirectory() as d:
         _csv(d, "b.csv", "코스등급코드\n" + "".join(f"{1000+i}\n" for i in range(30)))
-        g, i = P.verdict([_scan(os.path.join(d, "b.csv"))])
-        assert not g and not i, "고유값 30개짜리 식별자를 난이도라고 불렀다"
+        g, i, u = P.verdict([_scan(os.path.join(d, "b.csv"))])
+        assert not g and not i and not u, "고유값 30개짜리 식별자를 난이도라고 불렀다"
 
 
 def test_a_length_column_is_not_a_grade():
     with tempfile.TemporaryDirectory() as d:
         _csv(d, "c.csv", "길이\n" + "".join(f"{600+i*7}\n" for i in range(40)))
-        g, i = P.verdict([_scan(os.path.join(d, "c.csv"))])
-        assert not g and not i
+        g, i, u = P.verdict([_scan(os.path.join(d, "c.csv"))])
+        assert not g and not i and not u
 
 
 def test_too_few_rows_is_not_enough():
     """표본 3행으로 '등급을 찾았다' 고 말하면 안 된다."""
     with tempfile.TemporaryDirectory() as d:
         _csv(d, "d.csv", "난이도\n상\n중\n하\n")
-        g, i = P.verdict([_scan(os.path.join(d, "d.csv"))])
-        assert not g and not i, "표본 3행으로 등급을 찾았다고 말했다"
+        g, i, u = P.verdict([_scan(os.path.join(d, "d.csv"))])
+        assert not g and not i and not u, "표본 3행으로 등급을 찾았다고 말했다"
 
 
 def test_cp949_file_is_read_not_skipped():
@@ -132,10 +137,12 @@ def test_a_column_whose_name_says_nothing_is_still_measured():
     with tempfile.TemporaryDirectory() as d:
         _csv(d, "t.csv", "PMNTN_SN,ZZZ_UNKNOWN\n" + "".join(
             f"{i},{(i % 3) + 1}\n" for i in range(30)))
-        good, _ = P.verdict([_scan(os.path.join(d, "t.csv"))])
-        cols = [g["column"] for g in good]
+        good, _, un = P.verdict([_scan(os.path.join(d, "t.csv"))])
+        cols = [g["column"] for g in good + un]
         assert "ZZZ_UNKNOWN" in cols, (
-            f"이름이 아무 말도 안 하는 등급 컬럼을 놓쳤다: {cols}")
+            f"이름이 아무 말도 안 하는 범주형 컬럼을 재지도 않았다: {cols}")
+        # 다만 '등급을 찾았다' 고 **올리지는** 않는다 — 값만으로는 ID 와 구별 못 한다.
+        assert "ZZZ_UNKNOWN" not in [g["column"] for g in good]
 
 
 def test_a_continuous_index_is_not_called_a_grade():
@@ -148,7 +155,7 @@ def test_a_continuous_index_is_not_called_a_grade():
         vals = ["2.15", "2.5", "2.88", "1.61", "2.33", "1.42"]
         _csv(d, "np.csv", "난이도\n" + "".join(
             f"{vals[i % 6]}\n" for i in range(60)))
-        good, idxs = P.verdict([_scan(os.path.join(d, "np.csv"))])
+        good, idxs, un = P.verdict([_scan(os.path.join(d, "np.csv"))])
         assert not good, "연속 지수를 등급이라고 불렀다"
         assert idxs and idxs[0]["column"] == "난이도", "지수를 버리지도 않는다"
 
@@ -157,7 +164,7 @@ def test_integer_levels_are_grades():
     """1·2·3 처럼 단계로 떨어지면 등급이다."""
     with tempfile.TemporaryDirectory() as d:
         _csv(d, "g.csv", "난이도\n" + "".join(f"{(i % 3) + 1}\n" for i in range(30)))
-        good, _ = P.verdict([_scan(os.path.join(d, "g.csv"))])
+        good, _, un = P.verdict([_scan(os.path.join(d, "g.csv"))])
         assert good and good[0]["column"] == "난이도"
 
 
@@ -190,5 +197,66 @@ def test_display_truncation_does_not_decide():
         r = _scan(os.path.join(d, "id.csv"))
         assert len(r["distribution"]["코드"]) <= 12, "표시는 잘려 있어야 한다"
         assert r["n_unique"]["코드"] == 40, "판정용 사실은 잘리면 안 된다"
-        g, i = P.verdict([r])
-        assert not g and not i
+        g, i, u = P.verdict([r])
+        assert not g and not i and not u
+
+
+# ══════════════════════════════════════════════════════════
+#  실물 2차가 가르쳐 준 것
+# ══════════════════════════════════════════════════════════
+def test_id_and_flag_columns_are_not_promoted_to_grades():
+    """결함 주입: `구분` `일련번호` `시작점_ID` `사용여부` — 전부 작은 정수 범주다.
+
+    실물에서 이 8개가 통째로 "🟢 등급을 찾았습니다" 로 올라갔다. 8건 중 8건 오탐.
+    **값만으로는 ID 와 등급을 구별할 수 없다.**
+    """
+    with tempfile.TemporaryDirectory() as d:
+        _csv(d, "np.csv", "일련번호,사용여부,코스ID,난이도\n" + "".join(
+            f"{(i % 8) + 1},1,{(i % 4) + 10},{(i % 3) + 1}\n" for i in range(60)))
+        good, _, un = P.verdict([_scan(os.path.join(d, "np.csv"))])
+        assert [g["column"] for g in good] == ["난이도"], (
+            f"등급으로 올린 것: {[g['column'] for g in good]}")
+        # 버리지는 않는다 — 사람이 볼 수 있게 남긴다.
+        assert {"일련번호", "사용여부"} <= {u["column"] for u in un}
+
+
+def test_dbf_is_read_as_cp949():
+    """국내 공공 shapefile 의 dbf 는 cp949 다.
+
+    utf-8 로 읽었더니 `PMNTN_DFFL` 값이 `����=3941, �߰�=59` 로 나왔다 —
+    고유값은 세어졌지만 사람이 무엇인지 알 수 없다.
+    """
+    shapefile = pytest.importorskip("shapefile")
+    with tempfile.TemporaryDirectory() as d:
+        base = os.path.join(d, "t")
+        w = shapefile.Writer(base, shapeType=shapefile.NULL, encoding="cp949")
+        w.field("PMNTN_DFFL", "C", size=20)
+        for i in range(30):
+            w.null()
+            w.record(["쉬움", "중간", "어려움"][i % 3])
+        w.close()
+        r = P.scan_dbf(open(base + ".dbf", "rb").read(), "t.dbf")
+        vals = set(r["distribution"]["PMNTN_DFFL"])
+        assert vals == {"쉬움", "중간", "어려움"}, f"cp949 로 읽지 못했다: {vals}"
+
+
+def test_a_truncated_sample_says_so():
+    """표본이 잘렸는데 말하지 않으면 '전량 이렇다' 로 읽힌다."""
+    with tempfile.TemporaryDirectory() as d:
+        _csv(d, "big.csv", "a,b\n" + "".join(f"{i},{i%3}\n" for i in range(50)))
+        r = _scan_n(os.path.join(d, "big.csv"), 10)
+        assert r["truncated"] is True and r["rows_scanned"] <= 11
+        r2 = _scan_n(os.path.join(d, "big.csv"), 500)
+        assert r2["truncated"] is False
+
+
+def test_join_coverage_reports_whether_our_mountain_is_there():
+    """난이도가 있어도 **대상 산이 없으면** 정박점이 안 된다."""
+    with tempfile.TemporaryDirectory() as d:
+        _csv(d, "j.csv", "MNTN_NM,PMNTN_DFFL\n" + "".join(
+            f"{'북한산' if i % 2 else '설악산'},{'쉬움' if i % 3 else '중간'}\n"
+            for i in range(40)))
+        reports = [_scan(os.path.join(d, "j.csv"))]
+        cov = P.join_coverage(reports, "북한산")
+        assert cov and cov[0]["has_target"] is True
+        assert P.join_coverage(reports, "청계산")[0]["has_target"] is False

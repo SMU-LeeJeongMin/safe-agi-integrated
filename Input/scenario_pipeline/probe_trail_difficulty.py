@@ -60,7 +60,7 @@ def _decode(raw):
     return raw.decode("utf-8", errors="replace"), "utf-8(replace)"
 
 
-def _report(label, enc, n, header, hits, dist):
+def _report(label, enc, n, header, hits, dist, truncated=False):
     """표시용으로 자른 분포와 **판정용 사실**을 나눠서 담는다.
 
     ⚠️ 처음에는 분포를 상위 12개로 자른 뒤 **그것으로 판정**했다. 그래서
@@ -69,6 +69,7 @@ def _report(label, enc, n, header, hits, dist):
        판정은 `n_unique` 를 본다.
     """
     return {"path": label, "encoding": enc, "rows_scanned": n,
+            "truncated": bool(truncated),
             "columns": header, "candidates": hits,
             "n_unique": {h: len(v) for h, v in dist.items()},
             "n_values": {h: sum(v.values()) for h, v in dist.items()},
@@ -112,10 +113,11 @@ def scan_bytes(raw, label, max_rows=4000):
     hits = [h for h in header if any(k in h.lower() or k in h for k in NAME_HINTS)]
     # **전 컬럼**의 값 분포를 센다. 개인정보 후보는 없다(등산로 속성 데이터).
     dist = {h: {} for h in header}
-    n = 0
+    n, truncated = 0, False
     for row in rd:
         n += 1
         if n > max_rows:
+            truncated = True
             break
         for i, h in enumerate(header):
             if i < len(row):
@@ -124,7 +126,7 @@ def scan_bytes(raw, label, max_rows=4000):
                     d = dist[h]
                     if len(d) <= MAX_LEVELS * 4:      # 자유값 컬럼은 일찍 포기
                         d[v] = d.get(v, 0) + 1
-    return _report(label, enc, n, header, hits, dist)
+    return _report(label, enc, n, header, hits, dist, truncated)
 
 
 def scan_dbf(raw, label, max_rows=4000):
@@ -133,16 +135,34 @@ def scan_dbf(raw, label, max_rows=4000):
         import shapefile
     except ImportError:
         return {"path": label, "error": "pyshp 미설치 — pip install pyshp"}
+    # ⚠️ 국내 공공 shapefile 의 dbf 는 cp949 다. utf-8 로 읽으면 값이
+    #    `����` 로 나오고, 그 상태로 "고유값 2" 라고 세면 사람이 무엇인지
+    #    알 수 없다. 실제로 PMNTN_DFFL 이 그렇게 나왔다.
+    r = header = None
+    for enc in ("cp949", "euc-kr", "utf-8"):
+        try:
+            rr = shapefile.Reader(dbf=io.BytesIO(raw), encoding=enc,
+                                  encodingErrors="strict")
+            _ = rr.record(0) if len(rr) else None
+            r, used_enc = rr, enc
+            break
+        except Exception:
+            continue
+    if r is None:
+        try:
+            r, used_enc = shapefile.Reader(dbf=io.BytesIO(raw), encoding="utf-8",
+                                           encodingErrors="replace"), "utf-8(replace)"
+        except Exception as e:
+            return {"path": label, "error": f"{type(e).__name__}: {e}"}
     try:
-        r = shapefile.Reader(dbf=io.BytesIO(raw), encoding="utf-8",
-                             encodingErrors="replace")
         header = [f[0] for f in r.fields[1:]]
         hits = [h for h in header if any(k in h.lower() or k in h for k in NAME_HINTS)]
         dist = {h: {} for h in header}
-        n = 0
+        n, truncated = 0, False
         for rec in r.iterRecords():
             n += 1
             if n > max_rows:
+                truncated = True
                 break
             for i, h in enumerate(header):
                 v = str(rec[i]).strip() if i < len(rec) else ""
@@ -150,19 +170,19 @@ def scan_dbf(raw, label, max_rows=4000):
                     dist[h][v] = dist[h].get(v, 0) + 1
     except Exception as e:                    # 못 읽었으면 못 읽었다고 말한다
         return {"path": label, "error": f"{type(e).__name__}: {e}"}
-    return _report(label, "dbf", n, header, hits, dist)
+    return _report(label, f"dbf/{used_enc}", n, header, hits, dist, truncated)
 
 
-def _scan_one(raw, label):
+def _scan_one(raw, label, max_rows=4000):
     low = label.lower()
     if low.endswith(".dbf"):
-        return scan_dbf(raw, label)
+        return scan_dbf(raw, label, max_rows)
     if low.endswith((".csv", ".tsv")) or _looks_like_delimited(raw):
-        return scan_bytes(raw, label)
+        return scan_bytes(raw, label, max_rows)
     return None
 
 
-def collect(src):
+def collect(src, max_rows=4000):
     """`--src` 아래 전부. zip 은 풀지 않고 그대로 읽는다.
 
     반환: (리포트들, 못 읽은 것들)
@@ -186,7 +206,7 @@ def collect(src):
                                     or "." not in os.path.basename(nm)):
                                 continue
                             raw = z.read(info)
-                            r = _scan_one(raw, inner)
+                            r = _scan_one(raw, inner, max_rows)
                             (reports if r else skipped).append(r or inner)
                 except Exception as e:
                     skipped.append(f"{rel} ({type(e).__name__}: {e})")
@@ -199,7 +219,7 @@ def collect(src):
             except Exception as e:
                 skipped.append(f"{rel} ({e})")
                 continue
-            r = _scan_one(raw, rel)
+            r = _scan_one(raw, rel, max_rows)
             (reports if r else skipped).append(r or rel)
     return reports, skipped
 
@@ -236,9 +256,25 @@ def _classify(values, n_unique=None, n_values=None):
     return "index"                          # 2.15 · 2.88 — 연속 난이도 지수
 
 
+def _name_says_difficulty(col):
+    c = str(col).lower()
+    return any(k in c or k in str(col) for k in NAME_HINTS)
+
+
 def verdict(reports):
-    """난이도 **등급** 으로 쓸 수 있는 컬럼. 지수는 따로 돌려준다."""
-    grades, indices = [], []
+    """세 묶음으로 돌려준다 — (등급 후보, 연속 지수, 이름이 말 안 하는 범주형).
+
+    ⚠️ **값만으로는 ID 와 등급을 구별할 수 없다.** `구분` `일련번호` `시작점_ID`
+       `사용여부` 는 전부 작은 정수 범주다. 처음에는 그것들을 "🟢 등급을
+       찾았습니다" 로 올렸다 — 8건 중 8건이 오탐이었다.
+
+       그렇다고 이름으로 후보를 좁히면 `PMNTN_DFFL` 을 통째로 넘긴다(그것도
+       한 번 했다). 그래서 **재는 것과 고르는 것을 나눈다.**
+         · 전 컬럼을 잰다 (측정)
+         · 등급 후보로 **올리는 것**은 이름이 난이도를 가리킬 때만 (선별)
+         · 이름이 아무 말 안 하는 범주형은 버리지 않고 따로 내놓는다 (사람 몫)
+    """
+    grades, indices, unnamed = [], [], []
     for r in reports:
         for h, d in (r.get("distribution") or {}).items():
             kind = _classify(d, (r.get("n_unique") or {}).get(h),
@@ -246,23 +282,52 @@ def verdict(reports):
             if kind is None:
                 continue
             item = {"file": os.path.basename(str(r["path"])), "column": h,
-                    "values": d}
-            (grades if kind == "grade" else indices).append(item)
-    # 이름이 난이도를 가리키는 것을 앞에 세운다 — 사람이 읽는 순서일 뿐이다.
-    key = lambda it: 0 if any(k in it["column"].lower() or k in it["column"]
-                              for k in NAME_HINTS) else 1
-    return sorted(grades, key=key), sorted(indices, key=key)
+                    "values": d, "n_unique": (r.get("n_unique") or {}).get(h),
+                    "truncated": r.get("truncated", False)}
+            if kind == "index":
+                indices.append(item)
+            elif _name_says_difficulty(h):
+                grades.append(item)
+            else:
+                unnamed.append(item)
+    return grades, indices, unnamed
+
+
+def join_coverage(reports, mountain=None):
+    """등급 컬럼이 있는 표가 **우리 산을 담고 있는가.**
+
+    난이도가 있어도 대상 산이 없으면 정박점이 안 된다.
+    """
+    out = []
+    for r in reports:
+        cols = r.get("columns") or []
+        mcol = next((c for c in cols
+                     if "MNTN_NM" in str(c).upper() or "산명" in str(c)
+                     or "공원명" in str(c)), None)
+        if not mcol:
+            continue
+        d = (r.get("distribution") or {}).get(mcol) or {}
+        out.append({"file": os.path.basename(str(r["path"])), "column": mcol,
+                    "n_unique": (r.get("n_unique") or {}).get(mcol),
+                    "top": d,
+                    "has_target": bool(mountain) and any(
+                        mountain in str(k) for k in d)})
+    return out
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True, help="데이터가 있는 폴더 (재귀 · zip 포함)")
     ap.add_argument("--out", default=None, help="결과 JSON 경로")
+    ap.add_argument("--mountain", default="북한산",
+                    help="이 산이 표에 있는지 함께 본다")
+    ap.add_argument("--max-rows", type=int, default=4000,
+                    help="표당 훑을 행 수 (0 = 전량)")
     a = ap.parse_args()
     if not os.path.isdir(a.src):
         raise SystemExit(f"폴더가 아닙니다: {a.src}")
 
-    reports, skipped = collect(a.src)
+    reports, skipped = collect(a.src, a.max_rows or 10**9)
     if not reports and not skipped:
         raise SystemExit(f"파일을 하나도 찾지 못했습니다: {a.src}")
     if not reports:
@@ -287,7 +352,7 @@ def main():
         print()
 
     unread = [r["path"] for r in reports if r.get("error")]
-    good, idxs = verdict(reports)
+    good, idxs, unnamed = verdict(reports)
     print("=" * 60)
     if good:
         print("🟢 난이도 **등급** 으로 쓸 수 있는 컬럼을 찾았습니다:")
@@ -295,6 +360,14 @@ def main():
             print(f"   {g['file']} → {g['column']}  {g['values']}")
         print("\n→ F4_trail_difficulty 를 PROJECT_DERIVED → OFFICIAL_DERIVED 로")
         print("  올릴 수 있습니다. 등산로 식별자로 GPX 링크와 접합이 되는지가 남습니다.")
+    if unnamed:
+        print(f"\n⬜ 이름이 난이도를 말하지 않는 범주형 컬럼 {len(unnamed)}개 — "
+              "**값만으로는 ID 와 등급을 구별할 수 없습니다.** 사람이 볼 몫입니다:")
+        for g in unnamed[:12]:
+            head = ", ".join(f"{k}={v}" for k, v in list(g["values"].items())[:5])
+            print(f"   {g['file']} → {g['column']}  고유값 {g['n_unique']}  {head}")
+        if len(unnamed) > 12:
+            print(f"   … 외 {len(unnamed) - 12}개 (out JSON 에 전부 있습니다)")
     if idxs:
         print("\n🟡 연속 **난이도 지수** (등급이 아니라 계산된 값):")
         for g in idxs:
@@ -307,6 +380,21 @@ def main():
         print("   → '찾아봤고 없다' 를 external_sources 에 기각으로 등재하십시오.")
         print("   F4_trail_difficulty 는 PROJECT_DERIVED 로 남습니다 —")
         print("   경사는 실측이고 1~4 경계만 규격입니다. 근거없음이 아닙니다.")
+    cov = join_coverage(reports, a.mountain)
+    if cov:
+        print("\n■ 산 이름 컬럼 — 난이도가 있어도 **대상 산이 없으면** 정박점이 안 된다")
+        for c in cov:
+            mark = ""
+            if a.mountain:
+                mark = ("  ✅ " + a.mountain) if c["has_target"] else \
+                       f"  ⚠️ 표본에 {a.mountain} 없음"
+            print(f"   {c['file']} → {c['column']}  고유값 {c['n_unique']}{mark}")
+    trunc = [r["path"] for r in reports if r.get("truncated")]
+    if trunc:
+        print(f"\n⚠️ 표본이 잘린 표 {len(trunc)}개 — 위 분포는 앞부분만입니다. "
+              "전량을 보려면 --max-rows 를 올리십시오:")
+        for t in trunc[:5]:
+            print(f"   · {t}")
     if unread or skipped:
         print(f"\n⚠️ 조사하지 못한 것 {len(unread) + len(skipped)}건 — "
               "'없다' 의 범위가 여기까지는 아닙니다:")
@@ -317,6 +405,7 @@ def main():
         os.makedirs(os.path.dirname(os.path.abspath(a.out)) or ".", exist_ok=True)
         with open(a.out, "w", encoding="utf-8") as f:
             json.dump({"reports": reports, "usable": good, "indices": idxs,
+                       "unnamed_categorical": unnamed, "join_coverage": cov,
                        "skipped": [str(s_) for s_ in skipped]},
                       f, ensure_ascii=False, indent=1)
         print(f"\nwrote data → {a.out}")
