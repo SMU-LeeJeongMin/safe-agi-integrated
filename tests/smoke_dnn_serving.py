@@ -80,7 +80,8 @@ def check_artifacts() -> None:
         engine = engine_bridge._engine(sid)
         assert engine.version == "dnn-v1", f"{sid}: 엔진 버전 {engine.version}"
         n = len(engine.feature_columns)
-        assert n == 102, f"{sid}: feature_columns {n}종 (기대 102)"
+        # [14차] X 149종 = dynamic 26×5 + context 14(__last) + window_size 원핫 5
+        assert n == 149, f"{sid}: feature_columns {n}종 (기대 149 — 14차 규약)"
         print(f"[artifacts] {sid}: {s}_dnn_v1.pt + {s}_scaler.joblib + "
               f"{s}_feature_columns.json 정상 경로 로드 (피처 {n}종, "
               f"클래스 {list(engine.classes)})")
@@ -103,8 +104,21 @@ def run_rule_only() -> None:
     print("\n롤백 스위치(rule 모드) 검증 통과 — 기존 규칙 경로 그대로 동작")
 
 
+def check_f4_action_mapping() -> None:
+    """engine_bridge._F4_ACTION_LABELS가 정본의 (code, action) 실측쌍과 일치하는지"""
+    labels = trainset.minute_labels_frame("F4")
+    pairs = labels[["y_f4_action_code", "y_f4_action"]].dropna().drop_duplicates()
+    assert len(pairs), "F4 라벨 쌍 없음"
+    for _, row in pairs.iterrows():
+        code, action = int(row["y_f4_action_code"]), str(row["y_f4_action"])
+        assert engine_bridge._F4_ACTION_LABELS.get(code) == action, \
+            f"F4 매핑 불일치: code {code} → 정본 {action!r}, 코드 {engine_bridge._F4_ACTION_LABELS.get(code)!r}"
+    print(f"[F4] 액션 코드 매핑 정본 대조 통과: {engine_bridge._F4_ACTION_LABELS}")
+
+
 def run_compare() -> None:
     check_artifacts()
+    check_f4_action_mapping()
     print()
     rows_fmt = "{:<4} {:>7} {:>9} {:>28} {:>28} {:>8} {:>9} {:>10}"
     print(rows_fmt.format("SID", "session", "windows", "rule level 분포",
@@ -130,6 +144,15 @@ def run_compare() -> None:
         sources = Counter((item.get("risk") or {}).get("source") for item in seq_dnn)
         fallback = sources.get("rule_fallback", 0)
         assert sources.get("dnn_v1", 0) > 0, f"{sid}: dnn 모드인데 dnn_v1 항목 0건 ({dict(sources)})"
+
+        if sid == "F4":
+            # F4 특례: 분류 헤드 = 액션 코드, 라벨은 규칙 경로와 같은 액션 어휘
+            for i, item in enumerate(seq_dnn):
+                risk = item.get("risk") or {}
+                if risk.get("source") != "dnn_v1":
+                    continue
+                assert risk.get("label") == engine_bridge._F4_ACTION_LABELS.get(risk.get("level")), \
+                    f"F4 window {i}: level {risk.get('level')} ↔ label {risk.get('label')!r} 불일치"
 
         lv_rule = Counter((item.get("risk") or {}).get("level") for item in seq_rule)
         lv_dnn = Counter((item.get("risk") or {}).get("level") for item in seq_dnn)

@@ -170,6 +170,13 @@ def _scenario_reg_cols(scenario: str) -> tuple[str, ...]:
 # trainset을 import하면 순환이 생겨 값 복사, 동치는 smoke_dnn_serving이 검사)
 _RISK_LABEL_TO_LEVEL = {"정상": 0, "주의": 1, "경고": 2, "위험": 3}
 
+# F4 서빙 특례: F4의 등급 체계는 위험 4등급이 아니라 코스 추천 액션 코드다.
+# 임계 매핑을 쓰면 라벨 어휘가 바뀌므로(0% 일치 실측), F4만 분류 헤드 출력을
+# 액션 코드로 그대로 쓰고 기존 규칙 경로와 같은 라벨 체계로 조립한다.
+# 코드↔문자열 대응은 정본 train_ready.csv의 (y_f4_action_code, y_f4_action)
+# 실측쌍과 일치해야 하며, smoke_dnn_serving이 대조한다.
+_F4_ACTION_LABELS = {0: "유지", 1: "완화 코스 추천", 2: "하산 코스 추천"}
+
 
 @st.cache_data(show_spinner="DNN 엔진이 세션 DTO-5를 추론하는 중", max_entries=64)
 def dto5_sequence_from_windows(scenario: str, windows: pd.DataFrame,
@@ -181,6 +188,7 @@ def dto5_sequence_from_windows(scenario: str, windows: pd.DataFrame,
     동일하고, risk 블록의 값과 "source" 표기만 바뀐다.
       - e1/e2: 엔진 회귀 출력(Sigmoid, 0~1 보장), representative = max(e1, e2)
       - level/label: Model.dto5.risk_level (v1.5 임계 0.50/0.65/0.85) 재사용
+      - F4 특례: 분류 헤드 출력을 액션 코드(0~2)로 그대로 사용 (임계 매핑 미적용)
       - F1 규칙 게이트(rule e1 ≥ 0.85 → '위험')는 dnn_engine 판정 그대로 신뢰
       - 분류 헤드의 등급이 임계 매핑과 다르면 세어서 로그 1줄 (DTO-5 미반영)
       - fatigue 상태와 알림 발화는 rule_sequence 값 유지 — DNN에 피로 헤드가 없고,
@@ -215,9 +223,16 @@ def dto5_sequence_from_windows(scenario: str, windows: pd.DataFrame,
             pred = engine.predict(row.to_dict())
             e1, e2 = round(float(pred["e1"]), 4), round(float(pred["e2"]), 4)
             representative = round(max(e1, e2), 4)
-            level, label = dto5_risk_level(representative)
-            if pred.get("rule_override"):
-                level, label = 3, "위험"
+            if sid == "F4":
+                # F4 특례: 분류 헤드 출력이 곧 액션 코드(0~2) — 위험 4등급
+                # 임계 매핑을 쓰지 않고 규칙 경로와 같은 라벨 체계로 조립
+                head = pred.get("risk_level")
+                level = int(head.item() if hasattr(head, "item") else head)
+                label = _F4_ACTION_LABELS.get(level, str(level))
+            else:
+                level, label = dto5_risk_level(representative)
+                if pred.get("rule_override"):
+                    level, label = 3, "위험"
             if "scores" in risk:
                 # 통합 투영 구조 (F2/F3/F4/A1/A5): 엔진이 낸 점수만 교체하고
                 # 엔진에 없는 점수 컬럼(예: A1의 y_a2)은 라벨 값을 유지한다
@@ -235,8 +250,9 @@ def dto5_sequence_from_windows(scenario: str, windows: pd.DataFrame,
             risk["level"] = level
             risk["label"] = label
             risk["source"] = "dnn_v1"
-            head = pred.get("risk_level")
-            if not pred.get("rule_override"):
+            # 분류 헤드 vs 임계 매핑 대조 (F4는 헤드가 곧 level이라 대조 무의미)
+            if sid != "F4" and not pred.get("rule_override"):
+                head = pred.get("risk_level")
                 head_level = (_RISK_LABEL_TO_LEVEL.get(head) if isinstance(head, str)
                               else (int(head) if head is not None else None))
                 if head_level is not None and head_level != level:
