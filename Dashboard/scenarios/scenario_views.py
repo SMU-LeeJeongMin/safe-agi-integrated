@@ -849,7 +849,7 @@ F4_VIEW = ScenarioView(
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
     # remaining_dist_m도 anchor_map에서 descent_ref(실측 들머리)에 기댐 —
     #   F3과 같은 기준점이므로 같은 앵커를 씀
-    map_target=MapTarget(label="코스 목표 지점 (실측 들머리)", radius_column="remaining_dist_m",
+    map_target=MapTarget(label="코스 목표 지점", radius_column="remaining_dist_m",
                          anchor_kind="trailhead", anchor_match="nearest"),
 )
 
@@ -1220,10 +1220,14 @@ A2_VIEW = ScenarioView(
         3: ("Model Explanation Panel", "구역 점수와 종합 점수, 경고 판정 근거를 보여주는 panel"),
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
-    # 출몰 POI는 build_anchor_poi_db.py가 cate_cd 700930으로 정박한 실측 좌표라
-    #   거리 대조로 지점을 특정할 수 있음 (없으면 원 표시로 내려감)
-    map_target=MapTarget(label="야생동물 출몰 지점", radius_column="dist_to_sighting_m",
-                         anchor_kind="sighting"),
+    # 지점 대조를 하지 않음 — dist_to_sighting_m 이 실측 POI 기준이 아님.
+    #   a2_params 주석은 "POI 700930 실측으로 정박했다"고 적고 있으나,
+    #   실제 신호를 만드는 scenario_synth._session_sighting 은 세션 경로 주변에
+    #   무작위로 한 점을 놓고 그 거리를 씀 ("⚠️ 출몰 데이터 확보 전 대체 정박점").
+    #   그 거리를 실측 POI와 대조하면 우연히 맞은 엉뚱한 지점을 찍게 되므로
+    #   반경 원으로만 표기함. 신호가 실측 POI 기준으로 바뀌면
+    #   anchor_kind="sighting" 한 줄로 켜짐 (_geo_anchors 는 이미 대응)
+    map_target=MapTarget(label="야생동물 출몰 지점", radius_column="dist_to_sighting_m"),
 )
 
 
@@ -1933,7 +1937,7 @@ F3_VIEW = ScenarioView(
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
     # descent_dist_m의 기준점이 곧 실측 들머리 POI(cate_cd 100000)임.
     #   등산로를 따라 잰 거리라 직선거리 대조로는 일치하지 않으므로 최근접으로 찍음
-    map_target=MapTarget(label="하산 완료 지점 (실측 들머리)", radius_column="descent_dist_m",
+    map_target=MapTarget(label="하산 완료 지점", radius_column="descent_dist_m",
                          anchor_kind="trailhead", anchor_match="nearest"),
 )
 

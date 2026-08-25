@@ -1334,8 +1334,10 @@ def _geo_anchors(kind: str) -> list[dict[str, Any]]:
                     for r in rows]
         if kind == "cluster":
             data = _load("accident_cluster_anchor.json") or {}
+            # DBSCAN 클러스터 중심은 고유 이름이 있는 장소가 아님 —
+            #   이름을 비워 두면 범례가 대상 명칭만 적어 같은 말이 겹치지 않음
             return [{"lat": float(r["center_lat"]), "lon": float(r["center_lon"]),
-                     "name": "사고 다발 구역 중심"}
+                     "name": ""}
                     for r in data.get("joint", [])
                     if r.get("center_lat") is not None]
         if kind == "sighting":
@@ -1359,6 +1361,18 @@ def _geo_anchors(kind: str) -> list[dict[str, Any]]:
     except Exception:
         return []
     return []
+
+
+def _anchor_caption(label: str, name: str) -> str:
+    """대상 명칭에 앵커 지점 이름을 덧붙임. 이름이 없거나 명칭과 겹치면 생략
+
+    클러스터 중심처럼 고유 이름이 없는 앵커에서 "과거 사고 다발 지점
+    사고 다발 구역 중심" 처럼 같은 말이 두 번 적히던 것을 막음
+    """
+    name = (name or "").strip()
+    if not name or name in label or label in name:
+        return label
+    return f"{label} {name}"
 
 
 def _resolve_anchor_point(kind: str, user_lat: float, user_lon: float,
@@ -1576,7 +1590,7 @@ def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_
                 {"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"},
                 {"lat": resolved["lat"], "lon": resolved["lon"], "label": "",
                  "kind": "hazard", "marker": "▲", "color": [200, 62, 62, 235],
-                 "tooltip": (f"{target.label} — {resolved['name']}, "
+                 "tooltip": (f"{_anchor_caption(target.label, resolved['name'])}, "
                              f"등산로 거리 {distance:,.0f} m "
                              f"(직선 {resolved['straight_m']:,.0f} m)")},
             ],
@@ -1584,7 +1598,8 @@ def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_
             legend=[
                 ("dot-blue", "현재 위치"),
                 ("icon:#c83e3e:▲",
-                 f"{target.label} {resolved['name']} (등산로 {distance:,.0f} m, 실측 POI)"),
+                 f"{_anchor_caption(target.label, resolved['name'])} "
+                 f"(등산로 {distance:,.0f} m, 실측 POI)"),
             ],
         )
         return
@@ -1604,13 +1619,15 @@ def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_
                 {"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"},
                 {"lat": resolved["lat"], "lon": resolved["lon"], "label": "",
                  "kind": "hazard", "marker": "▲", "color": [200, 62, 62, 235],
-                 "tooltip": (f"{target.label} — {resolved['name']}, "
+                 "tooltip": (f"{_anchor_caption(target.label, resolved['name'])}, "
                              f"{distance:,.0f} m (대조 오차 {resolved['gap_m']:,.0f} m)")},
             ],
             zoom=zoom_for_radius(user_lat, distance),
             legend=[
                 ("dot-blue", "현재 위치"),
-                ("icon:#c83e3e:▲", f"{target.label} {resolved['name']} ({distance:,.0f} m, 실측 앵커)"),
+                ("icon:#c83e3e:▲",
+                 f"{_anchor_caption(target.label, resolved['name'])} "
+                 f"({distance:,.0f} m, 실측 앵커)"),
             ],
         )
         return
