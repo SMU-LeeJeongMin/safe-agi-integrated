@@ -307,9 +307,23 @@ def test_polyline_is_oriented_by_measured_trailhead(tmp_path):
               ensure_ascii=False)
     BTN.build("테스트산", str(d), str(d))
     tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
-    assert tn["orientation"] == "reversed", (
-        "정상에서 시작하는 트랙인데 뒤집지 않았습니다 — "
-        "descent_dist 가 거꾸로 계산됩니다.")
+    # ⚠️ [14차] 종전에는 `orientation == "reversed"` 를 봤다. 그 기대는
+    #    **폴리라인 방향이 파일 순서를 따른다**는 전제 위에 있었다.
+    #    `order_links` 가 노드 인접으로 경로를 복원한 뒤로 파일 순서는 방향을
+    #    정하지 않는다 — 라벨이 kept 든 reversed 든 상관없다.
+    #    지켜야 할 것은 **결과**다: index 0 이 들머리 쪽이어야 한다.
+    import math as _m
+    _lat, _lon = tn["lat"], tn["lon"]
+
+    def _gap(i):
+        dy = (last["lat"] - _lat[i]) * 111_320.0
+        dx = ((last["lon"] - _lon[i]) * 111_320.0
+              * _m.cos(_m.radians(_lat[i])))
+        return _m.hypot(dx, dy)
+
+    assert _gap(0) < _gap(len(_lat) - 1), (
+        f"index 0 이 들머리 쪽이 아닙니다 (0번 {_gap(0):.0f}m vs "
+        f"끝 {_gap(len(_lat) - 1):.0f}m) — descent_dist 가 거꾸로 계산됩니다.")
     assert tn["orientation_origin"].startswith("MEASURED"), tn["orientation_origin"]
     # index 0 이 실제 들머리에 가까운가
     assert abs(tn["lat"][0] - last["lat"]) < 1e-6
@@ -324,7 +338,11 @@ def test_orientation_without_trailhead_says_it_is_a_proxy(tmp_path):
     _reversed_gpx(str(d / "trail_gpx_테스트산.json"))
     BTN.build("테스트산", str(d), str(d))
     tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
-    assert tn["orientation"] == "reversed"      # 고도로도 같은 결론
+    # 라벨이 아니라 **결과**를 본다 — index 0 이 더 낮아야 한다(들머리 쪽).
+    _alt = [a for a in tn["altitude_m"] if a is not None]
+    assert _alt[0] < _alt[-1], (
+        f"index 0 이 더 높습니다 ({_alt[0]:.0f}m vs {_alt[-1]:.0f}m) — "
+        "고도 대리 판정이 거꾸로입니다.")
     assert tn["orientation_origin"].startswith("PLACEHOLDER"), (
         "근거가 고도 대리인데 MEASURED 라고 말합니다.")
 

@@ -104,7 +104,7 @@ def order_links(links):
         return seen_n, seen_l
 
     comps, visited = [], set()
-    for n0 in adj:
+    for n0 in sorted(adj, key=lambda x: (str(type(x)), str(x))):
         if n0 in visited:
             continue
         nodes_c, links_c = component(n0)
@@ -130,7 +130,10 @@ def order_links(links):
         far = max(dist, key=lambda k: dist[k])
         return far, prev_l, prev_n
 
-    a, _, _ = farthest(next(iter(keep_nodes)))
+    # ⚠️ 재현성 — 집합 순회 순서에 기대지 않는다. 시작 노드를 **정렬해서**
+    #    고른다. 여기가 흔들리면 폴리라인 방향이 실행마다 달라지고,
+    #    이 저장소가 11차부터 지켜 온 '바이트 동일 재현' 이 깨진다.
+    a, _, _ = farthest(min(keep_nodes, key=lambda x: (str(type(x)), str(x))))
     b, prev_l, prev_n = farthest(a)
     path, cur = [], b
     while cur in prev_l:

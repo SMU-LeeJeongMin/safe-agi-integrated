@@ -363,3 +363,32 @@ def test_ordering_does_not_invent_length():
     assert sum(l["length_m"] for l in out) == 1200.0
     assert len({(min(l["start_node_id"], l["end_node_id"]),
                  max(l["start_node_id"], l["end_node_id"])) for l in out}) == 12
+
+
+def test_ordering_is_deterministic():
+    """같은 입력이면 **바이트까지** 같은 순서가 나와야 한다.
+
+    ⚠️ 집합 순회 순서에 기대면 폴리라인 방향이 실행마다 달라지고,
+       11차부터 지켜 온 '바이트 동일 재현' 이 깨진다.
+    """
+    import random
+    links = [{"start_node_id": i, "end_node_id": i + 1, "length_m": 100.0}
+             for i in range(30)]
+    random.Random(3).shuffle(links)
+    a = _chain(BTN.order_links([dict(l) for l in links])[0])
+    b = _chain(BTN.order_links([dict(l) for l in links])[0])
+    assert a == b
+
+
+def test_ordering_start_does_not_depend_on_input_order():
+    """입력 순서를 섞어도 **같은 폴리라인**이 나와야 한다(방향 포함)."""
+    import random
+    base = [{"start_node_id": i, "end_node_id": i + 1, "length_m": 100.0}
+            for i in range(30)]
+    outs = []
+    for seed in (0, 1, 2, 3):
+        ls = [dict(l) for l in base]
+        random.Random(seed).shuffle(ls)
+        outs.append(_chain(BTN.order_links(ls)[0]))
+    assert len(set(map(tuple, outs))) == 1, (
+        f"입력 순서에 따라 폴리라인이 달라진다: {[o[0] for o in outs]}")
