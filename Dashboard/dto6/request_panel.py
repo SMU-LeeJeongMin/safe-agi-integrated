@@ -53,11 +53,11 @@ def render_request_panel(mountain: dict, user: profile.UserProfile, request: dic
         (
             "설문 3문항",
             [
-                ("등산 경력", user.experience, "설문 1문항. 안전 여유 폭(부하, 시간, 강도 상한)을 정하는 값 — 경력이 짧을수록 보수적으로 판정"),
-                ("체력", f"환산 {user.load_capacity_km:.1f} km",
-                 "설문 2문항. 소화 가능 환산 부하(거리 km + 누적 상승 m / 100)로 해석"),
+                ("등산 경력", user.experience, "설문 1문항. 안전 선행 판정의 허용 범위(체력, 시간, 난이도)를 정하는 값 — 경력이 짧을수록 보수적으로 판정"),
+                ("체력", f"평지 환산 {user.load_capacity_km:.1f} km",
+                 "설문 2문항. 감당 가능한 평지 환산 거리(거리 km + 누적 상승 m / 100)로 해석"),
                 ("선호 난이도", f"{user.pref_difficulty:.1f} / 5",
-                 "설문 3문항. 코스 난이도와 대조해 지형 적합을 산출. 코스 난이도는 "
+                 "설문 3문항. 코스 난이도와 대조해 추천 순위를 정함. 코스 난이도는 "
                  "국립공원공단 등급구분표의 경사도 기준(8, 12, 25, 32%)을 코스 고도 데이터에 적용한 점수를 전체 코스 5분위로 나눈 값"),
             ],
         ),
@@ -66,10 +66,8 @@ def render_request_panel(mountain: dict, user: profile.UserProfile, request: dic
             [
                 ("확보 산행 시간", f"{user.available_min}분",
                  "설문에 없는 값. safe_db 실측 분위수에서 체력 등급에 대응시킨 값"),
-                ("환산 1km당 소요", f"{user.minutes_per_load_km:.1f} 분",
-                 "safe_db 등산 세션 실측 계수. est_min = 환산 부하 × 이 값"),
-                ("허용 평균 경사", f"{user.slope_tolerance:.0f} 도",
-                 "설문에 없고 대응 이력도 없어 아직 설정값"),
+                ("평지 1km당 소요", f"{user.minutes_per_load_km:.1f} 분",
+                 "safe_db 등산 세션 실측 계수. est_min = 평지 환산 거리 × 이 값"),
             ]
             + ([(
                 "일몰까지 남은 시간",

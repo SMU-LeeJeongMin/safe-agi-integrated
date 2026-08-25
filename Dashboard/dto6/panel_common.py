@@ -3,10 +3,13 @@
 # 패널별 구현은 scenarios/f1과 같은 방식으로 파일을 나눠 두었음
 #   request_panel                [1] DTO-6 Request
 #   feature_engineering_panel    [2] Course Feature
-#   model_explanation_panel      [3] Model Explanation
-#   whatif_panel                 [4] What-If Simulating
+#   official_check_panel         [3] Official Difficulty Check
+#   model_explanation_panel      [4] Model Explanation
 #   course_map_panel             [5] Course Map
 #   output_panel                 [6] DTO-6 Output
+#
+# What-If 패널은 삭제함 (2026-08-25). page.py에 연결된 적이 없어 화면에 뜨지
+#   않았고, 삭제한 허용 경사 입력을 참조하고 있어 남겨 두면 걸림돌이 됨
 
 from __future__ import annotations
 
@@ -57,52 +60,6 @@ def _subsection(title: str, description: str, first: bool = False) -> None:
     render_subsection(title, first=first)
     st.markdown(f'<div class="panel-description">{escape(description)}</div>', unsafe_allow_html=True)
 
-
-# ── story 규격 기여도 막대 (시나리오 [2]와 동일) ───────────
-
-
-def _score_shares(course: dict[str, Any]) -> list[tuple[str, float]]:
-    """적합도 항목별 기여 비중 (이름, 0~1). 시나리오 story_shares와 동일 방식"""
-    contributions = [
-        (spec.SCORE_ITEM_LABELS[key], spec.SCORE_WEIGHTS[key] * max(course["items"][key], 0.0))
-        for key in spec.SCORE_WEIGHTS
-    ]
-    total = sum(amount for _name, amount in contributions)
-    if total <= 0:
-        total = sum(spec.SCORE_WEIGHTS.values()) or 1.0
-        return [(spec.SCORE_ITEM_LABELS[key], spec.SCORE_WEIGHTS[key] / total) for key in spec.SCORE_WEIGHTS]
-    return [(name, amount / total) for name, amount in contributions]
-
-
-def _share_segments_html(shares: list[tuple[str, float]]) -> str:
-    """story-wbar 세그먼트 HTML (시나리오 [2] 규격)"""
-    segments = "".join(
-        (
-            f'<span style="width:{share * 100:.1f}%; background:{STORY_BAR_COLORS[min(i, 3)]}; color:#ffffff;">'
-            + (f'{share * 100:.0f}%' if share >= 0.07 else "")
-            + '</span>'
-        )
-        for i, (_name, share) in enumerate(shares)
-        if share >= 0.005
-    )
-    return f'<div class="story-wbar">{segments}</div>'
-
-
-def _share_legend_html(shares: list[tuple[str, float]]) -> str:
-    """story-legend HTML (항목 이름만 표기, 비중은 세그먼트 안에 표시)"""
-    legend = "".join(
-        (
-            f'<span><i style="background:{STORY_BAR_COLORS[min(i, 3)]};"></i>{escape(name)}</span>'
-            if share >= 0.005
-            else f'<span style="opacity:0.55;"><i style="background:#d5dbc9;"></i>{escape(name)}</span>'
-        )
-        for i, (name, share) in enumerate(shares)
-    )
-    return f'<div class="story-legend">{legend}</div>'
-
-
-def _share_bar_html(shares: list[tuple[str, float]]) -> str:
-    """세그먼트 + 범례를 함께 표기 (막대 1개만 그릴 때)"""
-    return _share_segments_html(shares) + _share_legend_html(shares)
-
-
+# story 규격 기여도 막대(_score_shares, _share_bar_html 등)는 삭제함 (2026-08-25)
+#   [2] 패널에서 기여도 막대를 내리면서 유일한 사용처가 사라졌고,
+#   SCORE_WEIGHTS 항목 수에 매인 코드라 남겨 두면 낡은 채로 굳음

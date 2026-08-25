@@ -65,32 +65,43 @@ ASCENT_TO_KM = 100.0
 
 # est_min 산출 방식
 #   Naismith 규칙(상승 600m당 1시간)을 쓰다가 safe_db 실측으로 교체 (2026-08-17)
-#   등산 세션 2,457건의 "환산 부하 1km당 실제 소요 분" 분위수
+#   등산 세션 2,457건의 "평지 환산 거리 1km당 실제 소요 분" 분위수
 #     하위 25% 9.2분 / 중앙값 11.4분 / 상위 25% 15.5분
 #   이 계수는 휴식과 등반 지연이 이미 포함된 실측값이므로
 #   상승 시간을 따로 더하지 않는다 (더하면 등반 시간을 이중 계상)
-EST_MIN_SOURCE = "safe_db 등산 세션 2,457건 실측 (환산 부하 1km당 소요 분)"
+EST_MIN_SOURCE = "safe_db 등산 세션 2,457건 실측 (평지 환산 거리 1km당 소요 분)"
 
 # ── 적합도 가중치 (합 1.0) ──────────────────────────────────────
 # 두 벌을 두고 WEIGHT_BASIS로 선택. 기본은 실선택 이력 학습값
 #
+# 규격이 정한 것과 우리가 정한 것의 경계
+#   DTO v1.5 6.5가 score에 대해 규정하는 것은 "적합도 0~1, 높을수록 추천"과
+#   응답 배열의 필드 이름뿐임. 어떤 항목을 몇 개 넣어 어떻게 합칠지는 규격에
+#   없으며 전부 숙명여대 설계임. 따라서 항목 구성 변경은 규격 변경이 아님
+#
 # choice_v1 — DTO-4 실사용 등산 세션의 궤적을 코스 참조표에 기하 매칭해
 #   복원한 코스 선택 로그(선택 사건 184건, 사용자 113명, 2026-08-24)로
 #   조건부 로짓 추정한 값. 부트스트랩 500회 95% CI:
-#     인기도 3.37 [2.34, 5.14] 유의 · 시간 적합 1.47 [-0.06, 3.20] 경계
-#     체력 적합 -0.01 [-1.63, 1.66] 무신호 → 0으로 절단
-#   체력이 0인 것은 결함이 아니라 구조와 정합 — 사람들이 체력 적합을 보고
-#   고르지 않음이 실측된 것이고, 체력은 순위 1축(안전 여유 하드 가드)이
-#   이미 강제함. 종합 점수(그룹 내 순서)는 실제 선택 행동을 따름.
-#   난이도 근접(fit_terrain)은 학습 대상이 아니며(순위 2축 담당) 규격
-#   score 표기용 가중 0.25를 유지, 나머지 0.75를 학습 비율로 배분
-#   (시간 0.304, 인기도 0.696 → 0.23, 0.52)
+#     인기도 3.37 [2.34, 5.14] 유의, 시간 적합 1.47 [-0.06, 3.20] 경계
+#     체력 적합 -0.01 [-1.63, 1.66] 무신호
+#   가중치는 두 계수의 비율 그대로임 (1.47 : 3.37 = 0.304 : 0.696,
+#   소수 둘째 자리 반올림으로 0.30, 0.70). 화면 표기값과 실제 계산이 같음
+#
+# 체력 적합과 지형 적합을 score에서 뺀 이유 (2026-08-25)
+#   체력 적합  선택 행동에서 신호가 검출되지 않았고(계수 -0.01), 체력은
+#     안전 선행 판정의 체력 허용 범위가 이미 통과 여부로 강제함. 0을 곱해
+#     식에 남겨 두면 판단에 쓰이는 것처럼 읽혀 오해만 늘어남
+#   지형 적합  코스 난이도 자체가 국립공원공단 경사도 기준으로 재산출한
+#     값이라 경사가 이미 난이도에 들어가 있음. 난이도와 평균 경사의 상관이
+#     +0.884(스피어만 +0.919)로 같은 경사를 두 번 세게 됨. 선호 난이도와의
+#     대조는 순위 3축(선호 근접)이 담당하므로 점수에서는 제외
+#   두 항목의 항목 점수 자체는 score_items가 계속 산출함 (rule_v0 대비 보관용)
 # rule_v0 — 종전 규칙 기반 초기값 (되돌림용 보존)
+#   주의: 지형 적합에서 경사 여유 항이 빠졌으므로(허용 경사 입력 삭제, 2026-08-25)
+#   이 벌로 되돌려도 2026-08-24 이전 화면 값과 완전히 같지는 않음
 SCORE_WEIGHTS_CHOICE_V1: dict[str, float] = {
-    "fit_load": 0.0,
-    "fit_terrain": 0.25,
-    "fit_time": 0.23,
-    "popularity": 0.52,
+    "fit_time": 0.30,
+    "popularity": 0.70,
 }
 SCORE_WEIGHTS_RULE_V0: dict[str, float] = {
     "fit_load": 0.35,
@@ -119,13 +130,13 @@ SCORE_ITEM_COLORS = {
 }
 
 SCORE_ITEM_NOTES = {
-    "fit_load": "코스 환산 부하가 개인 소화 가능 부하의 85% 근처일 때 최대",
-    "fit_terrain": "선호 난이도 근접도와 평균 경사 여유의 평균. 코스 난이도는 국립공원공단 등급구분표의 경사도 기준(계곡 및 사면부 8, 12, 25, 32%)을 코스 고도 데이터에 적용한 점수를 전체 코스 5분위로 나눈 값",
+    "fit_load": "코스 평지 환산 거리가 개인 감당 가능 거리의 85% 근처일 때 최대",
+    "fit_terrain": "선호 난이도와 코스 난이도의 근접도. 코스 난이도는 국립공원공단 등급구분표의 경사도 기준(계곡 및 사면부 8, 12, 25, 32%)을 코스 고도 데이터에 적용한 점수를 전체 코스 5분위로 나눈 값",
     "fit_time": "예상 소요 시간이 확보 시간을 넘지 않으면서 충분히 쓸 때 최대",
     "popularity": "DTO-2 링크 popular 가중 평균을 전체 코스 5~95 분위로 정규화",
 }
 
-# 부하 적합 곡선 형태 (목표 비율과 폭)
+# 체력 적합 곡선 형태 (목표 비율과 폭). 현재 score에는 쓰이지 않음
 LOAD_TARGET_RATIO = 0.85
 LOAD_SIGMA = 0.45
 
@@ -217,7 +228,10 @@ def difficulty_int(course: dict[str, Any]) -> int:
 
 
 def course_load_km(course: dict[str, Any]) -> float:
-    """코스 환산 부하 (거리 km + 누적 상승 m / 100)"""
+    """코스 평지 환산 거리 (거리 km + 누적 상승 m / 100)
+
+    상승 100m를 평지 1km로 세는 등산 관례. 화면 표기는 "평지 환산 거리"
+    """
     distance_km = float(course.get("distance_m", 0) or 0) / 1000.0
     ascent_km = float(course.get("ascent_m", 0) or 0) / ASCENT_TO_KM
     return distance_km + ascent_km
@@ -226,7 +240,7 @@ def course_load_km(course: dict[str, Any]) -> float:
 def est_min(course: dict[str, Any], user: UserProfile) -> int:
     """예상 소요 시간 (분).
 
-    환산 부하 × 개인 소요 계수. 계수는 safe_db 등산 세션 실측 분위수이며
+    평지 환산 거리 × 개인 소요 계수. 계수는 safe_db 등산 세션 실측 분위수이며
     휴식과 등반 지연이 포함된 값이라 상승 시간을 따로 더하지 않는다
     """
     per_km = max(1.0, float(user.minutes_per_load_km))
@@ -235,19 +249,23 @@ def est_min(course: dict[str, Any], user: UserProfile) -> int:
 
 def score_items(course: dict[str, Any], user: UserProfile,
                 popular_low: float, popular_high: float) -> dict[str, float]:
-    """적합도 항목별 점수 (각 0~1)"""
+    """적합도 항목별 점수 (각 0~1)
+
+    네 항목을 모두 산출하나 score에 들어가는 것은 SCORE_WEIGHTS에 있는 항목뿐임.
+    체력 적합과 지형 적합은 rule_v0 대비를 위해 값만 보관함
+    """
     # 체력 적합: 부하 비율이 목표(85%) 근처일 때 최대, 과부하와 과소 모두 감점
     capacity = max(1.0, float(user.load_capacity_km))
     ratio = course_load_km(course) / capacity
     fit_load = math.exp(-((ratio - LOAD_TARGET_RATIO) ** 2) / (2 * LOAD_SIGMA ** 2))
 
-    # 지형 적합: 난이도 근접도와 경사 여유의 평균
+    # 지형 적합: 난이도 근접도
+    #   종전에는 여기에 "경사 여유"(평균 경사 대 허용 경사) 항을 절반 섞었으나,
+    #   허용 경사(slope_tolerance) 입력을 삭제하면서 함께 내림 (2026-08-25).
+    #   삭제 근거: 설문 3문항에 없는 자체 발명 입력이었고, 지형 적합이 score에서
+    #   빠진 뒤로는 8도에서 40도까지 훑어도 112개 산 전부 순위 변동이 0건이었음
     difficulty_gap = abs(difficulty_int(course) - float(user.pref_difficulty))
-    difficulty_fit = _clip01(1.0 - difficulty_gap / 4.0)
-    tolerance = max(1.0, float(user.slope_tolerance))
-    slope = float(course.get("slope_deg_mean", 0) or 0)
-    slope_fit = 1.0 if slope <= tolerance else _clip01(1.0 - (slope - tolerance) / tolerance)
-    fit_terrain = 0.5 * difficulty_fit + 0.5 * slope_fit
+    fit_terrain = _clip01(1.0 - difficulty_gap / 4.0)
 
     # 시간 적합: 확보 시간 안에서 충분히 쓰면 높고, 초과하면 급감
     available = max(1.0, float(user.available_min))
@@ -276,7 +294,9 @@ def score_course(course: dict[str, Any], user: UserProfile,
     반환: 참조표 필드 + {"items", "score", "est_min", "difficulty", "load_km"}
     """
     items = score_items(course, user, popular_low, popular_high)
-    total = sum(SCORE_WEIGHTS[key] * value for key, value in items.items())
+    # 가중합은 SCORE_WEIGHTS에 있는 항목만 대상임 — items는 대비 보관용
+    #   항목(체력 적합, 지형 적합)을 함께 담고 있어 items 전체를 돌면 안 됨
+    total = sum(weight * items[key] for key, weight in SCORE_WEIGHTS.items())
     result = dict(course)
     result["items"] = items
     result["score"] = round(_clip01(total), 2)
@@ -311,7 +331,7 @@ RANKING_MODE = "difficulty_first"
 
 
 # 안전 여유 상한 (difficulty_first ① 단계)
-SAFETY_LOAD_RATIO = 1.3   # 코스 부하가 소화 가능 부하의 1.3배 초과면 뒤로
+SAFETY_LOAD_RATIO = 1.3   # 코스 평지 환산 거리가 감당 가능 거리의 1.3배를 넘으면 뒤로
 SAFETY_TIME_RATIO = 1.5   # 예상 소요가 확보 시간의 1.5배 초과면 뒤로
 # 강도 가드: 코스 난이도가 선호 난이도보다 이 등급 이상 높으면 뒤로.
 # 부하 총량(거리 + 상승)과 시간만으로는 "짧은 급경사"가 안전으로 통과하는
@@ -389,18 +409,67 @@ def sunset_remain_min(lat: float, lon: float, now_kst) -> float | None:
 
 
 def safety_bounds(user: UserProfile) -> tuple[float, float, int]:
-    """프로필의 경력 응답에 따른 (부하 배수, 시간 배수, 허용 강도 초과 등급)"""
+    """프로필의 경력 응답에 따른 (거리 여유 배수, 시간 여유 배수, 허용 난이도 폭)"""
     return EXPERIENCE_SAFETY.get(
         str(getattr(user, "experience", "") or ""),
         (SAFETY_LOAD_RATIO, SAFETY_TIME_RATIO, SAFETY_DIFF_GAP - 1),
     )
 
 
+# ── 안전 선행 판정 (difficulty_first ① 단계) ────────────────────
+#   점수를 매기기 전에 먼저 거르는 판정이라 "선행"으로 부름.
+#   정렬, 표 열, 순위 사유, 판정 카드가 모두 아래 함수 하나를 읽게 해
+#   화면에 적힌 사유와 실제 순위가 어긋나지 않게 함
+
+#   화면 용어는 쉬운 말로 통일함 (2026-08-25)
+#     환산 부하 → 평지 환산 거리, 상한 → 허용 범위, 일몰 컷 → 하산 시각,
+#     초과 → 벗어남, 배수(1.3배) → 실제 값(13.8 km까지)과 여유 비율(30% 넉넉하게)
+SAFETY_CHECK_LABELS: dict[str, str] = {
+    "load": "체력 허용 범위",
+    "time": "시간 허용 범위",
+    "grade": "난이도 허용 범위",
+    "sunset": "하산 시각",
+}
+
+# 표와 순위 사유에 쓰는 축약 표기 (통과하지 못한 기준)
+SAFETY_CHECK_SHORT: dict[str, str] = {
+    "load": "체력 벗어남",
+    "time": "시간 벗어남",
+    "grade": "난이도 벗어남",
+    "sunset": "하산 시각 벗어남",
+}
+
+
+def safety_checks(course: dict[str, Any], user: UserProfile) -> dict[str, bool]:
+    """코스 1건의 선행 판정. 값이 True면 그 기준을 넘어 뒤로 밀린 것
+
+    입력 course는 score_course를 거친 것이어야 함 (load_km, est_min, difficulty 필요)
+    """
+    capacity = max(1.0, float(user.load_capacity_km))
+    available = max(1.0, float(user.available_min))
+    load_lim, time_lim, gap_allow = safety_bounds(user)
+    over_grade = int(course["difficulty"]) - float(user.pref_difficulty)
+    remain = getattr(user, "sunset_remain_min", None)
+    return {
+        "load": float(course["load_km"]) > load_lim * capacity,
+        "time": float(course["est_min"]) > time_lim * available,
+        "grade": over_grade > gap_allow,
+        "sunset": remain is not None and float(course["est_min"]) > float(remain),
+    }
+
+
+def safety_failed(course: dict[str, Any], user: UserProfile) -> list[str]:
+    """넘은 기준의 키 목록. 빈 목록이면 전부 통과"""
+    return [key for key, over in safety_checks(course, user).items() if over]
+
+
 def _sub_score(course: dict[str, Any]) -> float:
     """난이도 근접(fit_terrain)을 뺀 나머지 가중합 (합 1로 재정규화)
 
     difficulty_first 구조에서 난이도는 ② 정렬 축으로 이미 쓰이므로
-    가중합에 다시 넣으면 이중 계상이 됨
+    가중합에 다시 넣으면 이중 계상이 됨.
+    choice_v1에서는 fit_terrain이 애초에 score에 없으므로 이 값이 score와 같음
+    (제외 후 재정규화라는 왕복이 사라짐). rule_v0로 되돌릴 때만 실제로 걸러짐
     """
     items = course["items"]
     keys = [k for k in SCORE_WEIGHTS if k != "fit_terrain"]
@@ -413,10 +482,6 @@ def rank_courses(courses: list[dict[str, Any]], user: UserProfile,
     """산의 전체 코스를 RANKING_MODE 기준으로 정렬 (동점은 course_id 순)"""
     scored = [score_course(course, user, popular_low, popular_high) for course in courses]
     if RANKING_MODE == "difficulty_first":
-        capacity = max(1.0, float(user.load_capacity_km))
-        available = max(1.0, float(user.available_min))
-        load_ratio, time_ratio, diff_gap_allow = safety_bounds(user)
-
         sunset_remain = getattr(user, "sunset_remain_min", None)
 
         def key(c: dict[str, Any]):
@@ -425,10 +490,8 @@ def rank_courses(courses: list[dict[str, Any]], user: UserProfile,
             #   (일몰 전 하산 완료 — 국립공원공단 입산시간지정제 취지. 여유 상수 없음)
             sunset_over = (max(0.0, float(c["est_min"]) - sunset_remain)
                            if sunset_remain is not None else 0.0)
-            unsafe = (c["load_km"] > load_ratio * capacity
-                      or c["est_min"] > time_ratio * available
-                      or over_grade > diff_gap_allow
-                      or sunset_over > 0.0)
+            # 선행 판정은 safety_checks 하나만 씀 (화면 표기와 같은 출처)
+            unsafe = any(safety_checks(c, user).values())
             # 선호 근접: 등급 차가 밴드(DIFF_GAP_BAND) 이하면 동급 그룹.
             #   그룹 안에서는 종합 점수가 순서를 정하므로, 등급이 한 칸 달라도
             #   체력, 시간, 인기도가 좋은 코스가 올라올 수 있음
