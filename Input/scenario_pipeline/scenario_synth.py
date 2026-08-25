@@ -42,6 +42,7 @@ from geo_engine import (haversine_m, slope_deg_from_track, nearest_hazard,
 import derive as D                      # 파생 신호 계산층 (합성·DB 공용)
 import hr_axis as HA
 import a1_session_synth as A1S
+import dataset_manifest as _DM
 import anchor_map as AM
 import grade_labels as GL               # 라벨·등급 표시명 정본
 import a1_params as AP
@@ -992,6 +993,10 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
             "anchor_fallback": sorted(
                 k for k, v in (ctx.get("anchor_origin") or {}).items()
                 if str(v).startswith(("PLACEHOLDER", "PENDING"))),
+            # 🔴 [14차] **이 산출물이 어느 정박점 위에서 만들어졌는가.**
+            #    없으면 나중에 '지금의 정박점' 과 '그때의 meta' 가 어긋나도
+            #    아무도 모른다 — age_risk 정박 직후 실제로 그렇게 어긋났다.
+            "anchor_synth_md5": _DM.anchor_synth_md5(data_dir),
             **_scenario_status(cols, ctx)}
     json.dump(meta, open(os.path.splitext(out_csv)[0] + "_meta.json", "w",
                          encoding="utf-8"), ensure_ascii=False, indent=2)

@@ -254,6 +254,16 @@ def _raw_inputs():
     return out, (_md5_text(joined) if out else None)
 
 
+def anchor_synth_md5(data_dir: str = "data") -> str:
+    """세션 CSV 재현성을 좌우하는 정박점 지문.
+
+    산출물 meta 에 **생성 시점의 이 값**을 각인해 두면, 나중에 매니페스트를
+    만들 때 '그때의 정박점' 과 '지금의 정박점' 을 대조할 수 있다.
+    """
+    synth = {n: _file_entry(data_dir, n) for n in SYNTH_ANCHORS}
+    return _md5_text("\n".join(f"{k}:{v['md5']}" for k, v in sorted(synth.items())))
+
+
 def build_manifest(data_dir: str = "data", out_dir: str = "out",
                    outputs=("all_sessions.csv", "all_windows.csv", "train_ready.csv",
                             "db_sessions.csv", "db_windows.csv")) -> dict:
@@ -291,6 +301,34 @@ def build_manifest(data_dir: str = "data", out_dir: str = "out",
                                               "param_versions", "ready_for_training",
                                               "structural_only", "anchor_fallback")
                             if k in m}
+            # ── 두 시각을 한 문서에 섞지 않는다 ──────────────────
+            # ⚠️ [14차] `anchors` 는 **지금** 의 data/ 를 읽고 `build` 는
+            #    **그때** 산출물이 남긴 meta 다. 그 사이에 정박점이 바뀌면
+            #    매니페스트가 서로 어긋난 두 시각을 한 문서에 적으면서
+            #    아무 말도 하지 않았다. 실제로 그렇게 걸렸다 —
+            #    age_risk 를 정박한 뒤 옛 out/ 의 meta 는 여전히
+            #    anchor_fallback=['age_risk'] 라고 적고 있었다.
+            #    '낡았다' 와 '거짓말이다' 는 다른 말이고, 구별해서 말한다.
+            was = m.get("anchor_synth_md5")
+            if not was:
+                man["stale"] = {
+                    "comparable": False,
+                    "why": ("산출물 meta 에 anchor_synth_md5 가 없다(구버전). "
+                            "그때의 정박점과 지금의 정박점을 대조할 수 없다 — "
+                            "scenario_synth 를 다시 돌리면 각인된다"),
+                }
+            elif was != synth_md5:
+                man["stale"] = {
+                    "comparable": True, "stale": True,
+                    "anchor_synth_md5_at_build": was,
+                    "anchor_synth_md5_now": synth_md5,
+                    "why": ("산출물이 만들어진 뒤 정박점이 바뀌었다. "
+                            "이 매니페스트의 build 절과 anchors 절은 서로 다른 "
+                            "시점이다 — 산출물을 다시 만드십시오"),
+                }
+            else:
+                man["stale"] = {"comparable": True, "stale": False,
+                                "anchor_synth_md5_at_build": was}
         except Exception:
             pass
     return man

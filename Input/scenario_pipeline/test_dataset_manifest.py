@@ -119,10 +119,60 @@ def test_real_manifest_declares_fallbacks():
                             out_dir=os.path.join(_HERE, "out"))
     assert man["anchors"]["synth_md5"]
     fb = (man.get("build") or {}).get("anchor_fallback")
-    if fb:
-        absent = [n for n, e in man["anchors"]["synth"].items() if not e["present"]]
-        assert absent, ("meta 는 폴백이 있다는데 매니페스트의 정박점은 전부 존재합니다 "
-                        f"— 둘 중 하나가 거짓말입니다. fallback={fb}")
+    if not fb:
+        return
+    absent = [n for n, e in man["anchors"]["synth"].items() if not e["present"]]
+    if absent:
+        return                      # 폴백이 있다는 말과 파일 부재가 일치한다
+    # ── 여기서 갈린다 — '낡았다' 와 '거짓말이다' 는 다른 말이다 ──────
+    # ⚠️ [14차] 종전에는 여기서 곧바로 "둘 중 하나가 거짓말" 이라고 했다.
+    #    그런데 실제 원인은 **산출물이 낡은 것**이었다(age_risk 를 정박한 뒤
+    #    옛 out/ 의 meta 가 여전히 anchor_fallback=['age_risk']).
+    #    매니페스트가 이제 그 사실을 들고 다니므로 구별해서 말한다.
+    st = man.get("stale") or {}
+    assert st, "매니페스트가 build 절과 anchors 절의 시점 차이를 말하지 않습니다"
+    assert st.get("stale") or not st.get("comparable"), (
+        "meta 는 폴백이 있다는데 매니페스트의 정박점은 전부 존재하고, "
+        f"정박점 지문도 그대로입니다 — 둘 중 하나가 거짓말입니다. fallback={fb}")
+
+
+def test_manifest_marks_a_stale_output(tmp_path):
+    """결함 주입: 산출물을 만든 뒤 정박점을 바꾸면 **낡았다고 말해야 한다.**
+
+    말하지 않으면 매니페스트가 서로 다른 두 시점을 한 문서에 적으면서
+    그 사실을 숨긴다.
+    """
+    d, o = tmp_path / "data", tmp_path / "out"
+    d.mkdir(); o.mkdir()
+    (d / "hazard_poi.json").write_text('[{"lat":1,"lon":2}]', encoding="utf-8")
+    (o / "all_sessions.csv").write_text("a\n1\n", encoding="utf-8")
+    was = DM.anchor_synth_md5(str(d))
+    (o / "all_sessions_meta.json").write_text(
+        json.dumps({"seed": 1, "anchor_fallback": ["age_risk"],
+                    "anchor_synth_md5": was}), encoding="utf-8")
+
+    fresh = DM.build_manifest(data_dir=str(d), out_dir=str(o))
+    assert fresh["stale"]["stale"] is False
+
+    # 정박점을 바꾼다 — 산출물은 그대로.
+    (d / "hazard_poi.json").write_text('[{"lat":9,"lon":9}]', encoding="utf-8")
+    after = DM.build_manifest(data_dir=str(d), out_dir=str(o))
+    assert after["stale"]["stale"] is True, "정박점이 바뀌었는데 낡았다고 말하지 않는다"
+    assert after["stale"]["anchor_synth_md5_at_build"] == was
+    assert after["stale"]["anchor_synth_md5_now"] != was
+
+
+def test_old_meta_without_the_stamp_says_it_cannot_compare(tmp_path):
+    """구버전 산출물은 '모른다' 고 말한다 — '같다' 고 하지 않는다."""
+    d, o = tmp_path / "data", tmp_path / "out"
+    d.mkdir(); o.mkdir()
+    (d / "hazard_poi.json").write_text("[]", encoding="utf-8")
+    (o / "all_sessions.csv").write_text("a\n1\n", encoding="utf-8")
+    (o / "all_sessions_meta.json").write_text(json.dumps({"seed": 1}),
+                                              encoding="utf-8")
+    man = DM.build_manifest(data_dir=str(d), out_dir=str(o))
+    assert man["stale"]["comparable"] is False
+    assert "anchor_synth_md5" in man["stale"]["why"]
 
 
 # ── 내용 지문 (11차 2차 발견: 43점·origin 동일인데 바이트만 달랐다) ──────
