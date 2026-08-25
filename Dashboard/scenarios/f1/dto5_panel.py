@@ -9,7 +9,6 @@ import streamlit as st
 from components.panel_kit import (
     render_subsection,
     render_panel_banner,
-    render_soft_notice,
     render_json_expander,
     render_location_map,
     render_panel_header,
@@ -187,18 +186,9 @@ def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str) -> None:
 
     if points:
         render_location_map(points=points, zoom=13.25, legend=legend)
-        # 쉼터가 찍힌 경우의 안내는 두지 않음 — 정박점 출처와 개방 여부 미확인은
-        #   위 "추천 쉼터" 말풍선 i 툴팁이 이미 적고 있어 두 곳에 두면 한쪽만 낡음
-        if not has_shelter:
-            render_soft_notice(
-                "규격 5.6 nearest_shelter를 채울 쉼터 정박점(shelter_poi.json)이 없어 "
-                "현재 위치만 표시합니다. Input의 build_shelter_poi.py를 1회 실행하면 "
-                "쉼터 지점과 거리를 함께 표시합니다."
-            )
+        # 쉼터가 안 찍힌 경우에도 안내 박스를 두지 않음. 지도에 현재 위치만
+        #   보이는 것으로 상태가 이미 드러나고, 정박점 사유를 박스로 띄우면
+        #   화면마다 안내가 쌓임 (2026-08-25 방침)
     else:
-        # F1 학습셋은 생체 신호 중심이라 좌표 컬럼(user_lat, user_lon)이 없다.
-        # 지도를 조용히 감추지 않고 미수집 상태를 화면에 남긴다.
-        render_soft_notice(
-            "F1 학습셋에 위치 좌표(user_lat, user_lon)가 없어 지도를 표시할 수 없습니다. "
-            "DTO-1 GPS 좌표가 F1 파이프라인에 포함되면 이 자리에 현재 위치와 추천 쉼터를 표시합니다."
-        )
+        # 좌표가 없으면 지도를 그리지 않음. 안내 박스는 두지 않음
+        pass

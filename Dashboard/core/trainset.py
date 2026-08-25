@@ -92,6 +92,13 @@ def pipeline_stale_note() -> str | None:
 # 들어오는 것을 Input 쪽이 막았고 대시보드도 같은 규약을 씀
 _SHELTER_DIR_CANDIDATES = ("data_bukhan", "data")
 
+# 프레임 검사 상한 (미터)
+#   POI 파일만 새 산으로 바꾸고 학습셋을 재생성하지 않으면, 세션 좌표는 옛 프레임에
+#   남고 POI만 새 산이 되어 "현재 위치는 청계산인데 쉼터는 북한산"이 된다.
+#   한 산의 POI는 아무리 넓어도 수 km 안이고 청계산과 북한산은 약 30 km 떨어져 있으므로
+#   이 거리를 넘으면 같은 산이 아니라고 보고 찍지 않는다 (Input의 사고점 프레임 검사와 같은 규약)
+FRAME_MAX_M = 15_000.0
+
 
 @st.cache_data(show_spinner=False)
 def _shelter_anchor() -> dict[str, Any]:
@@ -136,6 +143,30 @@ def shelter_anchor_status() -> dict[str, Any]:
     }
 
 
+def frame_mismatch_m(lat: Any, lon: Any) -> float | None:
+    """세션 좌표와 쉼터 정박점이 다른 산일 때 그 거리. 같은 산이면 None
+
+    화면이 "왜 쉼터가 안 뜨는가"를 사유로 말할 수 있게 거리를 돌려줌.
+    정박점이나 좌표가 없으면 판정 대상이 아니므로 None
+    """
+    from core.poi_ref import haversine_m
+
+    anchor = _shelter_anchor()
+    if not anchor:
+        return None
+    try:
+        user_lat, user_lon = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return None
+    if pd.isna(user_lat) or pd.isna(user_lon):
+        return None
+    best = min((haversine_m(user_lat, user_lon, float(p["lat"]), float(p["lon"]))
+                for p in anchor["points"]), default=None)
+    if best is None or best <= FRAME_MAX_M:
+        return None
+    return best
+
+
 def nearest_shelter(lat: Any, lon: Any, speed_mpm: float = 50.0) -> dict[str, Any] | None:
     """현재 위치에서 가장 가까운 쉼터. 정박점이나 좌표가 없으면 None
 
@@ -166,6 +197,9 @@ def nearest_shelter(lat: Any, lon: Any, speed_mpm: float = 50.0) -> dict[str, An
         if best_m is None or distance < best_m:
             best, best_m = point, distance
     if best is None:
+        return None
+    # 프레임 검사 — 세션 좌표와 POI가 다른 산이면 찍지 않음
+    if best_m is not None and best_m > FRAME_MAX_M:
         return None
 
     # 점 스키마는 build_shelter_poi.to_points 규약 (name, poi_type, name_usable)
@@ -364,7 +398,6 @@ TRAINSET_NOTE = (
     "학습셋 세션(Input/{scenario_id}/synth) 관찰 중: 위험도와 상태는 규칙 오라클 정답(y) 기준이며 "
     "모델 추론 결과가 아닙니다. 위치와 실측 시각 등 학습셋에 없는 항목은 표시되지 않습니다."
 )
-NO_LABELS_NOTE = "이 학습셋에는 정답 라벨(windows/)이 없어 신호 시계열만 표시합니다."
 
 
 def trainset_root(scenario_id: str) -> Path:
@@ -1045,9 +1078,10 @@ def build_payload(scenario_id: str, session_id: int):
         payload.dto5_sequence = session_dto5(scenario_id, session_id)
     except Exception as exc:
         payload.errors.append(f"학습셋 정답 라벨을 읽지 못했습니다: {exc}")
-    if not payload.dto5_sequence:
-        payload.warnings.append(NO_LABELS_NOTE)
-    elif not payload.features.empty and len(payload.features) != len(payload.dto5_sequence):
+    # 정답 라벨이 없을 때의 안내 박스는 두지 않음 — 신호 시계열만 뜨는 것으로
+    #   상태가 드러나고, 화면마다 안내가 쌓임 (2026-08-25 방침)
+    if payload.dto5_sequence and not payload.features.empty and \
+            len(payload.features) != len(payload.dto5_sequence):
         payload.warnings.append(
             f"신호 행 수({len(payload.features)})와 정답 라벨 개수({len(payload.dto5_sequence)})가 다릅니다. 공통 범위까지만 표시합니다."
         )

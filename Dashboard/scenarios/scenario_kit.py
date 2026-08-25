@@ -1381,20 +1381,32 @@ def _resolve_anchor_point(kind: str, user_lat: float, user_lon: float,
     if not anchors:
         return None
 
+    from core.trainset import FRAME_MAX_M
+
     if match == "nearest":
         best, best_d = None, float("inf")
         for point in anchors:
             d = haversine_m(user_lat, user_lon, point["lat"], point["lon"])
             if d < best_d:
                 best, best_d = point, d
+        if best is None:
+            return None
+        # 프레임 검사 — 세션 좌표와 앵커가 다른 산이면 찍지 않고 사유를 실어 보냄
+        if best_d > FRAME_MAX_M:
+            return {"frame_mismatch_m": best_d}
         # 직선거리를 함께 실어 화면이 "등산로 거리와 직선거리는 다르다"를 말할 수 있게 함
-        return None if best is None else {**best, "straight_m": best_d}
+        return {**best, "straight_m": best_d}
 
-    best, best_gap = None, float("inf")
+    best, best_gap, best_d = None, float("inf"), None
+    nearest_d = float("inf")
     for point in anchors:
-        gap = abs(haversine_m(user_lat, user_lon, point["lat"], point["lon"]) - distance_m)
+        d = haversine_m(user_lat, user_lon, point["lat"], point["lon"])
+        nearest_d = min(nearest_d, d)
+        gap = abs(d - distance_m)
         if gap < best_gap:
-            best, best_gap = point, gap
+            best, best_gap, best_d = point, gap, d
+    if nearest_d > FRAME_MAX_M:
+        return {"frame_mismatch_m": nearest_d}
     tolerance = max(30.0, distance_m * 0.15)
     if best is not None and best_gap <= tolerance:
         return {**best, "gap_m": best_gap}
@@ -1495,6 +1507,17 @@ def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_
     if distance is None or distance <= 0:
         render_subsection(f"현재 위치 (user_location)와 {target.label}")
         note = target.pending_note or f"{target.label} 위치와 거리가 아직 연결되지 않았습니다."
+        if target.point_source == "shelter":
+            from core.trainset import frame_mismatch_m
+
+            gap = frame_mismatch_m(user_lat, user_lon)
+            if gap is not None:
+                # 정박점이 없는 것이 아니라 다른 산의 정박점임 — 사유를 바꿔 적음
+                note = (f"쉼터 정박점이 현재 위치에서 {gap / 1000.0:,.0f} km 떨어져 있어 "
+                        "같은 산의 자료가 아닙니다. 학습셋 좌표는 세션을 합성한 시점의 "
+                        "정박점에서 나오므로, POI 파일만 새 산으로 바꾸면 위치는 옛 산에 "
+                        "남습니다. POI와 학습셋을 같은 정박점 세트로 함께 재생성해야 "
+                        "합니다 (build_anchor_sets.py).")
         st.markdown(
             f'<div class="panel-description">현재 위치 좌표는 실값입니다. {escape(note)}</div>',
             unsafe_allow_html=True,
@@ -1512,6 +1535,29 @@ def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_
                 if target.anchor_kind else None)
 
     render_subsection(f"현재 위치 (user_location)와 {target.label}까지 거리")
+    if resolved and "frame_mismatch_m" in resolved:
+        # 학습셋 좌표와 POI가 다른 산 — POI 파일만 새로 만들고 학습셋을 재생성하지
+        #   않았을 때 생김. 엉뚱한 지점을 찍지 않고 사유를 그대로 적음
+        gap_km = float(resolved["frame_mismatch_m"]) / 1000.0
+        st.markdown(
+            (
+                '<div class="panel-description">'
+                f'{escape(target.label)} 정박점이 현재 위치에서 {gap_km:,.0f} km 떨어져 있어 '
+                '<b>같은 산의 자료가 아닙니다.</b> 학습셋 좌표는 세션을 합성한 시점의 정박점에서 '
+                '나오므로, POI 파일만 새 산으로 바꾸면 위치는 옛 산에 남습니다. '
+                'POI와 학습셋을 같은 정박점 세트로 함께 재생성해야 합니다 '
+                '(build_anchor_sets.py). 잘못된 지점을 찍지 않고 거리 원만 표시합니다.'
+                '</div>'
+            ),
+            unsafe_allow_html=True,
+        )
+        render_location_map(
+            points=[{"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"}],
+            zoom=zoom_for_radius(user_lat, distance),
+            legend=[("dot-blue", "현재 위치"),
+                    ("circle", f"{target.label}까지 {distance:,.0f} m (정박점 산 불일치)")],
+        )
+        return
     if resolved and "straight_m" in resolved:
         # 최근접 모드 — 거리는 등산로를 따라 잰 값이라 직선거리와 다름을 밝힘
         st.markdown(
