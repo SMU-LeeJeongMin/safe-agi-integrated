@@ -114,6 +114,8 @@ def _child_env():
 KEEP_LINES = ("방향:", "⚠️", "wrote data", "점 ",
               # 근거 장부 — '학습 가능' 과 '근거 있음' 은 다른 말이다.
               "근거 등급", "근거없음", "실측 근거", "신호 미방출",
+              # 🔴 [14차] 요건이라고 적어만 두고 아무도 재지 않던 자리
+              "단조감소", "요건 면제",
               # 학습셋 산출물과 라벨 분포
               "train_ready.csv", "all_sessions.csv",
               "y_risk_level", "y_a1_label", "y_f3_action")
