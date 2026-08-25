@@ -154,9 +154,51 @@ def terrain_shade_anchor_status():
 # ⚠️ PLACEHOLDER: 계절 테이블이 아니라 범위 대체값. KASI 연결 시 교체.
 SUNSET_CLOCK_MIN_RANGE = (18 * 60 + 30, 19 * 60 + 50)
 
-# 하산 속도 ÷ 산행 평균 속도. 하산이 더 빠른 것이 통례이나 **근거 없이 배수를
-# 쓰지 않는다** → 1.0 고정. GIS FLINK 방향별 소요시간(FW_TM/BW_TM) 확인 후 교체.
-DESCENT_SPEED_FACTOR = 1.0
+# 하산 속도 ÷ 산행 평균 속도.
+#
+# ══ [14차] 근거가 왔다. 주석이 적어 둔 "방향별 소요시간" 이 이것이다. ══
+#   산림빅데이터거래소 등산로 표준데이터에 **같은 구간의 상행·하행 소요시간**이
+#   나란히 있다(PMNTN_UPPL / PMNTN_GODN, 분). 거리가 같으므로 시간의 비가
+#   속도의 역비다 — 길이 결측 구간도 쓸 수 있다.
+#
+#     DESCENT_SPEED_FACTOR = median(상행분 ÷ 하행분)
+#
+#   `build_descent_ratio.py` 가 계산해 data/descent_ratio.json 에 넣는다.
+#   파일이 없으면 종전 1.0 으로 폴백하고 **폴백이라고 말한다.**
+#   ⚠️ 상수를 여기 박지 않는다. 환경마다 원본 보유가 다르고, 박아 두면
+#      원본 없는 환경에서 '실측' 이라고 거짓말하게 된다.
+DESCENT_SPEED_FACTOR_V0_UNSOURCED = 1.0   # 종전 값 — 근거 없음. 폴백·롤백용
+
+
+def _load_descent_ratio():
+    """data/descent_ratio.json 을 읽는다. 없으면 (1.0, 폴백 문장)."""
+    import json as _json, os as _os
+    p = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
+                      "data", "descent_ratio.json")
+    if _os.path.exists(p):
+        try:
+            j = _json.load(open(p, encoding="utf-8"))
+            f = float(j["descent_speed_factor"])
+            if f > 0:
+                return f, str(j.get("anchor_origin") or "")
+        except Exception:
+            pass
+    return (DESCENT_SPEED_FACTOR_V0_UNSOURCED,
+            "PROJECT_DERIVED:하산 속도 배수 미적용(1.0) — 근거 없이 배수를 쓰지 "
+            "않는다는 결정이다. build_descent_ratio.py 로 실측 정박 가능 "
+            "(산림빅데이터거래소 등산로 상행·하행 소요시간)")
+
+
+DESCENT_SPEED_FACTOR, DESCENT_SPEED_ORIGIN = _load_descent_ratio()
+
+
+def descent_speed_anchor_status():
+    """정박점 문장을 **값에서 만든다.** 손으로 적으면 값과 어긋난다.
+
+    F3 지형차폐(13차)와 같은 자리다 — 상수를 바꿔 놓고 표를 안 고치면
+    라벨에 실제로 들어가는 값과 장부가 어긋난다.
+    """
+    return DESCENT_SPEED_ORIGIN
 DESCENT_SPEED_FLOOR_MPM = 8.0   # 0 나눗셈 방지 하한
 DESCENT_SPEED_WINDOW_MIN = 3    # descent_speed_mpm 관측 평활 창
 

@@ -118,6 +118,13 @@ def main():
                       outputs=("all_sessions.csv", os.path.basename(labels_csv)))
     print()
     DM.print_manifest(man)
+    st = man.get("stale") or {}
+    if st.get("stale"):
+        print("\n⚠️ 이 산출물은 **낡은 정박점** 위에서 만들어졌습니다 — "
+              "매니페스트의 build 절과 anchors 절이 서로 다른 시점입니다.")
+        print(f"   {st.get('why')}")
+    elif st.get("comparable") is False:
+        print(f"\n⚠️ {st.get('why')}")
     fb = (man.get("build") or {}).get("anchor_fallback")
     if fb:
         print(f"\n⚠️ 폴백 정박점이 있는 환경입니다: {fb}")
