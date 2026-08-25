@@ -220,3 +220,70 @@ def test_none_falls_back_to_the_v0_constant():
     a = _alt(None)
     b = _alt(A1S.RELIEF_WAVE_V0_PROJECT_DERIVED_M)
     assert np.allclose(a, b)
+
+
+# ══════════════════════════════════════════════════════════
+#  🔴 점 순서가 노선 순서인가 — 실물에서 3.3배 어긋났다
+# ══════════════════════════════════════════════════════════
+def test_arc_mismatch_ratio_is_declared():
+    """선언 길이와 실측 호장을 대조하는 기준이 코드에 있어야 한다."""
+    assert 1.0 < R.ARC_MISMATCH_MAX_RATIO < 2.0
+
+
+def test_a_zigzag_polyline_is_refused(tmp_path, monkeypatch, capsys):
+    """결함 주입: 점 순서를 섞으면 **값을 만들지 않고 멈춰야 한다.**
+
+    북한산 실물에서 선언 10.00 km vs 실측 호장 33.3 km (3.3배) 로 걸렸다.
+    이 검사가 없었다면 지그재그 간격을 능선 파장이라고 각인할 뻔했다.
+    """
+    import subprocess, sys, shutil
+    d = tmp_path / "data_zig"
+    d.mkdir()
+    n = 400
+    lat = list(np.linspace(37.60, 37.62, n))
+    lon = list(np.linspace(126.94, 126.96, n))
+    alt = list(400.0 + 60.0 * np.sin(np.linspace(0, 20 * np.pi, n)))
+    order = list(range(0, n, 2)) + list(range(1, n, 2))     # 앞뒤로 튀는 순서
+    payload = {"lat": [lat[i] for i in order], "lon": [lon[i] for i in order],
+               "altitude_m": [alt[i] for i in order],
+               "mountain": "지그재그산", "length_m": 1763.0}
+    json.dump(payload, open(d / "trail_network.json", "w", encoding="utf-8"))
+    here = os.path.dirname(os.path.abspath(__file__))
+    dst = os.path.join(here, "data_zig_tmp")
+    shutil.copytree(str(d), dst, dirs_exist_ok=True)
+    try:
+        r = subprocess.run([sys.executable, "build_relief_wave.py",
+                            "--data-dir", "data_zig_tmp"], cwd=here,
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        assert r.returncode != 0, "지그재그 폴리라인에서 값을 만들어 냈다"
+        assert "노선 순서가 아닙니다" in (r.stdout + r.stderr)
+    finally:
+        shutil.rmtree(dst, ignore_errors=True)
+
+
+def test_an_ordered_polyline_passes(tmp_path):
+    """반대로, 순서가 맞으면 통과해야 한다 — 검사가 전부를 막으면 안 된다."""
+    import subprocess, sys, shutil
+    n = 800
+    lat = list(np.linspace(37.60, 37.62, n))
+    lon = list(np.linspace(126.94, 126.96, n))
+    alt = list(400.0 + 60.0 * np.sin(np.linspace(0, 20 * np.pi, n)))
+    # 선언 길이는 **실제 폴리라인 호장**이어야 한다. 경도 성분만 쓰면
+    # 위도 변화분(2.2km)이 빠져 검사가 오탐한다 — 처음에 그렇게 틀렸다.
+    payload = {"lat": lat, "lon": lon, "altitude_m": alt,
+               "mountain": "정상산",
+               "length_m": float(R._arc_len_m(lat, lon)[-1])}
+    here = os.path.dirname(os.path.abspath(__file__))
+    dst = os.path.join(here, "data_ok_tmp")
+    os.makedirs(dst, exist_ok=True)
+    json.dump(payload, open(os.path.join(dst, "trail_network.json"), "w",
+                            encoding="utf-8"))
+    try:
+        r = subprocess.run([sys.executable, "build_relief_wave.py",
+                            "--data-dir", "data_ok_tmp"], cwd=here,
+                           capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        assert r.returncode == 0, (r.stdout + r.stderr)[-800:]
+    finally:
+        shutil.rmtree(dst, ignore_errors=True)

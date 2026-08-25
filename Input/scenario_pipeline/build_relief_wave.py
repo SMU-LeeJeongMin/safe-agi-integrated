@@ -60,6 +60,9 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 MIN_PROMINENCE_M = 10.0
 # 극값이 이보다 적으면 파장을 말하지 않는다 — 표본 부족을 값으로 덮지 않는다.
 MIN_EXTREMA = 6
+# 🔴 내가 잰 호장이 파일이 선언한 코스 길이와 이 배수 이상 어긋나면
+#    **점 순서가 노선 순서가 아니다.** 그 위에서 잰 극값 간격은 파장이 아니다.
+ARC_MISMATCH_MAX_RATIO = 1.25
 RELIEF_GRADE = "MEASURED"
 
 
@@ -177,6 +180,32 @@ def main():
     alt = [alt[i] for i in keep]
 
     arc = _arc_len_m(lat, lon)
+
+    # ══════════════════════════════════════════════════════
+    #  🔴 점 순서가 노선 순서인가 — 재서 확인한다
+    # ══════════════════════════════════════════════════════
+    # 파일은 코스 길이를 `length_m` 로 선언한다(GPX 링크 길이의 합).
+    # 내가 점을 순서대로 이어 잰 호장이 그것과 크게 다르면, 폴리라인이
+    # 노선을 따라가지 않고 **왔다 갔다 한다**는 뜻이다.
+    # 그 위에서 잰 '인접 극값 간격' 은 능선 파장이 아니라 지그재그 간격이다.
+    #
+    # 실제로 북한산에서 걸렸다: 선언 10.00 km vs 실측 호장 33.3 km (3.3배).
+    # 이 검사가 없었다면 **틀린 값을 MEASURED 로 각인**할 뻔했다.
+    declared = tn.get("length_m")
+    measured_arc = float(arc[-1])
+    if declared:
+        ratio = measured_arc / float(declared)
+        if ratio > ARC_MISMATCH_MAX_RATIO or ratio < 1.0 / ARC_MISMATCH_MAX_RATIO:
+            raise SystemExit(
+                f"🔴 폴리라인 점 순서가 노선 순서가 아닙니다.\n"
+                f"   파일 선언 코스 길이  {float(declared):,.0f} m (length_m)\n"
+                f"   점을 이어 잰 호장    {measured_arc:,.0f} m  "
+                f"({ratio:.2f}배)\n"
+                f"   → 이 위에서 잰 극값 간격은 능선 파장이 아니라 지그재그 간격입니다.\n"
+                f"   **값을 만들지 않습니다.** build_trail_network 의 링크 정렬을 "
+                f"먼저 고쳐야 합니다\n"
+                f"   (링크를 '파일 순서대로' 잇고 있는데, 파일 순서가 걷는 순서가 "
+                f"아닙니다).")
     st = measure(arc, alt, a.min_prominence)
     if st is None:
         raise SystemExit(
