@@ -2212,7 +2212,7 @@ def render_scenario_select_page() -> None:
         paper_eyebrow="DTO-6 COURSE RECOMMENDATION",
         # 시나리오 카드 설명과 같은 길이감으로 한 줄 요약 (F1 카드 규격)
         paper_desc="개인 프로필 기반 적합도 산출 → 추천 코스 2건 반환",
-        paper_meta="DTO-2 등산로망 파생 코스 398건 연동, 8/26 시연 시 safe-api 연결 자리",
+        paper_meta="DTO-2 등산로망 파생 코스 398건 연동, safe-api 연결 자리",
         open_label="화면 열기 →",
         pill_label="시연 가능",
         pill_class="green",
@@ -2266,7 +2266,7 @@ def render_scenario_select_page() -> None:
         href="?page=monitor",
         paper_eyebrow="LIVE MONITOR",
         paper_desc="산행 세션의 워치 유입값을 실시간 스트림으로 관찰 → 이벤트 주입과 알림 발송 로그로 위험 반응 확인",
-        paper_meta="벽시계 기준 전체 세션 동시 진행, 알림 발생 전 10분을 평소 산행과 비교",
+        paper_meta="safe_db 실 세션 실시간 수신, 알림 발생 전 10분을 평소 산행과 비교",
         open_label="화면 열기 →",
         pill_label="BETA",
         pill_class="green",
