@@ -220,6 +220,54 @@ def nearest_shelter(lat: Any, lon: Any, speed_mpm: float = 50.0) -> dict[str, An
     }
 
 
+# ── 능선 기복 파장 정박점 (Input build_relief_wave.py 산출물) ──
+#
+# altitude_m 은 실측 GPX 고도에 능선 기복 사인파를 얹어 만듦. 그 파장이
+# 종전에는 국내 일반론 800m(PROJECT_DERIVED)였고, Input 14차에 그 산의
+# 고도 프로파일에서 직접 재기 시작함(MEASURED). anchor_map 이 A5_terrain 을
+# 정적 선언에서 이 런타임 정박점으로 옮겼으므로 화면 문구도 그것을 따라감
+#
+# ⚠️ 파장은 국소 경사에 영향을 주지 않음(능선 항의 미분에서 파장이 사라짐).
+#    그래서 이 문구는 고도 축에만 붙이고 경사 축에는 붙이지 않음
+@st.cache_data(show_spinner=False)
+def _relief_wave_anchor() -> dict[str, Any]:
+    """relief_wave.json 을 읽어 파장과 등급을 반환. 없으면 빈 dict"""
+    for name in _SHELTER_DIR_CANDIDATES:
+        path = _PIPELINE_ROOT / name / "relief_wave.json"
+        if not path.is_file():
+            continue
+        try:
+            with open(path, encoding="utf-8") as fp:
+                payload = json.load(fp)
+            wave = float(payload["relief_wave_m"])
+        except Exception:
+            continue
+        if wave <= 0:
+            continue
+        return {
+            "wave_m": wave,
+            "grade": str(payload.get("grade") or "MEASURED"),
+            "origin": str(payload.get("anchor_origin") or ""),
+            "mountain": payload.get("mountain"),
+            "dir": name,
+        }
+    return {}
+
+
+def relief_wave_status() -> dict[str, Any]:
+    """능선 기복 파장 정박점 상태 (화면 문구 생성용)"""
+    anchor = _relief_wave_anchor()
+    if not anchor:
+        return {"available": False}
+    return {
+        "available": True,
+        "wave_m": anchor["wave_m"],
+        "grade": anchor["grade"],
+        "origin": anchor["origin"],
+        "mountain": anchor.get("mountain"),
+    }
+
+
 # ── 부착 시나리오 목록 (유도 + 대조) ──────────────────────
 #
 # 후보는 scenario_spec.REGISTRY에서 유도하고(rulebook.label_columns), 실제 부착 여부는

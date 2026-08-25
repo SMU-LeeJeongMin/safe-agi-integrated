@@ -11,6 +11,7 @@ import pandas as pd
 
 from core import rulebook
 from core import dto5_spec
+from core import trainset
 from dto6 import spec as dto6_spec
 from scenarios.scenario_kit import MapTarget, ScenarioView, WhatIfMetric, fmt, user_info_items
 from utils.explanation import to_float
@@ -1277,6 +1278,36 @@ def _e1_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
     ]
 
 
+def _e1_impact_anchor_note() -> str:
+    """충격 임계의 근거 문장을 값에서 만듦
+
+    Input 14차에 낙상 쪽 앵커(손목 착용 문헌 임계 밴드)가 들어와 E1_impact 가
+    OUTCOME_PROXY 에서 EXTERNAL_ANCHORED 로 올라감. e1_params 가 임계와 판정을
+    함께 들고 오므로 그것을 읽음 — 문장을 화면에 적어 두면 임계를 옮길 때
+    어긋남. 구버전 e1_params(판정 함수 없음)에서는 종전 표현을 유지함
+    """
+    p = rulebook.params("E1")
+    check = getattr(p, "impact_threshold_check", None)
+    if not callable(check):
+        return "근거는 실측 정상 활동 p999 의 1.25배임 (낙상 라벨이 없는 대리 지표)"
+    try:
+        ok, why = check()
+    except Exception:
+        return ""
+    band = getattr(p, "WRIST_FALL_THRESHOLD_BAND_G", None)
+    min_peak = getattr(p, "REAL_FALL_MIN_PEAK_G", None)
+    why = _anchor_text(why).rstrip(".")
+    head = f"근거 — {why}." if ok else f"근거 미충족 — {why}."
+    tail = ""
+    if band:
+        tail += (" 밴드는 손목 착용 낙상 문헌 임계"
+                 f"(Gjoreski 2016 {band[0]}g, Khojasteh 2018 {band[1]}g)임.")
+    if min_peak:
+        tail += (f" 실낙상은 시뮬레이션보다 약해 최저 peak {float(min_peak):.1f}g"
+                 " 아래는 놓치므로 무응답 지속과 함께 판정함.")
+    return head + tail
+
+
 def _e1_feature_cards(row: pd.Series) -> list[dict[str, str]]:
     p = rulebook.params("E1")
     c = _e1_components(row)
@@ -1284,7 +1315,9 @@ def _e1_feature_cards(row: pd.Series) -> list[dict[str, str]]:
         {
             "feature": "impact_norm",
             "title": "충격 크기 정규화",
-            "desc": f"임계 {p.IMPACT_G_THRESHOLD:.1f}g 초과 충격을 {p.IMPACT_G_REF:.1f}g 기준으로 정규화",
+            "desc": (f"임계 {p.IMPACT_G_THRESHOLD:.2f}g 초과 충격을 "
+                     f"{p.IMPACT_G_REF:.1f}g 기준으로 정규화. "
+                     + _e1_impact_anchor_note()),
             "formula": f"낙상 충격 ÷ {p.IMPACT_G_REF:.1f}g",
             "calc": f"{to_float(row.get('impact_peak_g')):.2f} ÷ {p.IMPACT_G_REF:.1f}",
             "value": f"{c['impact']:.3f}",
@@ -1321,7 +1354,7 @@ def _e1_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
     if to_float(row.get("impact_recency_min"), default=999.0) <= p.IMPACT_LATCH_MIN:
         candidates.append((c["impact"] + 0.5, {
             "reason": f"{to_float(row.get('impact_peak_g')):.1f}g 충격이 {to_float(row.get('impact_recency_min')):.0f}분 전에 감지됨",
-            "hint": f"기준 {p.IMPACT_G_THRESHOLD:.1f}g을 넘는 충격은 {p.IMPACT_LATCH_MIN:.0f}분 동안 판정에 유지",
+            "hint": f"기준 {p.IMPACT_G_THRESHOLD:.2f}g을 넘는 충격은 {p.IMPACT_LATCH_MIN:.0f}분 동안 판정에 유지",
         }))
     if to_float(row.get("no_motion_dur_min")) >= p.NO_MOTION_MIN_THRESHOLD:
         candidates.append((c["nomot"] + 0.3, {
@@ -1608,26 +1641,69 @@ def _f3_components(row: pd.Series) -> dict[str, float]:
     return {"margin": margin, "m_risk": m_risk, "speed": speed, "slow": slow}
 
 
+def _anchor_text(text: str) -> str:
+    """Input 정박 문장을 화면 문구 규약으로 다듬음
+
+    정박 문장은 Input 쪽 원문을 그대로 물려받는 것이 원칙임(대시보드가 숫자를
+    다시 적으면 파일이 바뀔 때 어긋남). 다만 표기 규약만 맞춤 —
+    가운뎃점은 쉼표로 바꾸고 앞뒤 공백을 정리함
+    """
+    return (str(text or "").replace(" · ", ", ").replace("·", ", ")
+            .replace("  ", " ").strip())
+
+
+def _altitude_anchor_note() -> str:
+    """고도 축의 정박 문구를 값에서 만듦
+
+    altitude_m 은 실측 GPX 고도에 능선 기복 사인파를 얹어 만든 값임.
+    Input 14차에 그 파장을 국내 일반론(800m)에서 그 산의 고도 프로파일
+    실측으로 올렸고(anchor_map 이 A5_terrain 을 런타임 정박점으로 이설),
+    파일이 없는 환경에서는 여전히 일반론이므로 화면이 값을 보고 말함.
+    ⚠️ 파장은 국소 경사에 영향이 없으므로 경사 축에는 붙이지 않음
+    """
+    status = trainset.relief_wave_status()
+    if not status.get("available"):
+        return ("고도는 공식 GPX 실측 고도에 능선 기복을 얹어 만든 값이며, "
+                "기복 파장은 아직 국내 능선 봉우리 간격 일반론(800m)임. "
+                "Input 의 build_relief_wave.py 를 1회 실행하면 그 산의 고도 "
+                "프로파일에서 잰 파장으로 바뀜")
+    wave = float(status["wave_m"])
+    mountain = str(status.get("mountain") or "").strip()
+    where = f"{mountain} " if mountain else ""
+    return (f"고도는 공식 GPX 실측 고도에 능선 기복을 얹어 만든 값이며, "
+            f"기복 파장은 {where}고도 프로파일의 봉우리 및 안부 간격에서 잰 "
+            f"{wave:,.0f}m 실측임 (봉우리에서 봉우리까지 한 주기)")
+
+
+# 하산 속도 배수를 "근거 있는 값"으로 인정하는 정박 등급
+#   Input 14차에 배수 원천이 descent_ratio.json 으로 바뀌면서 등급이
+#   OFFICIAL_DERIVED 로 옴(산림빅데이터거래소 표준데이터 유도값).
+#   종전 코드는 MEASURED 만 보고 있어 실측 정박이 와도 원문 문장을 80자에서
+#   자른 채로 보여 줬음 — 등급 목록을 두어 두 등급을 함께 받음
+_DESCENT_ANCHORED_GRADES = ("MEASURED", "OFFICIAL_DERIVED")
+
+
 def _f3_descent_factor_note() -> str:
     """하산 속도 배수의 근거 문장을 값에서 만듦
 
     종전 문구는 "GIS FLINK 보행속도 기반"이었으나 실제 원천이 바뀜.
     f3_params가 배수와 정박 문장을 함께 들고 오므로 그것을 읽음 —
-    상수를 화면에 적어 두면 파일이 없는 환경에서 실측이라고 거짓말하게 됨
+    상수를 화면에 적어 두면 파일이 없는 환경에서 실측이라고 거짓말하게 됨.
+    통계값(구간 수, 분위, 제외 건수)은 정박 문장에 이미 있으므로 대시보드가
+    다시 적지 않음. 여기서 다시 적으면 파일이 바뀔 때 화면이 어긋남
     """
     p = rulebook.params("F3")
     factor = float(getattr(p, "DESCENT_SPEED_FACTOR", 1.0))
     status = getattr(p, "descent_speed_anchor_status", None)
     origin = str(status() if callable(status)
-                 else getattr(p, "DESCENT_SPEED_ORIGIN", "") or "")
-    if abs(factor - 1.0) < 1e-9:
+                 else getattr(p, "DESCENT_SPEED_ORIGIN", "") or "").strip()
+    grade = origin.split(":", 1)[0].strip()
+    if grade not in _DESCENT_ANCHORED_GRADES:
         return ("미적용(1.0)이며, 근거 없이 배수를 쓰지 않는다는 결정임. "
                 "산림빅데이터거래소 등산로 상행 및 하행 소요시간으로 실측 정박 가능")
+    detail = _anchor_text(origin.split(":", 1)[1]) if ":" in origin else ""
     head = f"{factor:.3f}배"
-    if origin.startswith("MEASURED"):
-        return (f"{head}이며 산림빅데이터거래소 등산로 표준데이터의 같은 구간 "
-                "상행 및 하행 소요시간(PMNTN_UPPL, PMNTN_GODN) 중위수 실측임")
-    return f"{head} ({origin[:80]})" if origin else head
+    return f"{head}이며 {detail}" if detail else head
 
 
 def _f3_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
@@ -1980,7 +2056,9 @@ def _f2_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
             "환경",
             [
                 ("체감더위", fmt(row.get("heat_index"), 1)),
-                ("고도", fmt(row.get("altitude_m"), 0, " m"), "기준 고도 이상에서 저산소, 기온 저하 부담 반영"),
+                ("고도", fmt(row.get("altitude_m"), 0, " m"),
+                 "기준 고도 이상에서 저산소, 기온 저하 부담 반영. "
+                 + _altitude_anchor_note()),
             ],
         ),
         (
@@ -2367,7 +2445,8 @@ def _a5_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
             "지형",
             [
                 ("구간 경사", fmt(row.get("slope_deg"), 1, "도"), _a5_slope_note(row)),
-                ("현재 고도", fmt(row.get("altitude_m"), 0, " m")),
+                ("현재 고도", fmt(row.get("altitude_m"), 0, " m"),
+                 _altitude_anchor_note()),
             ],
         ),
         (
@@ -3322,7 +3401,7 @@ def _e1_story(row: pd.Series) -> dict[str, Any]:
     noresp = to_float(row.get("no_response_dur_min"))
     if c["nsig"] > 0:
         headline = f'낙상 충격 {impact_g:.1f}g 후 움직임 없음 <span class="story-hl">{nomot:.0f}분</span>'
-        first = (f'기준({p.IMPACT_G_THRESHOLD:.1f}g)을 넘는 충격 <b>{impact_g:.1f}g</b>이 {recency:.0f}분 전 감지됨', False)             if recency <= p.IMPACT_LATCH_MIN else (f'움직임 없는 상태가 기준({p.NO_MOTION_MIN_THRESHOLD:.0f}분)을 넘겨 지속', False)
+        first = (f'기준({p.IMPACT_G_THRESHOLD:.2f}g)을 넘는 충격 <b>{impact_g:.1f}g</b>이 {recency:.0f}분 전 감지됨', False)             if recency <= p.IMPACT_LATCH_MIN else (f'움직임 없는 상태가 기준({p.NO_MOTION_MIN_THRESHOLD:.0f}분)을 넘겨 지속', False)
         items = [
             first,
             (f'움직임 없음 <b>{nomot:.0f}분</b>, 응답 요청에 무응답 <b>{noresp:.0f}분</b> 지속', False),
@@ -3331,7 +3410,7 @@ def _e1_story(row: pd.Series) -> dict[str, Any]:
     else:
         headline = '충격, 움직임 없음, 무응답 신호 <span class="story-hl">없음</span>'
         items = [
-            (f'기준({p.IMPACT_G_THRESHOLD:.1f}g)을 넘는 충격이 감지되지 않음', False),
+            (f'기준({p.IMPACT_G_THRESHOLD:.2f}g)을 넘는 충격이 감지되지 않음', False),
             ('움직임과 응답이 정상 범위에서 유지', False),
             ('넘어짐은 충격 하나가 아니라 <b>이상 신호의 조합</b>으로 판단', True),
         ]
