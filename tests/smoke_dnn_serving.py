@@ -120,9 +120,9 @@ def run_compare() -> None:
     check_artifacts()
     check_f4_action_mapping()
     print()
-    rows_fmt = "{:<4} {:>7} {:>9} {:>28} {:>28} {:>8} {:>9} {:>10}"
-    print(rows_fmt.format("SID", "session", "windows", "rule level 분포",
-                          "dnn level 분포", "일치율", "fallback", "ms/window"))
+    rows_fmt = "{:<4} {:>5} {:>7} {:>9} {:>28} {:>28} {:>8} {:>9} {:>10}"
+    print(rows_fmt.format("SID", "mode", "session", "windows", "rule level 분포",
+                          "dnn모드 level 분포", "일치율", "fallback", "ms/window"))
     failures = []
     for sid in SCENARIOS:
         session = pick_session(sid)
@@ -131,6 +131,7 @@ def run_compare() -> None:
         seq_rule = trainset.session_dto5(sid, session)
 
         engine_bridge.ENGINE_MODE = "dnn"
+        mode = engine_bridge._scenario_mode(sid)  # 시나리오 오버라이드 반영 (F3=rule)
         t0 = time.perf_counter()
         seq_dnn = trainset.session_dto5(sid, session)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
@@ -143,7 +144,12 @@ def run_compare() -> None:
 
         sources = Counter((item.get("risk") or {}).get("source") for item in seq_dnn)
         fallback = sources.get("rule_fallback", 0)
-        assert sources.get("dnn_v1", 0) > 0, f"{sid}: dnn 모드인데 dnn_v1 항목 0건 ({dict(sources)})"
+        if mode == "dnn":
+            assert sources.get("dnn_v1", 0) > 0, \
+                f"{sid}: dnn 모드인데 dnn_v1 항목 0건 ({dict(sources)})"
+        else:
+            assert set(k for k in sources if k) <= {"rule_oracle"}, \
+                f"{sid}: {mode} 오버라이드 모드인데 규칙 외 source 존재 ({dict(sources)})"
 
         if sid == "F4":
             # F4 특례: 분류 헤드 = 액션 코드, 라벨은 규칙 경로와 같은 액션 어휘
@@ -156,14 +162,16 @@ def run_compare() -> None:
 
         lv_rule = Counter((item.get("risk") or {}).get("level") for item in seq_rule)
         lv_dnn = Counter((item.get("risk") or {}).get("level") for item in seq_dnn)
+        # 일치율은 label 기준 — A1은 규칙 level 4(하드룰)와 헤드 '위험'(3·4 병합)이
+        # 같은 등급이므로 level 비교로는 구조적 불일치가 남는다 (라벨이 판정 정본)
         agree = sum(
             1 for a, b in zip(seq_rule, seq_dnn)
-            if (a.get("risk") or {}).get("level") == (b.get("risk") or {}).get("level")
+            if str((a.get("risk") or {}).get("label")) == str((b.get("risk") or {}).get("label"))
         ) / len(seq_rule)
 
         per_window = elapsed_ms / len(seq_dnn)
         print(rows_fmt.format(
-            sid, session, len(seq_dnn),
+            sid, mode, session, len(seq_dnn),
             str(dict(sorted(lv_rule.items(), key=lambda kv: str(kv[0])))),
             str(dict(sorted(lv_dnn.items(), key=lambda kv: str(kv[0])))),
             f"{agree * 100:.1f}%", fallback, f"{per_window:.2f}"))
