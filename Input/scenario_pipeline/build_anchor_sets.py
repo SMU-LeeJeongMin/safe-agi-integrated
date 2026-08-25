@@ -78,8 +78,15 @@ KEEP_LINES = ("방향:", "⚠️", "wrote data", "점 ",
               "train_ready.csv", "all_sessions.csv",
               "y_risk_level", "y_a1_label", "y_f3_action")
 
-# 근거 등급 표의 **행**은 고정 문구가 없다(`F1  OUTCOME_PROXY  실측 대리 …`).
+# 근거 등급 표의 **행**은 고정 문구가 없다(`- F1  OUTCOME_PROXY  실측 대리 …`).
 # 등급 리터럴로 알아본다 — 등급이 늘면 여기도 자동으로 따라온다.
+#
+# ⚠️ [14차, 두 번째] 처음에는 `parts[1]` 만 봤다. 그런데 실제 출력은
+#    `   - A1  MEASURED  실측` 이라 두 번째 토큰이 시나리오 id 다.
+#    그래서 **북한산의 근거 등급 블록이 헤더만 찍히고 비었다** — 청계산은
+#    행에 '근거없음' 이 들어 있어 우연히 통과했다. 근거가 다 있는 쪽만
+#    사라지는, 가장 나쁜 방향의 침묵이었다.
+#    토큰 위치를 가정하지 않는다. 등급 리터럴이 어디에 있든 그 줄은 등급 얘기다.
 def _keep(line):
     import anchor_map as _AM
     t = line.strip()
@@ -87,9 +94,7 @@ def _keep(line):
         return False
     if any(k in line for k in KEEP_LINES):
         return True
-    # 등급 리터럴로 시작하는 두 번째 토큰이면 근거 등급 표의 행이다.
-    parts = t.split()
-    return len(parts) >= 2 and parts[1] in _AM.GRADE_ORDER
+    return any(tok in _AM.GRADE_ORDER for tok in t.split())
 
 
 def _run(args, why):

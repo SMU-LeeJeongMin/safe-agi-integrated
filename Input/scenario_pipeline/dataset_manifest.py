@@ -388,6 +388,13 @@ def print_manifest(man: dict) -> None:
                 # 한글만이면 코드·검증과 대조할 수 없다.
                 ko = _GL.anchor_grade_ko(e["grade"])
                 print(f"   - {sid:<3} {e['grade']:<17} {ko:<14}{mark}")
+            # ⚠️ 아무 표시도 없이 끝나면 '근거없음이 없다' 와 '출력이 잘렸다' 가
+            #    구별되지 않는다. 없으면 없다고 말한다.
+            _ung = sorted(s for s, e in ev.items() if e.get("ungrounded"))
+            if _ung:
+                print(f"   ⚠️ 근거없음 {len(_ung)}종: {_ung}")
+            else:
+                print(f"   ✅ 근거없음 0 — {len(ev)}종 전량이 근거 위에 있다")
 
 
 def _diff_raw(a: dict, b: dict):

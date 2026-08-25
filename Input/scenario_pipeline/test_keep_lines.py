@@ -10,11 +10,60 @@ import build_anchor_sets as B
 import anchor_map as AM
 
 
+def _real_ledger_output():
+    """**실제 생산자**(dataset_manifest.print_manifest)의 출력을 그대로 받는다.
+
+    ⚠️ 손으로 적은 예시로 필터를 검사하면, 예시와 실물의 형식이 어긋날 때
+       테스트는 통과하고 화면은 빈다. 실제로 그렇게 됐다 — 실물은
+       `   - A1  MEASURED  실측` 인데 예시는 `-` 가 없었고, 그래서 근거가
+       다 있는 세트의 블록만 통째로 사라졌다.
+    """
+    import io as _io, contextlib
+    import dataset_manifest as DM
+    man = {"anchors": {"synth": {}, "synth_md5": "x", "db": {}, "db_groups": {},
+                       "raw": {}, "raw_content_md5": "y"},
+           "outputs": {},
+           "build": {"label_evidence": {
+               "A1": {"grade": "MEASURED", "ungrounded": []},
+               "E2": {"grade": "PROJECT_DERIVED", "ungrounded": []},
+               "F3": {"grade": "PLACEHOLDER", "ungrounded": ["descent_ref(런타임)"]},
+           }}}
+    buf = _io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        DM.print_manifest(man)
+    return buf.getvalue().splitlines()
+
+
 def test_evidence_ledger_block_survives_the_filter():
-    """근거 등급 헤더와 **표의 행**이 둘 다 통과해야 한다."""
-    assert B._keep("  근거 등급 (가장 약한 정박점이 정한다):")
-    assert B._keep("    A1  EXTERNAL_ANCHORED  외부 정박")
-    assert B._keep("    E2  PROJECT_DERIVED    프로젝트 유도")
+    """실제 출력의 헤더와 **모든 행**이 통과해야 한다."""
+    lines = _real_ledger_output()
+    ledger = [l for l in lines if any(g in l for g in
+                                      ("MEASURED", "PROJECT_DERIVED", "PLACEHOLDER"))
+              or "근거 등급" in l]
+    assert len(ledger) >= 4, f"생산자 출력이 바뀌었다: {lines}"
+    dropped = [l for l in ledger if not B._keep(l)]
+    assert not dropped, f"근거 등급 블록의 이 줄들이 요약에서 사라진다: {dropped}"
+
+
+def test_a_fully_grounded_set_is_not_silent():
+    """근거없음이 0 일 때 **아무 말도 안 하면** '잘렸다' 와 구별되지 않는다.
+
+    북한산 세트가 정확히 그랬다 — 헤더만 찍히고 아래가 비었다.
+    """
+    import io as _io, contextlib
+    import dataset_manifest as DM
+    man = {"anchors": {"synth": {}, "synth_md5": "x", "db": {}, "db_groups": {},
+                       "raw": {}, "raw_content_md5": "y"}, "outputs": {},
+           "build": {"label_evidence": {
+               "A1": {"grade": "MEASURED", "ungrounded": []},
+               "E2": {"grade": "MEASURED", "ungrounded": []}}}}
+    buf = _io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        DM.print_manifest(man)
+    out = buf.getvalue()
+    assert "근거없음 0" in out, "근거없음이 없다는 사실을 말하지 않는다"
+    assert any(B._keep(l) for l in out.splitlines() if "근거없음 0" in l), (
+        "그 줄이 요약 필터를 통과하지 못한다")
 
 
 def test_ungrounded_warning_survives():
