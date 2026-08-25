@@ -219,7 +219,35 @@ SOURCES = (
               "인구는 전국(2025)이다 — 연령 '모양' 만 쓰지만 일치하지 않는다. "
               "⚠️ '70대 이상' 에 80대+ 가 포함된다"),
 
+    dict(id="forest_trail_std", name="산림빅데이터거래소 등산로 표준데이터 (전국)",
+         org="한국등산·트레킹지원센터 / 산림빅데이터거래소",
+         url="https://www.forestdata.kr/",
+         license="원출처 이용조건 확인 필요",
+         artifacts=("Input/scenario_pipeline/build_descent_ratio.py",),
+         axes=("descent_ref 속도비",),
+         grade="OFFICIAL_DERIVED", status="경로개통", obtained="2026-08-25",
+         note="TB_FGDI_WG_MT_WAY_ALL 전국 57,890구간 · 북한산 540구간. "
+              "같은 구간의 **상행·하행 소요시간**(PMNTN_UPPL/PMNTN_GODN, 분)이 "
+              "나란히 있어 속도비가 바로 나온다 — F3 DESCENT_SPEED_FACTOR 의 "
+              "'GIS FLINK 방향별 소요시간 확인 후 교체' 자리다. "
+              "🔴 같은 표의 난이도 PMNTN_DFFL 은 **기각**: 북한산 540구간 중 "
+              "쉬움 533 / 중간 7(98.7%) · 전국도 쉬움 98.5% 로 변별력이 없다. "
+              "등급이 있다는 것과 라벨을 가른다는 것은 다르다. "
+              "⚠️ 하행 0분 구간은 '짧다' 인지 '미기입' 인지 알 수 없어 제외한다. "
+              "⚠️ 분 단위 정수라 짧은 구간(중위 175m)의 비가 거칠다 → 중위수 사용. "
+              "⚠️ 기준일 2016-12-31. 원본은 로컬 보관(저장소에 담지 않는다)"),
+
     # ── 기각 — '찾아봤고 안 됐다' 도 근거다 ────────────────
+    dict(id="nps_trail_gis", name="국립공원공단 국립공원 탐방로 공간데이터 2017",
+         org="국립공원공단", url="https://www.data.go.kr/",
+         license="공공누리", artifacts=(), axes=("F4 trail_difficulty",),
+         grade="PROJECT_DERIVED", status="기각", obtained="2026-08-25",
+         note="🔴 `난이도` 컬럼이 있으나 **등급이 아니라 연속 지수**다"
+              "(2.15 · 2.88 · 1.61 …). 그리고 910,110행은 노선이 아니라 "
+              "**좌표점**이라 `지리정보시스템 상 거리`·`쉐입거리`와 카운트가 "
+              "정확히 같다 — 고유값이 적은 것은 단계가 적어서가 아니라 노선이 "
+              "적어서다. 🟡 지수 자체는 등급 경계를 우리가 정하지 않아도 되므로 "
+              "재료로는 낫지만, 우리 GPX 링크와 접합할 식별자가 없다"),
     dict(id="nie_roadkill", name="국립생태원 로드킬 신고 현황",
          org="국립생태원", url="https://www.data.go.kr/",
          license="공공누리", artifacts=(), axes=("A2 sighting_recency",),

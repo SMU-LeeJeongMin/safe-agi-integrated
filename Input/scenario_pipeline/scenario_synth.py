@@ -159,8 +159,13 @@ ANCHORS = {
     # 외부 난이도 API 를 받으면 그때 OFFICIAL_DERIVED 로 올라간다.
     "F4_trail_difficulty": ("PROJECT_DERIVED:공식 GPX 링크 경사 × 규격 경계 "
                             "(f4_params.SLOPE_LO 10° / SLOPE_HI 35°) → 1~4 "
-                            "(build_trail_gpx.assign_difficulty). 등산로 난이도 "
-                            "공개 API 수령 시 OFFICIAL_DERIVED 로 교체"),
+                            "(build_trail_gpx.assign_difficulty). "
+                            "🔴 [14차] 공개 난이도 등급을 **받아서 확인했고 못 쓴다** — "
+                            "산림빅데이터거래소 PMNTN_DFFL 은 북한산 540구간 중 "
+                            "쉬움 533/중간 7(98.7%), 국립공원공단 난이도는 등급이 "
+                            "아니라 연속 지수이고 접합 식별자가 없다"
+                            "(external_sources: forest_trail_std · nps_trail_gis). "
+                            "재료인 경사는 실측이고 1~4 경계만 규격이다"),
 
     "A5_cluster_attr": "MEASURED (사고 31,526행 → 439 클러스터 density·severity 결합분포)",
     "A5_cluster_coord": ("MEASURED (439 클러스터 center_lat/lon 실좌표 — A5 세션 프레임을 "
@@ -208,8 +213,7 @@ ANCHORS = {
     # ⚠️ 손으로 적지 않는다 — 값에서 만든다. 종전에는 "상수 −20분" 이라고
     #    적혀 있었고 12차에 값이 0 이 된 뒤에도 그대로였다.
     "F3_terrain_shade": F3P.terrain_shade_anchor_status(),
-    "F3_descent_speed": ("PROJECT_DERIVED (GPS 관측 속도 × 1.0. GIS FLINK 방향별 "
-                         "소요시간 FW_TM/BW_TM 확인 전 배수 미적용)"),
+    "F3_descent_speed": F3P.descent_speed_anchor_status(),
     "F3_descent_dist": "PROJECT_DERIVED (등산로 폴리라인 호장 기준 들머리 잔여거리)",
     "F2_stress": F2P.F2_ANCHOR_STATUS,
     "E2_weather": E2P.e2_anchor_status(),

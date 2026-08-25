@@ -14,7 +14,7 @@
 
 ```bash
 python export_dashboard_trainset.py --sessions 484 --windows all
-  → out/train_ready.csv          94,147행 · 203컬럼 (X 152 + y 51)
+  → out/train_ready.csv          94,147행 · 205컬럼 (X 154 + y 51)
   → out/dataset_manifest.json    ← **반드시 함께 받는다**
 ```
 
@@ -50,8 +50,14 @@ python dataset_manifest.py --verify <상대 매니페스트>.json
 
 ### 🔴 135컬럼 기준은 폐기됐다
 
-A2·E1·E2 가 READY 로 올라가 **203컬럼 전량이 정본**이다.
-종전 기준으로 받으면 157컬럼이 빠진다.
+A2·E1·E2 가 READY 로 올라가 **9종 전량**(F1 · F2 · F3 · F4 · A1 · A2 · A5 · E1 · E2)의
+라벨이 정본이다. 격리는 **없다**. 205컬럼 (203 + `user_lat`/`user_lon`).
+종전 135컬럼 기준으로 받으면 157컬럼이 빠진다.
+
+⚠️ 컬럼 수의 정본은 이 문장이 아니라 동봉된 `dataset_manifest.json` 이다.
+   이 저장소는 '표가 코드보다 낡는' 사고를 이미 네 번 잡았고, 그중 한 번이
+   바로 이 인계 문서였다(HANDOFF 가 "6종만 투입 가능" 이라고 적고 있었다).
+   `test_handoff_is_current.py` 가 이 문서와 코드·매니페스트를 대조한다.
 
 ### 🔴 컬럼 접두 충돌 3건 — 이름이 시나리오를 가리키지 않는다
 
@@ -183,7 +189,7 @@ Role A 가 **WGS84 축척 일괄 교체**를 하면 두 계층의 거리 계산�
 | F1 공식 5벌 | 정본만 고치면 화면이 다른 계산을 그리고 학습셋은 구 라벨을 만든다 | `test_f1_axis_consistency` (7건) |
 | 라벨 문자열 7벌 | F3 를 고치면 DTO-5 `descent_warning` 이 조용히 어긋난다 | `grade_labels` 정본 + `test_grade_labels` (33건) |
 | 정적 정박점 표 | 정박점이 승격됐는데 표가 낡아 **F4 가 계속 `PENDING`** 이었다 | `test_anchor_classification` (28건) |
-| 135 → 203컬럼 | 종전 기준으로 받으면 157컬럼이 조용히 빠진다 | 매니페스트 동봉 + `--verify` |
+| 135 → 205컬럼 | 종전 기준으로 받으면 157컬럼이 조용히 빠진다 | 매니페스트 동봉 + `--verify` |
 
 **공통 형태는 하나다 — 같은 것을 두 곳이 말하면 늘 한쪽이 낡는다.**
 그래서 이 프로젝트의 규약은 *"사본을 만들지 않는다. 못 하면 테스트로 묶는다."* 다.
