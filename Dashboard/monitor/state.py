@@ -65,8 +65,26 @@ def set_paused(paused: bool) -> None:
         st.session_state.pop(PAUSED_TICK_KEY, None)
 
 
-def wallclock_pos(total: int, scenario_id: str, target: str) -> int:
-    """현재 벽시계 기준 재생 위치 (0 <= pos < total)."""
+# 재생을 첫 알림 몇 분 앞에서 시작할지 (데이터 분 단위)
+#   리플레이는 세션을 순환 재생하는데, 시작 위치가 첫 알림보다 앞이면
+#   알림 로그가 "지금까지 발송된 알림 없음"으로 뜸. 세션 길이의 절반 넘게
+#   그 상태였음(실측 평균 55%). 그래서 알림 직전부터의 구간만 순환시킴
+ALERT_LEAD_MINUTES = 3
+
+
+def wallclock_pos(total: int, scenario_id: str, target: str,
+                  start_pos: int = 0, tick: int | None = None) -> int:
+    """벽시계 기준 재생 위치 (start_pos <= pos < total).
+
+    start_pos를 주면 그 지점부터 끝까지만 순환함. 세션마다 고정 오프셋을
+    유지하므로 여러 세션이 서로 다른 구간을 동시에 재생하는 성질은 그대로임.
+    tick을 주면 그 시점 기준으로 계산함 (목록의 고정 표본 산출용)
+    """
     if total <= 0:
         return 0
-    return int((current_tick() + wallclock_offset(scenario_id, target)) % total)
+    start = min(max(int(start_pos or 0), 0), total - 1)
+    span = total - start
+    if span <= 0:
+        return start
+    base = current_tick() if tick is None else int(tick)
+    return start + int((base + wallclock_offset(scenario_id, target)) % span)

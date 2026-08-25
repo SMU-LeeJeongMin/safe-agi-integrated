@@ -277,13 +277,17 @@ def _map_center_follow(
     return lat, lon
 
 
-def _alert_map_points(payload, pos: int) -> list[dict]:
+def _alert_map_points(payload, pos: int, demo: dict | None = None) -> list[dict]:
     """알림이 발송된 분의 좌표 목록 생성 (지도 표시용).
 
     분 단위 feature(좌표)와 DTO-5(정식 판정)가 같은 인덱스로 정렬되어 있어
     알림 발송 분의 위치를 그대로 지도 점으로 변환할 수 있다.
     점에는 등급 색과 클릭 연동용 분 인덱스(minute)를 포함 (점 위 글씨 없음).
     리플레이 모드에서는 현재 재생 위치까지만 표시 (미래 미공개).
+
+    demo가 있으면(F1 전용 학습셋처럼 좌표 컬럼이 없는 세션) 시연 경로의
+    같은 분 좌표를 씀. 이것이 없으면 CSV 리플레이에서는 알림이 떠도 지도에
+    점이 하나도 찍히지 않았음 (실 DB 세션만 좌표가 있어 점이 보였음)
     """
     points: list[dict] = []
     if payload.features.empty:
@@ -299,9 +303,13 @@ def _alert_map_points(payload, pos: int) -> list[dict]:
         except (TypeError, ValueError):
             level = 0
         label, grade_hex, rgba = _MAP_GRADE.get(level, _MAP_GRADE[1])
-        row = payload.row_at(i)
-        lat = to_float(row.get("user_lat"))
-        lon = to_float(row.get("user_lon"))
+        if demo is not None:
+            index = min(max(i, 0), len(demo["lat"]) - 1)
+            lat, lon = float(demo["lat"][index]), float(demo["lon"][index])
+        else:
+            row = payload.row_at(i)
+            lat = to_float(row.get("user_lat"))
+            lon = to_float(row.get("user_lon"))
         if not lat or not lon:
             continue
         # 마우스오버 툴팁: 등급명 아래에 발생 날짜와 시각(KST) 두 줄 표기
@@ -316,7 +324,8 @@ def _alert_map_points(payload, pos: int) -> list[dict]:
             "lat": lat, "lon": lon,
             "label": "",                        # 점 위 글씨 없음 (색과 범례로만 구분)
             "grade": label,
-            "tooltip": f"{label} 알림{ts_text}",
+            "tooltip": (f"{label} 알림{ts_text}"
+                        + ("\n시연 경로 위 위치 (실측 좌표 아님)" if demo is not None else "")),
             "kind": "alert", "color": list(rgba),
             "grade_hex": grade_hex, "minute": i,
         })
@@ -389,7 +398,8 @@ def _render_live_area(
 
     재생 위치는 상태 저장 없이 현재 시각에서 계산하므로(wallclock_pos),
     모든 세션이 동시에 진행되고 페이지 이탈이나 새로고침과 무관하게 이어진다.
-    세션 끝에 도달하면 처음으로 순환한다.
+    순환 구간은 첫 알림 직전부터 세션 끝까지이며, 끝에 도달하면 그 시작점으로
+    돌아간다 (알림이 없는 세션은 종전대로 전 구간 순환).
     """
     features = payload.features
     dto5_sequence = payload.dto5_sequence
@@ -401,7 +411,12 @@ def _render_live_area(
         # 실시간: 데이터에 존재하는 마지막 분이 곧 현재 시점 (벽시계 불필요)
         pos = total - 1
     else:
-        pos = wallclock_pos(total, scenario_id, target)
+        # 시연 리플레이: 첫 알림 직전부터 순환 재생
+        #   (목록 등급 점과 같은 판정을 쓰도록 session_registry의 함수를 재사용)
+        from monitor.session_registry import alert_start_pos
+
+        reps = [(item.get("risk") or {}).get("representative") for item in dto5_sequence]
+        pos = wallclock_pos(total, scenario_id, target, alert_start_pos(reps))
 
     row = payload.row_at(pos)
     dto5 = payload.dto5_at(pos)
@@ -521,17 +536,20 @@ def _render_live_area(
                 track_paths, _track_marks = _track_layers(features, pos)
                 track_label = "이동 경로 (현재 시점까지)"
             if track_paths:
-                legend.append(("br", ""))
+                # 현재 위치와 같은 줄에 둠 (둘 다 "내가 지금 어디에 있나"를 말하는 항목)
                 legend.append((f"icon:#{_TRACK_HEX}:━", track_label))
-                legend_rows = max(legend_rows, 2)
             # 알림 발송 지점 표시: 어느 위치에서 위험했었는지 확인 (관제 피드백 반영)
-            alert_points = _alert_map_points(payload, pos)
+            alert_points = _alert_map_points(payload, pos, demo)
             if alert_points:
                 points = alert_points + points  # 현재 위치 점이 위에 그려지게 뒤에 배치
                 shown = {pt["grade"] for pt in alert_points}
-                for _lv, (g_label, g_hex, _rgba) in sorted(_MAP_GRADE.items()):
-                    if g_label in shown:
-                        legend.append((f"icon:#{g_hex}:●", f"{g_label} 알림"))
+                # 알림 등급은 짧은 항목이라 한 줄에 모아 둠 (앞 줄에 붙이면 접힘)
+                marks = [(f"icon:#{g_hex}:●", f"{g_label} 알림")
+                         for _lv, (g_label, g_hex, _rgba) in sorted(_MAP_GRADE.items())
+                         if g_label in shown]
+                if marks:
+                    legend.append(("br", ""))
+                    legend.extend(marks)
             # 산 이름은 상단 위치 좌표 옆 괄호 표기로 이동 (범례 미표시)
             # 주변 안전 지점(POI) 층: 현재 위치 반경 이내만 표시
             # (DB pois는 읽기 전용 조회, 표시 값은 시연용 예시 병행)
@@ -542,10 +560,15 @@ def _render_live_area(
             )
             if poi_points:
                 points = poi_points + points  # 현재 위치 점이 위에 그려지게 뒤에 배치
-                # POI 항목(위험 지점, 쉼터)은 둘째 줄에 함께 배치
-                legend.append(("br", ""))
-                legend.extend(poi_legend)
-                legend_rows = 2
+                # POI 항목은 한 줄에 하나씩 둠.
+                #   한 줄에 몰아 두면 위험 지점 문구가 길어 flex 줄바꿈이 일어나는데,
+                #   그때 벌어지는 간격(gap 12px)이 줄 사이 간격(margin 2px)과 달라
+                #   같은 목록인데 항목마다 간격이 달라 보임
+                for item in poi_legend:
+                    legend.append(("br", ""))
+                    legend.append(item)
+            # 범례 줄 수는 목록에서 직접 셈 (우측 컬럼 하강 높이 계산용)
+            legend_rows = 1 + sum(1 for dot_class, _ in legend if dot_class == "br")
             # 등산로 선 표시는 미사용 (참조표는 위치 옆 산, 등산로 거리 판정에만 사용)
             shelter = fatigue.get("nearest_shelter")
             if isinstance(shelter, dict) and shelter.get("lat") is not None:
@@ -781,7 +804,9 @@ def render_monitor_page() -> None:
             or st.query_params.get("source") == "live"
             or "::db_" in restored_key
         )
-        source_label = st.sidebar.radio(
+        # 라디오 점이 두 보기 사이에서 구분되지 않아 드롭다운으로 교체 (2026-08-25).
+        #   바로 아래 "자동 갱신"과 같은 위젯이라 사이드바 모양도 통일됨
+        source_label = st.sidebar.selectbox(
             "데이터 소스",
             ["시연 (CSV 리플레이)", "실시간 (safe_db)"],
             index=1 if default_live else 0,

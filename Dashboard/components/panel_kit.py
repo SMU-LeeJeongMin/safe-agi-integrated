@@ -515,7 +515,9 @@ def render_location_map(
                 continue
             rows[-1].append((dot_class, text))
         rows_html = "".join(
-            '<div class="icon-row dto5-map-legend" style="margin:2px 0;">'
+            # row-gap을 줄 간격(margin 2px + 2px)과 맞춤 — 한 줄 안에서 항목이
+            #   접힐 때 벌어지는 간격이 줄 사이 간격과 달라 보이던 문제
+            '<div class="icon-row dto5-map-legend" style="margin:2px 0;row-gap:4px;">'
             + "".join(
                 f'<span>{_legend_marker(dot_class)}{_safe(text)}</span>'
                 for dot_class, text in row

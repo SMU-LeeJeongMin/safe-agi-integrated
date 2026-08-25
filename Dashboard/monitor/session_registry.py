@@ -20,7 +20,7 @@ from core.source_loader import (
     resolve_source,
 )
 from utils.explanation import RISK_CAUTION, RISK_DANGER, RISK_WARNING, to_float
-from monitor.state import wallclock_pos
+from monitor.state import ALERT_LEAD_MINUTES, wallclock_pos
 from core import trainset
 
 
@@ -205,12 +205,28 @@ def risk_grade(representative: float) -> str:
     return "위험"
 
 
-def session_snapshot(entry: SessionEntry, pos: int | None = None) -> dict[str, Any]:
+def alert_start_pos(representatives: list[Any]) -> int:
+    """재생 시작 위치 — 첫 알림 직전 (알림이 없는 세션이면 0)
+
+    첫 알림 시점은 위험도가 경고(RISK_WARNING)에 처음 닿는 분과 같음.
+    F1 세션 14건 전량에서 두 값이 일치함을 확인하고 이 판정을 씀 (2026-08-25).
+    무거운 DTO-5 생성 없이 목록의 위험도 조회표만으로 계산되므로,
+    목록의 등급 점과 상세 화면이 같은 위치를 보게 됨
+    """
+    first = next((i for i, value in enumerate(representatives)
+                  if to_float(value) >= RISK_WARNING), None)
+    if first is None:
+        return 0
+    return max(0, int(first) - ALERT_LEAD_MINUTES)
+
+
+def session_snapshot(entry: SessionEntry, pos: int | None = None,
+                     tick: int | None = None) -> dict[str, Any]:
     if entry.is_db:
         return _db_snapshot(entry)
-    
+
     if entry.is_synth:
-        return _synth_snapshot(entry, pos)
+        return _synth_snapshot(entry, pos, tick)
     try:
         raw = _read_json_file(str(entry.dto5_path), _fingerprint(entry.dto5_path))
         sequence = _extract_dto5_sequence(raw)
@@ -218,7 +234,9 @@ def session_snapshot(entry: SessionEntry, pos: int | None = None) -> dict[str, A
         sequence = []
     total = len(sequence)
     if pos is None:
-        pos = wallclock_pos(total, entry.scenario_id, entry.session_id)
+        reps = [(item.get("risk") or {}).get("representative") for item in sequence]
+        pos = wallclock_pos(total, entry.scenario_id, entry.session_id,
+                            alert_start_pos(reps), tick)
     safe_pos = min(max(int(pos), 0), total - 1) if total else 0
     representative = 0.0
     if total:
@@ -239,7 +257,8 @@ def session_snapshot(entry: SessionEntry, pos: int | None = None) -> dict[str, A
     }
 
 
-def _synth_snapshot(entry: SessionEntry, pos: int) -> dict[str, Any]:
+def _synth_snapshot(entry: SessionEntry, pos: int | None,
+                    tick: int | None = None) -> dict[str, Any]:
     """학습셋 세션용 리스트 요약. 위험도는 규칙 오라클 정답 기준.
 
     세션마다 DTO-5 시퀀스를 통째로 만들지 않고, 캐시된 조회 테이블
@@ -249,7 +268,8 @@ def _synth_snapshot(entry: SessionEntry, pos: int) -> dict[str, Any]:
     reps = trainset.session_risk_lookup(entry.scenario_id).get(entry.synth_session_id, [])
     total = len(reps)
     if pos is None:
-        pos = wallclock_pos(total, entry.scenario_id, entry.session_id)
+        pos = wallclock_pos(total, entry.scenario_id, entry.session_id,
+                            alert_start_pos(reps), tick)
     safe_pos = min(max(int(pos), 0), total - 1) if total else 0
     representative = to_float(reps[safe_pos]) if total else 0.0
 

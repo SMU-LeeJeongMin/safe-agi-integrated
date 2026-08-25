@@ -442,11 +442,13 @@ def _render_risk_history_compare(
             title={"text": "전체 산행 위험 등급 비교" if record is not None else "대표 위험도 흐름",
                    "font": {"size": 20}, "y": 0.97, "yanchor": "top"},
             height=340,
-            margin={"l": 8, "r": 8, "t": 78, "b": 8},
+            # 위 여백은 제목, 범례, "현재 시점" 주석 세 층이 겹치지 않을 만큼 확보
+            margin={"l": 8, "r": 8, "t": 106, "b": 8},
             plot_bgcolor="#ffffff", font={"size": 16},
             # 글씨 규격은 [1] 시간별 그래프(style_feature_fig)와 동일
             legend={
-                "orientation": "h", "x": 0, "xanchor": "left", "y": 1.0, "yanchor": "bottom",
+                # 범례를 그래프 위로 더 띄움 — y=1.0이면 "현재 시점" 주석과 같은 자리에 겹침
+                "orientation": "h", "x": 0, "xanchor": "left", "y": 1.16, "yanchor": "bottom",
                 "font": {"size": 15},
                 # 항목 사이 간격은 항목 폭으로 확보 (이름 끝 공백은 렌더 시 무시됨)
                 "entrywidth": 112, "entrywidthmode": "pixels",

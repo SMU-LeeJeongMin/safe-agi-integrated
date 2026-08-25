@@ -13,11 +13,16 @@ import streamlit as st
 
 from components.layout import safe_html
 from monitor.session_registry import SessionEntry, session_snapshot
-from monitor.state import PAUSED_TICK_KEY, _get_state, current_tick, wallclock_offset
+from monitor.state import PAUSED_TICK_KEY, _get_state, current_tick
 
 
 # 등급별 표시 표본 수 (등급마다 이 개수만큼 랜덤 표본 표시)
 GRADE_SAMPLE_LIMIT = 5
+
+# 목록에 한 번에 띄우는 세션 수 상한 (시연 CSV 리플레이)
+#   등급별 표본을 위험 등급이 높은 쪽부터 번갈아 뽑아 등급 다양성은 유지하고
+#   총원만 제한함. 실 DB 목록은 사람당 세션 1개라 이 상한을 적용하지 않음
+LIST_SAMPLE_LIMIT = 10
 
 # 시연용 고정 표시 세션: 표본 추출과 무관하게 항상 목록에 유지
 PINNED_SESSION_IDS = {"synth25_kn003"}
@@ -50,17 +55,28 @@ def _stable_rank(key: str, anchor: int) -> int:
 
 
 def _grade_roster(pairs: list[tuple[SessionEntry, dict]], anchor: int) -> list[str]:
-    """창 시작 시점 등급 기준 등급별 GRADE_SAMPLE_LIMIT개 고정 표본 key 목록."""
+    """창 시작 시점 등급 기준 고정 표본 key 목록 (총 LIST_SAMPLE_LIMIT개).
+
+    등급별로 나눈 뒤 위험 등급이 높은 쪽부터 한 개씩 번갈아 담아,
+    총원을 줄여도 등급이 한쪽으로 쏠리지 않게 함
+    """
     by_grade: dict[str, list[str]] = {}
     for entry, snap in pairs:
-        total = int(snap.get("total") or 0)
-        pos = (anchor + wallclock_offset(entry.scenario_id, entry.session_id)) % total if total else 0
-        grade = session_snapshot(entry, pos)["grade"]
+        # 재생 위치 계산식은 session_snapshot 안에 한 곳만 두고 tick만 넘김
+        #   (여기서 따로 계산하면 알림 직전 시작 규칙과 어긋남)
+        grade = session_snapshot(entry, tick=anchor)["grade"]
         by_grade.setdefault(grade, []).append(entry.key)
-    roster: list[str] = []
     for keys in by_grade.values():
         keys.sort(key=lambda k: _stable_rank(k, anchor))
-        roster.extend(keys[:GRADE_SAMPLE_LIMIT])
+    ordered = [by_grade[grade] for grade in reversed(GRADE_ORDER) if grade in by_grade]
+    ordered += [keys for grade, keys in by_grade.items() if grade not in GRADE_ORDER]
+    roster: list[str] = []
+    for index in range(GRADE_SAMPLE_LIMIT):
+        for keys in ordered:
+            if index < len(keys):
+                roster.append(keys[index])
+                if len(roster) >= LIST_SAMPLE_LIMIT:
+                    return roster
     return roster
 
 GRADE_ORDER = ["정상", "주의", "경고", "위험"]
@@ -125,7 +141,8 @@ def _render_session_list(entries: list[SessionEntry], selected_key: str | None) 
     #  - 관찰 중인 세션은 표본에서 빠져도 항상 목록에 유지
     anchor = _anchor_tick()
     sampled: list[tuple[SessionEntry, dict]]
-    if visible and all(entry.is_db for entry, _ in visible):
+    is_db_list = bool(visible) and all(entry.is_db for entry, _ in visible)
+    if is_db_list:
         # 실 DB(라이브) 목록: 이미 사람당 대표 세션 1개로 축약된 상태이므로
         # 등급별 표본 추출(5개 제한)을 생략하고 전원 표시
         sampled = list(visible)
@@ -157,6 +174,9 @@ def _render_session_list(entries: list[SessionEntry], selected_key: str | None) 
         for pairs in by_grade.values():
             pairs.sort(key=lambda pair: _stable_rank(pair[0].key, anchor))
             sampled.extend(pairs[:GRADE_SAMPLE_LIMIT])
+        # 등급 필터를 걸어도 총원 상한은 같게 유지
+        sampled.sort(key=lambda pair: _stable_rank(pair[0].key, anchor))
+        sampled = sampled[:LIST_SAMPLE_LIMIT]
     # 고정 표시 세션은 표본에서 빠져도 항상 추가
     for pair in visible:
         if pair[0].session_id in PINNED_SESSION_IDS and all(
@@ -165,6 +185,16 @@ def _render_session_list(entries: list[SessionEntry], selected_key: str | None) 
             sampled.append(pair)
     if selected_key and all(entry.key != selected_key for entry, _ in sampled):
         sampled += [pair for pair in visible if pair[0].key == selected_key]
+    # 고정 표시와 관찰 중인 세션을 더한 뒤에도 총원 상한을 지킴
+    #   (그 둘은 남기고 나머지를 뒤에서부터 덜어냄)
+    if not is_db_list and len(sampled) > LIST_SAMPLE_LIMIT:
+        keep_keys = {
+            entry.key for entry, _ in sampled
+            if entry.session_id in PINNED_SESSION_IDS or entry.key == selected_key
+        }
+        keep = [pair for pair in sampled if pair[0].key in keep_keys]
+        rest = [pair for pair in sampled if pair[0].key not in keep_keys]
+        sampled = (keep + rest)[:max(LIST_SAMPLE_LIMIT, len(keep))]
     visible = sampled
 
     # 정렬: session_id 오름차순을 기본 고정키로 두고 선택 기준을 위에 덮는다.
