@@ -463,12 +463,31 @@ def _pipeline_sessions_csv() -> Path | None:
     return candidates[0] if candidates else None
 
 
+# 라벨 CSV 파일명은 export_dashboard_trainset.py 의 --windows 값이 정함
+#     --windows dashboard  →  all_windows_w1.csv   (분 단위만)
+#     --windows all        →  train_ready.csv      (창 1/3/5/10/13 전체)
+#   build_anchor_sets.py 는 정본 세트를 "--windows all" 로 만들므로 정본
+#   폴더에는 train_ready.csv 만 있음. 종전에는 all_windows*.csv 만 찾아
+#   정본을 읽고도 라벨이 비었고, F1 DTO-5 가 통째로 안 만들어졌음
+#   (train_ready.csv 는 창이 섞여 있으나 _read_minute_labels 가
+#    window_size == 1 만 남기므로 분 단위 라벨로 쓰는 데 문제 없음)
+_LABEL_CSV_NAMES = ("all_windows_w1.csv", "train_ready.csv")
+
+
 def _pipeline_labels_csv() -> Path | None:
     out = pipeline_out_dir()
     if not out.is_dir():
         return None
-    candidates = sorted(out.glob("all_windows*.csv"))
-    return candidates[0] if candidates else None
+    for name in _LABEL_CSV_NAMES:
+        path = out / name
+        if path.is_file():
+            return path
+    # 이름이 또 바뀌는 경우의 폭넓은 폴백
+    for pattern in ("all_windows*.csv", "train_*.csv"):
+        candidates = sorted(out.glob(pattern))
+        if candidates:
+            return candidates[0]
+    return None
 
 
 # 통합 산출물 자동 생성 (Streamlit Cloud 등 clone 직후 환경 대응)
@@ -908,6 +927,13 @@ def _generic_session_dto5(scenario_id: str, rows: pd.DataFrame) -> list[dict[str
     """
     spec = pipeline_label_columns()[scenario_id]
     sequence: list[dict[str, Any]] = []
+    # 규격 5.6 쉼터를 실을 시나리오는 좌표가 필요함. 라벨 CSV에 좌표가 없는
+    #   산출물(203컬럼)에서도 신호 쪽에서 끌어옴 — F1 경로와 같은 처리
+    coords: dict[int, tuple[float, float]] = {}
+    if scenario_id.upper() == "F2" and not ({"user_lat", "user_lon"} <= set(rows.columns)):
+        session_ids = rows["session_id"].dropna().unique() if "session_id" in rows.columns else []
+        if len(session_ids):
+            coords = session_minute_coords(scenario_id, int(session_ids[0]))
     for _, row in rows.iterrows():
         scores = {
             col: round(float(row[col]), 4)
@@ -940,6 +966,9 @@ def _generic_session_dto5(scenario_id: str, rows: pd.DataFrame) -> list[dict[str
         #   (null 을 넣으면 화면이 "받았는데 비었다"로 읽음)
         if scenario_id.upper() == "F2":
             lat, lon = row.get("user_lat"), row.get("user_lon")
+            if (lat is None or pd.isna(lat)) and coords:
+                key = item["minute"]
+                lat, lon = coords.get(key if key is not None else -1, (None, None))
             shelter = nearest_shelter(lat, lon)
             if shelter is not None:
                 item["nearest_shelter"] = shelter
