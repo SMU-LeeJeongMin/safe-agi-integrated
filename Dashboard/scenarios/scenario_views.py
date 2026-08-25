@@ -847,7 +847,10 @@ F4_VIEW = ScenarioView(
         3: ("Model Explanation Panel", "코스 부담 점수와 종합 점수, 코스 판정 근거를 보여주는 panel"),
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
-    map_target=MapTarget(label="코스 목표 지점", radius_column="remaining_dist_m"),
+    # remaining_dist_m도 anchor_map에서 descent_ref(실측 들머리)에 기댐 —
+    #   F3과 같은 기준점이므로 같은 앵커를 씀
+    map_target=MapTarget(label="코스 목표 지점 (실측 들머리)", radius_column="remaining_dist_m",
+                         anchor_kind="trailhead", anchor_match="nearest"),
 )
 
 
@@ -1217,7 +1220,10 @@ A2_VIEW = ScenarioView(
         3: ("Model Explanation Panel", "구역 점수와 종합 점수, 경고 판정 근거를 보여주는 panel"),
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
-    map_target=MapTarget(label="야생동물 출몰 지점", radius_column="dist_to_sighting_m"),
+    # 출몰 POI는 build_anchor_poi_db.py가 cate_cd 700930으로 정박한 실측 좌표라
+    #   거리 대조로 지점을 특정할 수 있음 (없으면 원 표시로 내려감)
+    map_target=MapTarget(label="야생동물 출몰 지점", radius_column="dist_to_sighting_m",
+                         anchor_kind="sighting"),
 )
 
 
@@ -1578,8 +1584,9 @@ E1_VIEW = ScenarioView(
         4: ("What-If Simulating Panel", "충격과 무응답 값을 바꿨을 때 에스컬레이션이 어떻게 달라지는지 확인하는 panel"),
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
+    # E1은 구조적으로 대상 지점이 없음 — 연계로 해소되는 항목이 아님
     map_target=MapTarget(label="구조 요청 전송 위치",
-                        pending_note="E1은 별도 대상 지점이 없고 현재 위치 자체가 보호자와 119로 전송되는 값입니다. 전송 이력은 서버 영역입니다."),
+                        pending_note="E1은 대상 지점이 따로 없고 현재 위치 자체가 보호자와 119로 전송되는 값이라, 지도에 찍을 다른 지점이 없는 것이 정상입니다. 전송 이력은 서버 영역입니다."),
 )
 
 
@@ -1924,7 +1931,10 @@ F3_VIEW = ScenarioView(
         4: ("What-If Simulating Panel", "여유 시간과 하산 속도를 바꿨을 때 하산 권고가 어떻게 달라지는지 확인하는 panel"),
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
-    map_target=MapTarget(label="하산 완료 지점", radius_column="descent_dist_m"),
+    # descent_dist_m의 기준점이 곧 실측 들머리 POI(cate_cd 100000)임.
+    #   등산로를 따라 잰 거리라 직선거리 대조로는 일치하지 않으므로 최근접으로 찍음
+    map_target=MapTarget(label="하산 완료 지점 (실측 들머리)", radius_column="descent_dist_m",
+                         anchor_kind="trailhead", anchor_match="nearest"),
 )
 
 
@@ -2285,8 +2295,11 @@ F2_VIEW = ScenarioView(
         3: ("Model Explanation Panel", "복합 점수와 종합 점수, 회복 산행 권고 근거를 보여주는 panel"),
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
+    # 규격 5.6 F2 = risk + nearest_shelter. 쉼터 정박점(shelter_poi.json)이 있으면
+    #   좌표가 실값이라 원 대신 지점으로 찍음
     map_target=MapTarget(label="추천 쉼터 (nearest_shelter)",
-                        pending_note="쉼터 정박점(shelter_poi.json)이 없어 거리를 표시할 수 없습니다. Input의 build_shelter_poi.py를 1회 실행하면 safe_db pois 쉼터 코드 8종 실측 좌표로 채워집니다."),
+                        point_source="shelter",
+                        pending_note="쉼터 정박점(shelter_poi.json)이 없어 지점을 표시할 수 없습니다. Input의 build_shelter_poi.py를 1회 실행하면 safe_db pois 쉼터 코드 8종 실측 좌표로 채워집니다."),
 )
 
 
@@ -3154,9 +3167,12 @@ E2_VIEW = ScenarioView(
         3: ("Model Explanation Panel", "두 축의 점수와 동시성 결합, 하드룰 발동 근거를 보여주는 panel"),
     },
     # [6] 지도: 기상은 지점 좌표가 아니라 세션 전체에 걸리는 값이라 대상 표기 없음
+    # 기상 정박점(weather_extremes.json)은 관측소 번호만 담고 좌표가 없어 지점을
+    #   찍을 수 없음. 좌표가 들어오면 이 자리에 관측소를 표시할 수 있음
     map_target=MapTarget(label="기상 관측 지점",
                         pending_note="기상 축은 특정 좌표가 아니라 세션 전체에 걸리는 값입니다. "
-                                     "실시간 기상 연계(iNavi 경로)가 붙으면 관측 지점을 표시합니다."),
+                                     "정박점(weather_extremes.json)에 관측소 번호는 있으나 좌표가 없어 "
+                                     "지점을 찍지 못합니다. 관측소 좌표나 실시간 기상 연계가 붙으면 표시합니다."),
 )
 
 

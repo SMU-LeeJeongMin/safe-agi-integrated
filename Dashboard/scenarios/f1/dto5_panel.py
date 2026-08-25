@@ -187,23 +187,9 @@ def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str) -> None:
 
     if points:
         render_location_map(points=points, zoom=13.25, legend=legend)
-        if has_shelter:
-            # 정박점 상태를 값에서 만들어 표기. "실측"이라고만 적으면 개방 여부까지
-            #   확인된 것으로 읽히므로 못 아는 것을 함께 남김
-            from core.trainset import shelter_anchor_status
-
-            status = shelter_anchor_status()
-            if status.get("available"):
-                unusable = int(status.get("unusable_names") or 0)
-                note = (f"쉼터 지점은 safe_db pois 쉼터 코드 8종 실측 좌표 "
-                        f"{status['count']:,}점에서 최근접으로 고른 것입니다. "
-                        "개방 여부와 운영 시간은 pois에 없어, 위치는 실측이지만 "
-                        "지금 이용 가능한지는 알 수 없습니다.")
-                if unusable:
-                    note += (f" 이 중 {unusable:,}점은 고유 이름이 없어 "
-                             "유형명으로 표기합니다.")
-                render_soft_notice(note)
-        else:
+        # 쉼터가 찍힌 경우의 안내는 두지 않음 — 정박점 출처와 개방 여부 미확인은
+        #   위 "추천 쉼터" 말풍선 i 툴팁이 이미 적고 있어 두 곳에 두면 한쪽만 낡음
+        if not has_shelter:
             render_soft_notice(
                 "규격 5.6 nearest_shelter를 채울 쉼터 정박점(shelter_poi.json)이 없어 "
                 "현재 위치만 표시합니다. Input의 build_shelter_poi.py를 1회 실행하면 "

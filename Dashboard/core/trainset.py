@@ -902,6 +902,14 @@ def _generic_session_dto5(scenario_id: str, rows: pd.DataFrame) -> list[dict[str
             },
             "alerts": [],
         }
+        # 규격 5.6 — F2 응답은 risk 와 nearest_shelter 로 구성됨.
+        #   좌표와 쉼터 정박점이 다 있을 때만 채우고, 없으면 필드를 만들지 않음
+        #   (null 을 넣으면 화면이 "받았는데 비었다"로 읽음)
+        if scenario_id.upper() == "F2":
+            lat, lon = row.get("user_lat"), row.get("user_lon")
+            shelter = nearest_shelter(lat, lon)
+            if shelter is not None:
+                item["nearest_shelter"] = shelter
         # 시나리오별 부가 라벨 (E1 trigger, F2 advice 등) — 있으면 risk 블록에 실음
         for extra_key in ("trigger", "advice"):
             extra_col = spec.get(extra_key)

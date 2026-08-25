@@ -82,11 +82,27 @@ class MapTarget:
     label: str
     radius_column: str | None = None
     pending_note: str | None = None
-    # 실측 앵커 대조 종류 ("hazard" = 위험 POI, "cluster" = 사고 클러스터 중심).
+    # 실측 앵커 대조 종류
+    #   hazard     위험 POI (A1)           data/hazard_poi.json
+    #   cluster    사고 클러스터 중심 (A5)  data/accident_cluster_anchor.json
+    #   sighting   야생동물 출몰 POI (A2)   data/sighting_poi.json
+    #   trailhead  들머리 POI (F3, F4)      data/trailhead_poi.json
     # Input 갱신(2026-08-23)으로 앵커가 실측 좌표가 되어, 파이프라인 거리와
     # 앵커 좌표를 대조해 거리가 일치하는 지점을 특정할 수 있게 됨.
     # None이거나 대조 실패 시 기존 원 표시로 동작
     anchor_kind: str | None = None
+    # 앵커를 고르는 방법
+    #   "distance"  파이프라인 거리와 직선거리가 일치하는 앵커 (기본)
+    #   "nearest"   현재 위치에서 가장 가까운 앵커
+    # 등산로를 따라 잰 거리(F3 descent_dist_m, F4 remaining_dist_m)는 직선거리보다
+    # 길어서 "distance" 대조가 구조적으로 실패함. 그 경우 기준점 자체는 하나로
+    # 정해져 있으므로(descent_ref = 실측 들머리) 최근접으로 찍고, 원의 반지름이
+    # 등산로 거리라는 것을 문구로 밝힘
+    anchor_match: str = "distance"
+    # 대상 좌표를 파이프라인 거리 없이 직접 구할 수 있는 경우
+    #   "shelter"  core.trainset.nearest_shelter (규격 5.6 F2, F1)
+    # radius_column 이 없어도 지점을 찍을 수 있으므로 pending 안내를 대체함
+    point_source: str | None = None
 
 
 @dataclass
@@ -850,22 +866,13 @@ def render_peer_comparison(view: ScenarioView | None, row: pd.Series, dto5: dict
     if not items:
         return
 
-    # 제목과 설명에 모집단과 표기 뜻을 명시함 (2026-08-24 피드백 반영)
-    #   종전 순위 문구는 "상위 N%", "하위 N%"였는데 상위를 등수가 좋은 쪽으로
-    #   읽어 "심박이 높으니 하위여야 하지 않나"는 지적이 나왔음.
-    #   실제 뜻은 값의 크기이므로 peer_ref.rank_phrase를 "값이 높은 쪽 N%"로
-    #   바꾸고, 여기서도 크기와 좋고 나쁨이 다른 축임을 밝힘
-    #   검증 (50대 남성 산행 세션 49,184건): p25 87, 중앙 96, p75 107 bpm이며
-    #   117 bpm의 백분위가 81.6이라 값이 높은 쪽 18%가 실측으로 맞음
     who = built["who"] or "같은 조건"
-    title = f'{who} 산행 세션 중 나의 위치 ({int(built["sample"]):,}건 기준)'
+    title = f'{who} 중 나의 위치 ({who} 세션 {int(built["sample"]):,}건 기준)'
     st.markdown(
         (
             f'<div class="panel-subsection"><span>{escape(title)}</span></div>'
             '<div class="panel-description">'
-            '같은 연령대 및 성별의 산행 세션과 비교한 위치입니다. '
-            '높은 쪽과 낮은 쪽은 값의 크기를 뜻하며 좋고 나쁨을 뜻하지 않습니다. '
-            '항목마다 어느 쪽이 부담인지는 각 막대 아래 문장에 적었습니다. '
+            '같은 연령대 및 성별 세션 안에서 이 사용자의 값이 놓인 위치입니다. '
             '진한 구간이 가운데 50% (25~75 분위), 흰 눈금이 중앙값입니다.</div>'
             + "".join(_peer_meter(item) for item in items)
         ),
@@ -1296,47 +1303,95 @@ _DEFAULT_ZOOM = 13.25
 def _geo_anchors(kind: str) -> list[dict[str, Any]]:
     """실측 지오 앵커 적재 (Input 산출물. 없으면 빈 목록 — 원 표시로 동작)
 
-    hazard   Input/scenario_pipeline/data/hazard_poi.json (실측 위험 POI 43점)
-    cluster  Input/scenario_pipeline/data/accident_cluster_anchor.json joint의
-             클러스터 중심 좌표 (DBSCAN 439개)
+    hazard     data/hazard_poi.json           실측 위험 POI (700910, 700920, 700940, 700950)
+    cluster    data/accident_cluster_anchor.json  joint의 클러스터 중심 (DBSCAN 439개)
+    sighting   data/sighting_poi.json         야생동물 출몰 POI (700930, 60점)
+    trailhead  data/trailhead_poi.json        들머리 POI (100000) — F3, F4의 descent_ref
+
+    정박점 폴더는 세트별로 나뉘어 있음 (data_bukhan 정본, data 공용).
+    다른 산의 앵커가 조용히 들어오지 않도록 정본을 먼저 보고 하나만 씀
     """
     import json
 
     from core.registry import REPO_ROOT
 
-    base = REPO_ROOT / "Input" / "scenario_pipeline" / "data"
+    roots = [REPO_ROOT / "Input" / "scenario_pipeline" / name
+             for name in ("data_bukhan", "data")]
+
+    def _load(filename: str):
+        for root in roots:
+            path = root / filename
+            if path.is_file():
+                with open(path, encoding="utf-8") as fh:
+                    return json.load(fh)
+        return None
+
     try:
         if kind == "hazard":
-            with open(base / "hazard_poi.json", encoding="utf-8") as fh:
-                rows = json.load(fh)
+            rows = _load("hazard_poi.json") or []
             return [{"lat": float(r["lat"]), "lon": float(r["lon"]),
                      "name": str(r.get("poi_name") or r.get("hazard_type") or "위험 지점")}
                     for r in rows]
         if kind == "cluster":
-            with open(base / "accident_cluster_anchor.json", encoding="utf-8") as fh:
-                data = json.load(fh)
+            data = _load("accident_cluster_anchor.json") or {}
             return [{"lat": float(r["center_lat"]), "lon": float(r["center_lon"]),
                      "name": "사고 다발 구역 중심"}
                     for r in data.get("joint", [])
                     if r.get("center_lat") is not None]
+        if kind == "sighting":
+            rows = _load("sighting_poi.json") or []
+            out = []
+            for r in rows:
+                if r.get("lat") is None or r.get("lon") is None:
+                    continue
+                # 종 미상(species None)은 억지로 배정하지 않고 그대로 표기
+                species = r.get("species")
+                name = str(r.get("poi_name") or "").strip()
+                out.append({"lat": float(r["lat"]), "lon": float(r["lon"]),
+                            "name": name or (str(species) if species else "야생동물 출몰 지점")})
+            return out
+        if kind == "trailhead":
+            data = _load("trailhead_poi.json") or {}
+            return [{"lat": float(r["lat"]), "lon": float(r["lon"]),
+                     "name": str(r.get("poi_name") or "들머리")}
+                    for r in data.get("trailheads", [])
+                    if r.get("lat") is not None and r.get("lon") is not None]
     except Exception:
         return []
     return []
 
 
 def _resolve_anchor_point(kind: str, user_lat: float, user_lon: float,
-                          distance_m: float) -> dict[str, Any] | None:
-    """파이프라인 거리와 실측 앵커 좌표를 대조해 대상 지점을 특정
+                          distance_m: float,
+                          match: str = "distance") -> dict[str, Any] | None:
+    """실측 앵커 좌표에서 대상 지점을 특정
 
-    사용자 위치에서 각 앵커까지의 거리를 재고, 파이프라인이 준 거리와의
-    차이가 허용 오차(30m 또는 거리의 15% 중 큰 값) 이내인 최적 지점을 반환.
-    세션이 실측 앵커 기준으로 합성되므로 일치하는 지점이 곧 그 대상임.
-    일치가 없으면 None (기존 원 표시 유지)
+    match="distance"  사용자 위치에서 각 앵커까지의 직선거리를 재고, 파이프라인이
+                      준 거리와의 차이가 허용 오차(30m 또는 거리의 15% 중 큰 값)
+                      이내인 최적 지점. 세션이 실측 앵커 기준으로 합성되므로
+                      일치하는 지점이 곧 그 대상임
+    match="nearest"   현재 위치에서 가장 가까운 앵커. 파이프라인 거리가 등산로를
+                      따라 잰 값이라 직선거리와 체계적으로 다를 때 씀
+                      (그 경우 대조로는 절대 일치하지 않음)
+    앵커가 없으면 None (기존 원 표시 유지)
     """
     from core.poi_ref import haversine_m
 
+    anchors = _geo_anchors(kind)
+    if not anchors:
+        return None
+
+    if match == "nearest":
+        best, best_d = None, float("inf")
+        for point in anchors:
+            d = haversine_m(user_lat, user_lon, point["lat"], point["lon"])
+            if d < best_d:
+                best, best_d = point, d
+        # 직선거리를 함께 실어 화면이 "등산로 거리와 직선거리는 다르다"를 말할 수 있게 함
+        return None if best is None else {**best, "straight_m": best_d}
+
     best, best_gap = None, float("inf")
-    for point in _geo_anchors(kind):
+    for point in anchors:
         gap = abs(haversine_m(user_lat, user_lon, point["lat"], point["lon"]) - distance_m)
         if gap < best_gap:
             best, best_gap = point, gap
@@ -1344,6 +1399,53 @@ def _resolve_anchor_point(kind: str, user_lat: float, user_lon: float,
     if best is not None and best_gap <= tolerance:
         return {**best, "gap_m": best_gap}
     return None
+
+
+def _shelter_point(row: pd.Series, user_lat: float, user_lon: float) -> dict[str, Any] | None:
+    """규격 5.6 nearest_shelter 좌표. 정박점이나 위치가 없으면 None
+
+    DTO-5 에 이미 실려 있으면 그것을 쓰고(화면과 응답이 어긋나지 않게),
+    없으면 현재 위치로 직접 조회함
+    """
+    from core.trainset import nearest_shelter
+
+    payload = row.get("nearest_shelter") if hasattr(row, "get") else None
+    if isinstance(payload, dict) and payload.get("lat") is not None:
+        return payload
+    return nearest_shelter(user_lat, user_lon)
+
+
+def _render_direct_point(target: MapTarget, point: dict[str, Any],
+                         user_lat: float, user_lon: float) -> None:
+    """대상 좌표가 실값인 경우의 지도 (원 없이 지점 두 개)"""
+    name = str(point.get("name") or target.label)
+    distance = point.get("distance_m")
+    render_subsection(f"현재 위치 (user_location)와 {target.label}")
+    detail = f"거리 {distance:,.0f} m" if isinstance(distance, (int, float)) else "거리 미산출"
+    caveat = ""
+    if point.get("name_usable") is False:
+        caveat = " 이 지점은 고유 이름이 없어 유형명으로 표기합니다."
+    if point.get("open_hours_known") is False:
+        caveat += (" 개방 여부와 운영 시간은 pois에 없어, 위치는 실측이지만 "
+                   "지금 이용 가능한지는 알 수 없습니다.")
+    st.markdown(
+        (
+            '<div class="panel-description">'
+            f'{escape(target.label)}은 실측 POI 좌표라 원이 아니라 지점으로 표시합니다 '
+            f'({escape(detail)}).{escape(caveat)}'
+            '</div>'
+        ),
+        unsafe_allow_html=True,
+    )
+    render_location_map(
+        points=[
+            {"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"},
+            {"lat": float(point["lat"]), "lon": float(point["lon"]),
+             "label": name, "kind": "shelter"},
+        ],
+        zoom=zoom_for_radius(user_lat, float(distance) if isinstance(distance, (int, float)) else 0.0),
+        legend=[("dot-blue", "현재 위치"), ("dot-red", target.label)],
+    )
 
 
 def zoom_for_radius(lat: float, radius_m: float) -> float:
@@ -1383,6 +1485,13 @@ def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_
 
     distance = to_float(row.get(target.radius_column), default=None) if target.radius_column else None
 
+    # 대상 좌표를 직접 구할 수 있는 경우 — 거리 반경 대신 지점을 찍음
+    if target.point_source == "shelter":
+        direct = _shelter_point(row, user_lat, user_lon)
+        if direct is not None:
+            _render_direct_point(target, direct, user_lat, user_lon)
+            return
+
     if distance is None or distance <= 0:
         render_subsection(f"현재 위치 (user_location)와 {target.label}")
         note = target.pending_note or f"{target.label} 위치와 거리가 아직 연결되지 않았습니다."
@@ -1398,11 +1507,42 @@ def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_
         return
 
     # 실측 앵커 대조 — 성공하면 원 대신 실제 지점을 찍음
-    resolved = (_resolve_anchor_point(target.anchor_kind, user_lat, user_lon, distance)
+    resolved = (_resolve_anchor_point(target.anchor_kind, user_lat, user_lon, distance,
+                                      target.anchor_match)
                 if target.anchor_kind else None)
 
     render_subsection(f"현재 위치 (user_location)와 {target.label}까지 거리")
-    if resolved:
+    if resolved and "straight_m" in resolved:
+        # 최근접 모드 — 거리는 등산로를 따라 잰 값이라 직선거리와 다름을 밝힘
+        st.markdown(
+            (
+                '<div class="panel-description">'
+                f'{escape(target.label)}은 실측 POI로 좌표가 정해져 있어 지점으로 표시합니다. '
+                f'거리 {distance:,.0f} m는 등산로를 따라 잰 값이고, '
+                f'지도 위 직선거리는 {resolved["straight_m"]:,.0f} m입니다 '
+                '(등산로가 굽어 있어 두 값이 다른 것이 정상입니다).'
+                '</div>'
+            ),
+            unsafe_allow_html=True,
+        )
+        render_location_map(
+            points=[
+                {"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"},
+                {"lat": resolved["lat"], "lon": resolved["lon"], "label": "",
+                 "kind": "hazard", "marker": "▲", "color": [200, 62, 62, 235],
+                 "tooltip": (f"{target.label} — {resolved['name']}, "
+                             f"등산로 거리 {distance:,.0f} m "
+                             f"(직선 {resolved['straight_m']:,.0f} m)")},
+            ],
+            zoom=zoom_for_radius(user_lat, max(float(resolved["straight_m"]), 1.0)),
+            legend=[
+                ("dot-blue", "현재 위치"),
+                ("icon:#c83e3e:▲",
+                 f"{target.label} {resolved['name']} (등산로 {distance:,.0f} m, 실측 POI)"),
+            ],
+        )
+        return
+    elif resolved:
         st.markdown(
             (
                 '<div class="panel-description">'
