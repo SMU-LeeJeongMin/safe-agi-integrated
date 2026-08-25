@@ -116,7 +116,7 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
             f"입구 {best['entrance_alt_m']:,}m → 정상 {best['summit_alt_m']:,}m",
             "아이나비 DTO-2 링크 좌표의 고도(altitude_m)에서 산출. "
             "오르막 증가분만 합산하는 것은 등산 누적 상승(cumulative elevation gain)의 표준 정의",
-            "평지 환산 거리의 재료. 같은 고도 데이터가 [3] 난이도 등급 산출에도 쓰임",
+            "평지 환산 거리의 재료. 같은 고도 데이터가 Official Difficulty Check Panel의 난이도 등급 산출에도 쓰임",
         ),
         _feat2_card(
             "load_km",
@@ -128,7 +128,7 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
             "상승 100m를 평지 1km로 보는 등산 거리 환산 관례(Naismith 규칙 계열). "
             "이 환산으로 만든 예상 소요 시간이 safe_db 등산 세션 실측 중앙값과 0.1% 차이로 "
             "일치함을 검증했음 (4번 탭)",
-            "[4] 체력 허용 범위 판정. 예상 소요 시간도 이 값에서 나오므로 "
+            "Model Explanation Panel의 체력 허용 범위 판정. 예상 소요 시간도 이 값에서 나오므로 "
             "시간 허용 범위와 하산 시각, 시간 적합까지 이어짐",
         ),
         _feat2_card(
@@ -140,7 +140,7 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
             f"링크 {best['link_count']}개 거리 가중",
             "아이나비 DTO-2 실데이터(links[].popular). 값의 정의는 아이나비 산출이며 "
             "우리는 코스 단위로 집계만 함",
-            f"[4] 종합 점수의 인기도 항목 (가중 0.70). 전국 코스 {popular_low:,.1f} ~ "
+            f"Model Explanation Panel 종합 점수의 인기도 항목 (가중 0.70). 전국 코스 {popular_low:,.1f} ~ "
             f"{popular_high:,.1f} 범위로 0~1에 맞춰 {popularity_norm:.2f}",
         ),
     ]

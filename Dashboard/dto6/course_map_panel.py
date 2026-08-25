@@ -31,7 +31,6 @@ from dto6.panel_common import (
     AXIS_TICK_FONT,
     CHART_LEGEND_FONT,
     CHART_MARGIN,
-    CHART_TITLE_FONT,
     ENDPOINT_COLOR_RGB,
     HAZARD_COLOR_RGB,
     POI_ON_COURSE_M,
@@ -242,7 +241,7 @@ def render_map_panel(scored: list[dict]) -> None:
 
     st.markdown('<div class="dto5-section-gap"></div>', unsafe_allow_html=True)
     _subsection(
-        "고도 프로파일",
+        "누적 거리별 고도 변화",
         "가로축은 입구부터의 누적 거리, 세로축은 고도입니다. 같은 정상까지 가는 코스라도 "
         "어느 입구에서 출발하는지에 따라 거리와 경사 배분이 달라집니다.",
     )
@@ -268,14 +267,13 @@ def render_map_panel(scored: list[dict]) -> None:
         x="누적 거리(km)",
         y="고도(m)",
         color="코스",
-        title="누적 거리별 고도 변화",
         color_discrete_map=color_map,
     )
     # 시나리오 [1] 시계열 그래프와 동일한 글씨 규격 (선 색은 순위별 구분 유지)
     figure.update_traces(line=dict(width=3))
+    # 그래프 안 제목은 두지 않음 — 소제목과 같은 말이 두 번 나옴
     figure.update_layout(
         font=AXIS_FONT,
-        title_font=CHART_TITLE_FONT,
         legend_font=CHART_LEGEND_FONT,
         legend_title_text="",
         margin=CHART_MARGIN,

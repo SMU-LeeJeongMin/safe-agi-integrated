@@ -162,7 +162,7 @@ def _clip01(value: float) -> float:
 DIFFICULTY_CUTS_FALLBACK = (0.3052, 0.4035, 0.5114, 0.6373)
 
 # 난이도 산출 기준 전환 상수
-#   "hard4_frac"   험한 구간 비중(|경사| 20도 이상 길이 비중)의 5분위 (현행 기본값)
+#   "hard4_frac"   험한 구간 비중(DTO-2 링크 난이도 4 이상 구간의 길이 비중)의 5분위
 #   "knps_slope"   국립공원공단 등급구분표 경사도 기준(8 / 12 / 25 / 32%, 2018-10-01 문서)을
 #                  DTO-2 고도 프로파일에 적용한 원점수의 5분위
 #                  (tools/build_official_scale.py 산출 knps_slope_score)

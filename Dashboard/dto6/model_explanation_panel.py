@@ -11,7 +11,10 @@ import streamlit as st
 
 from components.panel_kit import render_panel_banner
 from dto6 import profile, spec
-from dto6.panel_common import RANK_COLORS_HEX, _subsection
+from dto6.panel_common import HAZARD_COLOR_RGB, RANK_COLORS_HEX, _subsection
+
+# 선행 판정을 벗어난 항목의 글씨색 — Course Map Panel의 코스 위 위험 지점 마커와 같은 색
+HAZARD_COLOR_HEX = "#%02x%02x%02x" % tuple(HAZARD_COLOR_RGB)
 
 # ── [4] Model Explanation Panel ───────────────────────────
 
@@ -83,7 +86,7 @@ _SAFETY_COLUMN_TIP = ("점수를 매기기 전에 먼저 거르는 판정. 네 �
 #   "왜 점수 항목에 없는가"만 밝힌 뒤 [3]으로 보냄
 _DIFFICULTY_COLUMN_TIP = (
     "경사도가 이미 이 등급 안에 들어 있어 점수 항목으로 따로 넣지 않음. "
-    "등급을 매긴 기준과 국립공원공단 실측 점수 대조는 [3] Official Difficulty Panel 참조"
+    "등급을 매긴 기준과 국립공원공단 실측 점수 대조는 Official Difficulty Check Panel 참조"
 )
 
 
@@ -161,18 +164,9 @@ def _render_safety_gate(scored: list[dict], user: profile.UserProfile) -> None:
     available = max(1.0, float(user.available_min))
     remain = getattr(user, "sunset_remain_min", None)
 
-    # 기준별로 걸린 코스 수 집계 (정렬과 같은 판정 함수)
-    counts = {key: 0 for key in spec.SAFETY_CHECK_LABELS}
-    passed = 0
-    for course in scored:
-        failed = spec.safety_checks(course, user)
-        for key, over in failed.items():
-            counts[key] += int(over)
-        passed += int(not any(failed.values()))
-
-    def count_text(key: str) -> str:
-        blocked = counts[key]
-        return "벗어난 코스 없음" if blocked == 0 else f"이 산의 코스 {blocked}개가 벗어남"
+    # 네 가지를 모두 통과한 코스 수 (정렬과 같은 판정 함수)
+    passed = sum(int(not any(spec.safety_checks(course, user).values()))
+                 for course in scored)
 
     if remain is None:
         sunset_value = "미적용"
@@ -181,24 +175,24 @@ def _render_safety_gate(scored: list[dict], user: profile.UserProfile) -> None:
         remain_txt = (f"{int(remain // 60)}시간 {int(remain % 60)}분"
                       if remain >= 60 else f"{max(int(remain), 0)}분")
         sunset_value = f"{remain_txt} 남음"
-        sunset_desc = ("예상 소요가 이보다 길면 어두워진 뒤에 내려오게 됨. "
-                       f"{count_text('sunset')}")
+        sunset_desc = "예상 소요가 이보다 길면 어두워진 뒤에 내려오게 됨"
 
     pref = float(user.pref_difficulty)
     # 등급 폭은 한글 수사로 적음 ("1등급 위까지"보다 "한 등급 위까지"가 읽기 쉬움)
     grade_words = {1: "한", 2: "두", 3: "세", 4: "네"}
-    grade_desc = (f"선호한 {pref:.0f}등급까지만"
+    grade_desc = (f"선호한 {pref:.0f}등급 그대로이며 여유 폭 없음"
                   if gap_allow <= 0
-                  else f"선호한 {pref:.0f}등급에서 {grade_words.get(gap_allow, gap_allow)} 등급 위까지")
+                  else f"선호한 {pref:.0f}등급에 여유 폭 "
+                       f"{grade_words.get(gap_allow, gap_allow)} 등급을 더한 값")
     items = [
         ("체력 허용 범위", f"평지 {load_lim * capacity:.1f} km까지",
-         f"평소 감당해 온 평지 환산 거리 {capacity:.1f} km에서 "
-         f"{(load_lim - 1) * 100:.0f}% 넉넉하게 잡은 값. {count_text('load')}"),
+         f"평소 감당해 온 평지 환산 거리 {capacity:.1f} km에 "
+         f"여유 폭 {(load_lim - 1) * 100:.0f}%를 더한 값"),
         ("시간 허용 범위", f"{time_lim * available:.0f}분까지",
-         f"확보한 산행 시간 {int(available)}분에서 "
-         f"{(time_lim - 1) * 100:.0f}% 넉넉하게 잡은 값. {count_text('time')}"),
+         f"확보한 산행 시간 {int(available)}분에 "
+         f"여유 폭 {(time_lim - 1) * 100:.0f}%를 더한 값"),
         ("난이도 허용 범위", f"{pref + gap_allow:.0f}등급까지",
-         f"{grade_desc} 받아들임. {count_text('grade')}"),
+         grade_desc),
         ("하산 시각", sunset_value, sunset_desc),
     ]
     cards = "".join(
@@ -212,8 +206,8 @@ def _render_safety_gate(scored: list[dict], user: profile.UserProfile) -> None:
     _subsection(
         "안전 선행 판정",
         f"점수를 매기기 전에 코스를 먼저 거르는 단계입니다. 아래 네 가지 중 하나라도 "
-        f"벗어나면 점수와 무관하게 추천 순위 뒤로 갑니다. 앞의 세 범위는 설문의 등산 경력 "
-        f"응답에 따라 넓어지거나 좁아집니다. "
+        f"벗어나면 점수와 무관하게 추천 순위 뒤로 갑니다. 앞의 세 가지 여유 폭은 설문의 "
+        f"등산 경력 응답에 따라 정해집니다. "
         f"이 산의 코스 {len(scored)}건 중 {passed}건이 네 가지를 모두 통과했습니다.",
     )
     st.markdown(
@@ -223,55 +217,30 @@ def _render_safety_gate(scored: list[dict], user: profile.UserProfile) -> None:
     )
     # 판정에 걸리는 두 값이 코스 feature에서 어떻게 나오는지 바로 밑에 붙임
     #   공식이 [2] 패널에만 있으면 판정과 공식을 보려고 화면을 오가야 함
+    # 글씨 규격
+    #   제목    종전 story 블록과 같은 초록 #2e6b35, 굵기 500
+    #   식 두 줄 진한 회색 #667085 (읽어야 하는 본문이라 밑 설명보다 진하게)
+    #   밑 설명  소제목 밑 설명 문구(.panel-description)와 같은 회색 #98a2b3
     st.markdown(
         '<div class="safe-card" style="margin-top:12px">'
-        '<div style="color:#2e6b35;font-weight:800;font-size:.98rem;margin-bottom:8px">'
+        '<div style="color:#2e6b35;font-weight:500;font-size:1.06rem;'
+        'line-height:1.45;margin-bottom:10px">'
         '판정에 쓰는 두 값을 만드는 식</div>'
         '<div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;'
-        'font-size:.95rem;line-height:1.9;color:#1f2937">'
+        'font-size:.95rem;font-weight:500;line-height:1.9;color:#667085">'
         '평지 환산 거리 = 코스 거리(km) + 누적 상승(m) ÷ 100<br>'
         f'예상 소요&nbsp;&nbsp;&nbsp;&nbsp; = 평지 환산 거리 × 개인 소요 계수 '
         f'{float(user.minutes_per_load_km):.1f}분/km'
         '</div>'
-        '<div style="margin-top:8px;color:#6b7280;font-size:.92rem;line-height:1.6">'
+        '<div style="margin-top:10px;color:#98a2b3;font-size:1rem;line-height:1.65">'
         '상승 100m를 평지 1km로 세는 등산 거리 환산 관례이며, 소요 계수는 safe_db 등산 세션 '
-        '2,457건 실측값입니다. 코스별 원본 feature는 [2] Course Feature Panel 참조'
+        '2,457건 실측값입니다. 다만 위 여유 폭 자체는 실측이 아닌 설계값입니다. '
+        'DTO-4 등반 이력에 mountain_id와 경력 구분이 채워지면, 같은 경력대 사용자가 평소 대비 '
+        '어디까지 실제로 감당했는지의 분포에서 이 값을 다시 잡을 수 있습니다.'
         '</div></div>',
         unsafe_allow_html=True,
     )
     st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)
-
-
-def _render_sunset_notice(scored: list[dict], user: profile.UserProfile) -> None:
-    """일몰 컷에 걸린 코스가 있으면 그 사실을 표 위에 먼저 알림
-
-    늦은 오후에 조회하면 예상 소요가 일몰까지 남은 시간을 넘는 코스가 모두
-    후순위로 밀려, 설문을 어떻게 바꿔도 짧은 코스 하나만 1위로 올라옴.
-    이것은 안전 가드가 의도대로 동작한 결과이나 화면에 사유가 드러나지 않아
-    추천이 고정된 것처럼 보임. 그래서 몇 개가 왜 밀렸는지 먼저 밝힘
-    """
-    remain = getattr(user, "sunset_remain_min", None)
-    if remain is None:
-        return
-    blocked = [c for c in scored if float(c["est_min"]) > remain]
-    if not blocked:
-        return
-    remain_txt = (f"{int(remain // 60)}시간 {int(remain % 60)}분"
-                  if remain >= 60 else f"{max(int(remain), 0)}분")
-    names = ", ".join(str(c["name"]) for c in blocked)
-    st.markdown(
-        '<div class="safe-card" style="margin-bottom:14px;background:#fbf2ec">'
-        '<b style="color:#c2703d;font-size:1.02rem;font-weight:800;">'
-        '요청 시각 때문에 후순위로 밀린 코스가 있습니다</b>'
-        '<div style="margin-top:6px;color:#1f2937;font-size:.98rem;line-height:1.6">'
-        f'지금 요청 시각을 기준으로 일몰까지 {remain_txt} 남았습니다. '
-        f'예상 소요가 이 시간을 넘는 코스 {len(blocked)}개'
-        f'({escape(names)})는 어두워진 뒤에 하산하게 되므로 안전 판정에서 뒤로 갑니다. '
-        '이 상태에서는 설문 응답을 바꿔도 순위가 거의 바뀌지 않습니다. '
-        '다른 코스를 보시려면 왼쪽에서 요청 시각을 앞당겨 주십시오.'
-        '</div></div>',
-        unsafe_allow_html=True,
-    )
 
 
 def _render_score_matrix(scored: list[dict], user: profile.UserProfile) -> None:
@@ -281,8 +250,6 @@ def _render_score_matrix(scored: list[dict], user: profile.UserProfile) -> None:
     div 그리드로 그림. 머리글은 [3] 카드와 같은 연초록 알약, 몸통은
     선 없는 카드 하나. 굵은 글씨는 머리글, 코스명, score에만 씀
     """
-    _render_sunset_notice(scored, user)
-
     def group_key(c: dict):
         over = int(c["difficulty"]) - float(user.pref_difficulty)
         unsafe = any(spec.safety_checks(c, user).values())
@@ -302,7 +269,7 @@ def _render_score_matrix(scored: list[dict], user: profile.UserProfile) -> None:
 
     item_keys = list(spec.SCORE_WEIGHTS)
 
-    columns = "48px 1.2fr 100px 1.3fr 0.95fr 0.95fr 74px 3.2fr"
+    columns = "48px 1.2fr 100px 1.5fr 0.95fr 0.95fr 74px 3.0fr"
 
     def tip_html(tooltip: str | None) -> str:
         if not tooltip:
@@ -341,18 +308,20 @@ def _render_score_matrix(scored: list[dict], user: profile.UserProfile) -> None:
         item_html = "".join(
             f'<div style="{cell_base}">{c["items"][key]:.2f}</div>' for key in item_keys
         )
-        # 선행 판정: 넘은 기준이 없으면 통과, 있으면 그 기준의 축약 표기를 나열
+        # 선행 판정: 벗어난 항목이 없으면 통과, 있으면 축약 표기를 나열
+        #   두 개 이상이면 쉼표에서 줄을 바꿈 (한 항목이 줄 중간에서 끊기지 않게)
         failed = [spec.SAFETY_CHECK_SHORT[key]
                   for key, over in spec.safety_checks(c, user).items() if over]
-        gate_text = ", ".join(failed) if failed else "통과"
-        gate_color = "#b4643a" if failed else "#4b5563"
+        gate_html = (",<br>".join(escape(text) for text in failed)
+                     if failed else "통과")
+        gate_color = HAZARD_COLOR_HEX if failed else "#4b5563"
         body_cells += (
             f'<div style="{cell_base};color:#2e6b35">{rank}</div>'
             f'<div style="{cell_base};justify-content:flex-start;font-weight:700;'
             f'white-space:nowrap">{escape(str(c["name"]))}</div>'
             f'<div style="{cell_base}">{int(c["difficulty"])}</div>'
             f'<div style="{cell_base};color:{gate_color};line-height:1.45;'
-            f'text-align:center">{escape(gate_text)}</div>'
+            f'text-align:center">{gate_html}</div>'
             + item_html +
             f'<div style="{cell_base};font-weight:800;color:#2e6b35">{c["score"]:.2f}</div>'
             f'<div style="{cell_base};justify-content:flex-start;color:#1f2937;'
