@@ -5,9 +5,9 @@
     "synth": {
       "trail_network.json": {
         "present": true,
-        "md5": "8a3971f7e149b7424c5f28808f2e860f",
-        "content_md5": "205daf8824fd5311af6458d9941cf843",
-        "bytes": 30629,
+        "md5": "e631c1cad7afab95eb3e6bf4033cfd8d",
+        "content_md5": "736068d2545a6a9f37b2eccd11680c67",
+        "bytes": 8694,
         "n": 14,
         "origin": null
       },
@@ -42,10 +42,26 @@
         "bytes": 2304,
         "n": 7,
         "origin": null
+      },
+      "relief_wave.json": {
+        "present": true,
+        "md5": "75ca6c44c206a64245783b6104c7c59d",
+        "content_md5": "63da49e9617a8017e3179f7fd2f345a9",
+        "bytes": 1108,
+        "n": 6,
+        "origin": null
+      },
+      "descent_ratio.json": {
+        "present": true,
+        "md5": "7b99b1ca2701dcd19c24bcb2c191e881",
+        "content_md5": "495571496939eab37c21a224aeb07351",
+        "bytes": 1121,
+        "n": 9,
+        "origin": null
       }
     },
-    "synth_md5": "d649e43d059b72ce2bf9ac2b83c0e7ed",
-    "synth_content_md5": "0c199d8fe2897d6f711102175295407a",
+    "synth_md5": "82bb76bd8b12ba4b0203d1c1b6a031d3",
+    "synth_content_md5": "9d0f2aa74bd094f15025fdabf2de4001",
     "db": {
       "hazard_poi_all.json": {
         "present": false,
@@ -177,15 +193,15 @@
         "present": true,
         "source_id": "mois_population",
         "content_md5": null,
-        "md5": "81890bb25709995db232f2a13452b328",
-        "bytes": 10938
+        "md5": "47bdb9689379659236bcb1844458cf6d",
+        "bytes": 12187
       },
       "Input/scenario_pipeline/build_descent_ratio.py": {
         "present": true,
         "source_id": "forest_trail_std",
         "content_md5": null,
-        "md5": "9ea6e1992a8674bfd01f99ce084cd611",
-        "bytes": 6577
+        "md5": "98f8a04a91b8379679379a0278024914",
+        "bytes": 7826
       }
     },
     "raw_content_md5": "5427ea24a8b51c15f78c99a77e37b519"
@@ -197,7 +213,7 @@
       "cols": 57,
       "x_cols": 57,
       "y_cols": 0,
-      "md5": "cfb39af5a83fae70d6b424a6f4894521"
+      "md5": "edcdf39faa2cef1944addd5873061429"
     },
     "train_ready.csv": {
       "present": true,
@@ -205,12 +221,12 @@
       "cols": 205,
       "x_cols": 154,
       "y_cols": 51,
-      "md5": "beba9e7d4b2ed0626955120e0937fae3",
+      "md5": "7ef13ea1c9ef7659e4862cac85802539",
       "label_dist": {
-        "정상": 75405,
-        "주의": 13446,
-        "경고": 4526,
-        "위험": 770
+        "정상": 71452,
+        "주의": 13961,
+        "경고": 7762,
+        "위험": 972
       }
     }
   },
@@ -270,7 +286,7 @@
       "E1": {
         "grade": "PROJECT_DERIVED",
         "static": {
-          "E1_impact": "OUTCOME_PROXY",
+          "E1_impact": "EXTERNAL_ANCHORED",
           "E1_no_response": "PROJECT_DERIVED"
         },
         "runtime": {},
@@ -282,39 +298,42 @@
         "static": {
           "F2_stress": "MODELED"
         },
-        "runtime": {},
+        "runtime": {
+          "relief_wave": "MEASURED"
+        },
         "superseded": {},
         "ungrounded": []
       },
       "F3": {
         "grade": "PROJECT_DERIVED",
         "static": {
-          "F3_terrain_shade": "PROJECT_DERIVED",
-          "F3_descent_speed": "OFFICIAL_DERIVED"
+          "F3_terrain_shade": "PROJECT_DERIVED"
         },
         "runtime": {
+          "descent_ratio": "OFFICIAL_DERIVED",
           "descent_ref": "MEASURED",
           "sunset": "OFFICIAL_DERIVED"
         },
         "superseded": {
           "F3_sunset": "sunset",
           "F3_civil_twilight": "sunset",
+          "F3_descent_speed": "descent_ratio",
           "F3_descent_dist": "descent_ref"
         },
         "ungrounded": []
       },
       "A5": {
-        "grade": "PROJECT_DERIVED",
-        "static": {
-          "A5_terrain": "PROJECT_DERIVED"
-        },
+        "grade": "MEASURED",
+        "static": {},
         "runtime": {
-          "accident_cluster": "MEASURED"
+          "accident_cluster": "MEASURED",
+          "relief_wave": "MEASURED"
         },
         "superseded": {
           "A5_cluster_attr": "accident_cluster",
           "A5_cluster_coord": "accident_cluster",
-          "A5_cluster_radius": "accident_cluster"
+          "A5_cluster_radius": "accident_cluster",
+          "A5_terrain": "relief_wave"
         },
         "ungrounded": []
       },
@@ -359,6 +378,6 @@
   "stale": {
     "comparable": true,
     "stale": false,
-    "anchor_synth_md5_at_build": "d649e43d059b72ce2bf9ac2b83c0e7ed"
+    "anchor_synth_md5_at_build": "82bb76bd8b12ba4b0203d1c1b6a031d3"
   }
 }
