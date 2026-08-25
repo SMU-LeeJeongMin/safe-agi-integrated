@@ -919,6 +919,22 @@ def _risk_level_and_label(value: Any) -> tuple[int | None, str | None]:
 ALERT_LEVEL_BY_STATE = {"휴식 권고": 1, "즉시 중단": 2}
 
 
+def _maybe_dnn_sequence(scenario_id: str, rows: pd.DataFrame,
+                        rule_sequence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """ENGINE_MODE=dnn이고 학습 산출물 시나리오면 risk 값을 DNN 실추론으로 교체.
+
+    rows(분 단위 라벨 행)에는 97종 window 집계 피처가 함께 실려 있어
+    엔진 입력으로 그대로 쓴다. rule 모드이거나 엔진 로드가 실패하면
+    규칙 시퀀스를 변경 없이 반환한다 (긴급 롤백 경로).
+    """
+    from core.engine_bridge import dnn_serving_enabled, dto5_sequence_from_windows
+
+    if not rule_sequence or not dnn_serving_enabled(scenario_id):
+        return rule_sequence
+    dnn_sequence = dto5_sequence_from_windows(scenario_id, rows, rule_sequence)
+    return dnn_sequence if dnn_sequence is not None else rule_sequence
+
+
 def _generic_session_dto5(scenario_id: str, rows: pd.DataFrame) -> list[dict[str, Any]]:
     """F1 외 시나리오의 분 단위 정답 라벨을 DTO-5 유사 구조로 투영한다.
 
@@ -1002,7 +1018,7 @@ def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
     sid = scenario_id.upper()
     derived = pipeline_label_columns()
     if sid in derived and derived[sid]["rep"] in rows.columns:
-        return _generic_session_dto5(sid, rows)
+        return _maybe_dnn_sequence(sid, rows, _generic_session_dto5(sid, rows))
 
     sequence: list[dict[str, Any]] = []
     prev_alert_level = 0
@@ -1053,7 +1069,7 @@ def session_dto5(scenario_id: str, session_id: int) -> list[dict[str, Any]]:
                 "alerts": alerts,
             }
         )
-    return sequence
+    return _maybe_dnn_sequence(sid, rows, sequence)
 
 
 def display_session_label(session_id: int, persona: Any) -> str:
@@ -1080,12 +1096,23 @@ PIPELINE_TRAINSET_NOTE = (
     "잘라 관찰 중: 위험도와 상태는 규칙 오라클 정답(y) 기준이며 모델 추론 결과가 아닙니다."
 )
 
+# ENGINE_MODE=dnn에서 위험도가 실추론으로 바뀌었을 때의 안내 (규칙 문구를 그대로 두면
+# 화면이 "모델 추론이 아니다"라고 거짓 안내를 하게 됨 — 시연 표기 정합)
+PIPELINE_TRAINSET_NOTE_DNN = (
+    "통합 학습셋(Input/scenario_pipeline/{set_name})을 {scenario_id} 시나리오 기준으로 "
+    "잘라 관찰 중: 위험도(e1/e2)는 학습 DNN 엔진(dnn-v1) 실추론 결과이며, "
+    "상태와 알림은 규칙 기준을 따릅니다."
+)
+
 
 def trainset_note(scenario_id: str) -> str:
+    from core.engine_bridge import dnn_serving_enabled
+
     if not uses_pipeline(scenario_id):
         return TRAINSET_NOTE.format(scenario_id=scenario_id)
-    note = PIPELINE_TRAINSET_NOTE.format(scenario_id=scenario_id,
-                                         set_name=pipeline_set_name())
+    template = (PIPELINE_TRAINSET_NOTE_DNN if dnn_serving_enabled(scenario_id)
+                else PIPELINE_TRAINSET_NOTE)
+    note = template.format(scenario_id=scenario_id, set_name=pipeline_set_name())
     stale = pipeline_stale_note()
     return f"{note} {stale}" if stale else note
 

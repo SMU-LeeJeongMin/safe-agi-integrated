@@ -11,7 +11,10 @@ import streamlit as st
 
 from components.layout import safe_html
 from components.panel_kit import metric_card
-from Model.f1_model import compute_e1_e2
+from core import engine_bridge
+# infer_f1: 기존 코드가 import 없이 호출해 NameError → except가 삼켜 전 구간 NaN이던
+# 잠재 결함. 규칙 폴백 경로가 실제로 동작하도록 import를 복원한다
+from Model.f1_model import compute_e1_e2, infer_f1
 from Model.personal_baseline import PersonalBaselineAdapter, personalized_features
 from monitor.history import _anomaly_indices
 from monitor.state import _get_state, _set_state
@@ -127,8 +130,19 @@ def _maml_risk_series(
         adapter.observe(to_float(row.get("hr_mean_bpm")), to_float(row.get("hr_ratio_maxhr")))
         if idx >= start:
             try:
-                dto5 = infer_f1(personalized_features(complete_f1_inputs(row), adapter))
-                out.append(to_float((dto5.get("risk") or {}).get("representative")))
+                feats = personalized_features(complete_f1_inputs(row), adapter)
+                rep = None
+                if engine_bridge.dnn_serving_enabled("F1"):
+                    # 개인화(hr_z_personal 재계산)를 반영해야 해서 세션 일괄 캐시 대신
+                    # 분 단위 w1 변환으로 엔진을 경유한다 (hr_z_personal__*가 엔진 피처).
+                    # 실패 시 None → 아래 기존 규칙 호출로 폴백
+                    pred = engine_bridge.predict_minute(feats, "F1")
+                    if pred is not None:
+                        rep = max(to_float(pred.get("e1")), to_float(pred.get("e2")))
+                if rep is None:
+                    dto5 = infer_f1(feats)
+                    rep = to_float((dto5.get("risk") or {}).get("representative"))
+                out.append(rep)
             except Exception:
                 out.append(float("nan"))
     return out

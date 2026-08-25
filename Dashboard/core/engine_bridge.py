@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+import copy
+import logging
 import os
 from typing import Any
 
@@ -23,6 +25,21 @@ import streamlit as st
 from core.registry import REPO_ROOT
 
 _ARTIFACT_DIR = REPO_ROOT / "Model" / "engines" / "artifacts"
+
+_LOG = logging.getLogger(__name__)
+
+# 서빙 모드 스위치 (시연 당일 긴급 롤백용 — 앱 기동 전 환경변수로 지정)
+#   "dnn"  모니터 DTO-5의 risk 값을 학습 DNN 엔진 실추론으로 생성 (기본)
+#   "rule" 기존 규칙 오라클 경로 그대로 (아래 dnn 배선 전부 비활성)
+ENGINE_MODE = os.getenv("SAFE_ENGINE_MODE", "dnn")
+
+# DNN 학습 산출물이 있는 정박점 6종 (Model/engines ENGINE_REGISTRY의 dnn 등록과 동일 집합)
+DNN_SCENARIOS = frozenset({"F1", "F2", "F3", "F4", "A1", "A5"})
+
+
+def dnn_serving_enabled(scenario: str) -> bool:
+    """모니터 DTO-5 생성에 DNN 실추론을 쓸지 여부 (rule 모드면 항상 False)"""
+    return ENGINE_MODE == "dnn" and scenario.upper() in DNN_SCENARIOS
 
 # window 집계 통계 규약: 분 단위 값 v에서 유도되는 w1 집계값
 #   mean, max, min, last = v / std, slope = 0 (창 길이 1이라 변화량 없음)
@@ -109,7 +126,8 @@ def predict_minute(row: pd.Series | dict, scenario: str = "F1") -> dict[str, Any
     try:
         features = minute_row_to_window_features(row, scenario)
         return _engine(scenario).predict(features)
-    except Exception:
+    except Exception as exc:
+        _LOG.warning("DNN 분 단위 추론 실패(%s) — 호출부 규칙 경로 유지: %s", scenario, exc)
         return None
 
 
@@ -136,6 +154,103 @@ def predict_session(features: pd.DataFrame,
         except Exception:
             results.append(None)
     return results
+
+
+def _scenario_reg_cols(scenario: str) -> tuple[str, ...]:
+    """엔진 회귀 헤드 순서 → 라벨 점수 컬럼 매핑 (학습 정의와 단일 출처)
+
+    Model/training/dataset.py SCENARIO_LABELS의 reg_cols를 그대로 읽는다.
+    복사해 두면 재학습에서 헤드 구성이 바뀔 때 조용히 어긋난다
+    """
+    from Model.training.dataset import SCENARIO_LABELS
+    return tuple(SCENARIO_LABELS[scenario.upper()]["reg_cols"])
+
+
+# 분류 헤드가 문자열 등급을 낼 때의 level 환산 (trainset.RISK_LABEL_TO_LEVEL과 동일 —
+# trainset을 import하면 순환이 생겨 값 복사, 동치는 smoke_dnn_serving이 검사)
+_RISK_LABEL_TO_LEVEL = {"정상": 0, "주의": 1, "경고": 2, "위험": 3}
+
+
+@st.cache_data(show_spinner="DNN 엔진이 세션 DTO-5를 추론하는 중", max_entries=64)
+def dto5_sequence_from_windows(scenario: str, windows: pd.DataFrame,
+                               rule_sequence: list[dict[str, Any]],
+                               ) -> list[dict[str, Any]] | None:
+    """한 세션의 window 피처 행들을 DNN 엔진으로 실추론해 DTO-5 시퀀스를 만든다.
+
+    구조 계약: 반환 항목의 키 구조는 기존 규칙 경로(rule_sequence)와 완전히
+    동일하고, risk 블록의 값과 "source" 표기만 바뀐다.
+      - e1/e2: 엔진 회귀 출력(Sigmoid, 0~1 보장), representative = max(e1, e2)
+      - level/label: Model.dto5.risk_level (v1.5 임계 0.50/0.65/0.85) 재사용
+      - F1 규칙 게이트(rule e1 ≥ 0.85 → '위험')는 dnn_engine 판정 그대로 신뢰
+      - 분류 헤드의 등급이 임계 매핑과 다르면 세어서 로그 1줄 (DTO-5 미반영)
+      - fatigue 상태와 알림 발화는 rule_sequence 값 유지 — DNN에 피로 헤드가 없고,
+        알림 발화 규칙(레벨 상승 시에만 fired)도 그 라벨 기반 판정을 따른다
+    폴백: 윈도우 하나가 실패하면 그 항목만 규칙 결과 유지 + source="rule_fallback".
+    엔진 로드 자체가 실패하면 None을 반환하고 호출부가 규칙 시퀀스를 그대로 쓴다.
+
+    캐시: 세션 로드 시점에 일괄 추론하고 rerun에서는 재사용한다 —
+    재생 틱 안에서 모델 호출이 일어나지 않게 하는 성능 규칙의 구현 지점
+    """
+    from Model.dto5 import risk_level as dto5_risk_level
+
+    sid = scenario.upper()
+    try:
+        engine = _engine(sid)
+        reg_cols = _scenario_reg_cols(sid)
+    except Exception as exc:
+        _LOG.warning("DNN 엔진 로드 실패(%s) — 세션 전체를 규칙 경로로 유지: %s", sid, exc)
+        return None
+
+    sequence: list[dict[str, Any]] = []
+    head_mismatch = 0
+    for idx, (_, row) in enumerate(windows.iterrows()):
+        if idx >= len(rule_sequence):
+            break
+        item = copy.deepcopy(rule_sequence[idx])
+        risk = item.get("risk")
+        if not isinstance(risk, dict):
+            sequence.append(item)
+            continue
+        try:
+            pred = engine.predict(row.to_dict())
+            e1, e2 = round(float(pred["e1"]), 4), round(float(pred["e2"]), 4)
+            representative = round(max(e1, e2), 4)
+            level, label = dto5_risk_level(representative)
+            if pred.get("rule_override"):
+                level, label = 3, "위험"
+            if "scores" in risk:
+                # 통합 투영 구조 (F2/F3/F4/A1/A5): 엔진이 낸 점수만 교체하고
+                # 엔진에 없는 점수 컬럼(예: A1의 y_a2)은 라벨 값을 유지한다
+                scores = dict(risk["scores"])
+                if reg_cols:
+                    scores[reg_cols[0]] = e1
+                if len(reg_cols) > 1:
+                    scores[reg_cols[1]] = e2
+                risk["scores"] = scores
+            else:
+                # F1 구조 (e1_biometric / e2_combined)
+                risk["e1_biometric"] = e1
+                risk["e2_combined"] = e2
+            risk["representative"] = representative
+            risk["level"] = level
+            risk["label"] = label
+            risk["source"] = "dnn_v1"
+            head = pred.get("risk_level")
+            if not pred.get("rule_override"):
+                head_level = (_RISK_LABEL_TO_LEVEL.get(head) if isinstance(head, str)
+                              else (int(head) if head is not None else None))
+                if head_level is not None and head_level != level:
+                    head_mismatch += 1
+        except Exception as exc:
+            risk["source"] = "rule_fallback"
+            _LOG.warning("DNN 추론 실패(%s, window %d) — 해당 항목만 규칙 결과 유지: %s",
+                         sid, idx, exc)
+        sequence.append(item)
+
+    if head_mismatch:
+        _LOG.info("%s: 분류 헤드와 임계 매핑 level 불일치 %d/%d건 (DTO-5에는 임계 매핑 적용)",
+                  sid, head_mismatch, len(sequence))
+    return sequence
 
 
 # Rule/DNN 통합 비교 리포트 요약 (Model/training/report_rule_vs_dnn.md, 2026-08-24)
