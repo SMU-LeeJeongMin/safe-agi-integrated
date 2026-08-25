@@ -194,3 +194,102 @@ def test_the_old_11cha_manifest_is_not_used_as_the_baseline():
         doc = _read(name)
         assert "--verify docs/manifest_컨테이너_11차.json" not in doc, (
             f"{name}: 11차 매니페스트를 기준선으로 쓰라고 적혀 있습니다")
+
+
+# ── ⑨ 인계 문서의 분포표가 산출물보다 낡지 않았는가 ──────────
+# [14차 재발] class weight 표가 **13차 숫자를 '현행' 이라고** 적은 채
+# 14차 산출물과 함께 나갈 뻔했다. 받는 쪽은 이 표로 가중을 잡는다 —
+# 낡은 표는 다른 사람의 학습을 잘못된 전제 위에 올린다.
+#
+# 앞선 컬럼 수 사고와 같은 처방을 쓴다: **기계가 읽는 자리 하나**를 두고
+# 산출물과 대조한다. 본문 표는 사람이 읽으라고 그대로 둔다.
+
+A1_ORDER = ("정상", "주의", "경고", "위험")
+
+
+def _a1_slot(doc):
+    m = re.search(r"<!--\s*A1_LABEL_DIST:\s*([\d,\s]+?)\s*-->", doc)
+    return [int(x) for x in m.group(1).split(",")] if m else None
+
+
+def test_handoff_declares_the_a1_distribution_in_a_machine_readable_slot():
+    doc = _read("HANDOFF.md")
+    got = _a1_slot(doc)
+    assert got and len(got) == len(A1_ORDER), (
+        "HANDOFF 에 <!-- A1_LABEL_DIST: 정상,주의,경고,위험 --> 자리가 없습니다. "
+        "본문 표만 있으면 낡아도 아무도 모릅니다.")
+
+
+def _baseline_or_output_dists():
+    """기준선 → 산출물 순으로 찾는다. 둘 다 없으면 검사하지 않는다."""
+    cands = [os.path.join(_HERE, "docs", BAS.BASELINE)]
+    cands += [os.path.join(_HERE, d, "dataset_manifest.json")
+              for d in ("out_bukhan", "out_cheonggye", "out")]
+    for p in cands:
+        if not os.path.exists(p):
+            continue
+        with open(p, encoding="utf-8") as f:
+            j = json.load(f)
+        tr = (j.get("outputs") or {}).get("train_ready.csv") or {}
+        d = (tr.get("label_dists") or {}).get("y_a1_label")
+        if d:
+            return p, d
+    return None, None
+
+
+def test_declared_a1_distribution_matches_the_artifact():
+    """표의 숫자와 실제 산출물이 어긋나면 실패.
+
+    `label_dists` 가 없는 매니페스트(14차 이전 산출)면 검사하지 않는다 —
+    '모른다' 를 '맞다' 로 바꾸지 않는다. 다시 산출하면 자동으로 살아난다.
+    """
+    src, dist = _baseline_or_output_dists()
+    if not dist:
+        pytest.skip("y_a1_label 분포를 가진 매니페스트 없음 — 다시 산출하면 생깁니다")
+    got = _a1_slot(_read("HANDOFF.md"))
+    if not got:
+        pytest.skip("정본 자리 없음 — 앞 테스트가 잡는다")
+    want = [int(dist.get(k, 0)) for k in A1_ORDER]
+    assert got == want, (
+        f"HANDOFF 의 A1 분포 {got} vs {os.path.basename(src)} 의 {want} — "
+        "문서가 낡았습니다. 받는 쪽이 이 숫자로 class weight 를 잡습니다.")
+
+
+# ── ⑩ '전부 통과' 라고 적어 두지 않는가 ──────────────────────
+# [14차] HANDOFF 가 "나머지 7종은 단조감소가 요건이고 **전부 통과 상태다**"
+# 라고 적고 있었다. 같은 실행에서 dist_check 는 두 건이 깨졌다고 말하고 있었다.
+# 문장이 검사보다 낡으면, 받는 쪽은 깨진 분포를 정상이라고 믿는다.
+
+def test_handoff_does_not_claim_every_label_passes_monotonicity():
+    doc = _read("HANDOFF.md")
+    assert "단조감소가 요건이고 전부 통과 상태다" not in doc, (
+        "HANDOFF 가 단조감소 전량 통과를 주장합니다. "
+        "y_a1_label · y_f2_label 은 경고 > 주의 입니다.")
+
+
+def test_handoff_names_the_labels_that_break_monotonicity():
+    """깨진 것을 이름으로 적는다 — '일부' 라고 쓰면 어느 것인지 못 찾는다."""
+    doc = _read("HANDOFF.md")
+    missing = [c for c in ("y_a1_label", "y_f2_label") if c not in doc]
+    assert not missing, f"HANDOFF 에 단조감소가 깨진 라벨이 없습니다 {missing}"
+    assert "dist_check" in doc, (
+        "무엇이 그것을 감시하는지 적혀 있지 않습니다 — 다음 사람이 다시 놓칩니다.")
+
+
+def test_the_monotonicity_claim_agrees_with_dist_check():
+    """문서의 주장과 **검사 코드**를 맞댄다.
+
+    산출물이 있으면 실제 분포로 단조감소를 재고, 깨진 것이 문서에 이름으로
+    적혀 있는지 본다. 산출물이 없으면 검사하지 않는다.
+    """
+    import dist_check as DC
+    src, dist = _baseline_or_output_dists()
+    if not dist:
+        pytest.skip("분포를 가진 매니페스트 없음")
+    ok, breaks = DC.monotone(dist)
+    doc = _read("HANDOFF.md")
+    if ok:
+        assert "y_a1_label" not in doc or "🔴" in doc
+    else:
+        assert "y_a1_label" in doc and "🔴" in doc, (
+            f"y_a1_label 단조감소가 깨졌는데({breaks}) 문서가 말하지 않습니다")
