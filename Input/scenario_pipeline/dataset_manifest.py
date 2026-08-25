@@ -208,28 +208,43 @@ def _group_entry(data_dir: str, pattern: str):
             "per_file": per}
 
 
-def _csv_entry(path: str, label_col: str = "y_risk_level"):
+# 매니페스트가 세던 등급 분포는 `y_risk_level` **한 줄뿐**이었다.
+# 그래서 인계 문서의 A1 분포표가 13차 숫자인 채로 14차를 넘겼는데도
+# 아무 검사도 걸리지 않았다 — 받는 쪽은 그 표로 class weight 를 잡는다.
+# 표를 지키려면 표가 가리키는 숫자를 **매니페스트가 재고 있어야** 한다.
+DIST_COLS = ("y_risk_level", "y_a1_label", "y_f2_label", "y_f3_action")
+
+
+def _csv_entry(path: str, label_col: str = "y_risk_level",
+               dist_cols=DIST_COLS):
     if not os.path.exists(path):
         return {"present": False}
+    cols = tuple(dict.fromkeys((label_col,) + tuple(dist_cols)))
     with open(path, encoding="utf-8", newline="") as fp:
         rd = csv.reader(fp)
         try:
             header = next(rd)
         except StopIteration:
             return {"present": True, "rows": 0, "cols": 0, "md5": _md5_file(path)}
-        idx = header.index(label_col) if label_col in header else None
+        idxs = {c: header.index(c) for c in cols if c in header}
         rows = 0
-        dist = {}
+        dists = {c: {} for c in idxs}
         for row in rd:
             rows += 1
-            if idx is not None and idx < len(row):
-                dist[row[idx]] = dist.get(row[idx], 0) + 1
+            for c, i in idxs.items():
+                if i < len(row):
+                    d = dists[c]
+                    d[row[i]] = d.get(row[i], 0) + 1
     y = [c for c in header if c.startswith("y_")]
     ent = {"present": True, "rows": rows, "cols": len(header),
            "x_cols": len(header) - len(y), "y_cols": len(y),
            "md5": _md5_file(path)}
-    if dist:
-        ent["label_dist"] = dict(sorted(dist.items(), key=lambda kv: -kv[1]))
+    dists = {c: dict(sorted(d.items(), key=lambda kv: -kv[1]))
+             for c, d in dists.items() if d}
+    if dists:
+        ent["label_dists"] = dists
+        if label_col in dists:
+            ent["label_dist"] = dists[label_col]   # 종전 키 — --verify 표시가 쓴다
     return ent
 
 

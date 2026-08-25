@@ -29,3 +29,9 @@ Input/scenario_pipeline/data_*/
 # ���� ���ܡ����� ���⹰ (����� ����) ����
 Input/F1/outputs/
 Input/anchors/out/
+
+# ── 인계 꾸러미 (make_handoff_package.py 산출 · 재생성 가능) ──
+# 안에 사고 좌표가 들어간다. 저장소에 올리지 않는다 —
+# 원본 재배포 방지로 data_*/ 를 막아 둔 것과 같은 이유다.
+Input/scenario_pipeline/handoff_*/
+Input/scenario_pipeline/handoff_*.zip
