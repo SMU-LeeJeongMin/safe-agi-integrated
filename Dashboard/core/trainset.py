@@ -231,11 +231,25 @@ def _first_csv(directory: Path) -> Path | None:
     return None
 
 
+# 전용 학습셋(Input/<ID>/synth)이 있어도 통합 산출물을 쓰는 시나리오
+#   F1  Input 12차에 Input/F1/synth 가 "구세대"로 선언되고 정본이
+#       scenario_pipeline 으로 못 박힘(그 폴더 README). 정본 산출물에는
+#       F1 라벨(y_e1, y_e2, y_fatigue_state)이 전부 있고, 12차에 위치 좌표
+#       (user_lat, user_lon)까지 창에 실려 [6] 지도가 그려짐.
+#       전용 학습셋에는 좌표가 없어 지도가 빈 채로 남아 있었음
+#   되돌리려면 이 집합을 비우면 됨 (전용 경로가 그대로 복원)
+PREFER_PIPELINE_SCENARIOS = frozenset({"F1"})
+
+
 def sessions_csv(scenario_id: str) -> Path | None:
+    if scenario_id.upper() in PREFER_PIPELINE_SCENARIOS:
+        return None
     return _first_csv(trainset_root(scenario_id) / "sessions")
 
 
 def windows_csv(scenario_id: str) -> Path | None:
+    if scenario_id.upper() in PREFER_PIPELINE_SCENARIOS:
+        return None
     return _first_csv(trainset_root(scenario_id) / "windows")
 
 
@@ -379,7 +393,10 @@ def _ensure_pipeline_outputs() -> bool:
 def uses_pipeline(scenario_id: str) -> bool:
     """전용 synth가 없고 통합 산출물로 잘라 읽는 시나리오 여부"""
     sid = scenario_id.upper()
-    if sid not in pipeline_scenarios():
+    # F1은 label_columns()에서 제외되어 pipeline_scenarios()에 없음
+    #   (rep_col이 없고 등급 체계가 달라 전용 투영 경로를 씀).
+    #   읽는 곳만 통합으로 돌리는 것이라 그 게이트를 지나가게 함
+    if sid not in pipeline_scenarios() and sid not in PREFER_PIPELINE_SCENARIOS:
         return False
     if sessions_csv(sid) is not None:
         return False
@@ -540,6 +557,8 @@ def _session_risk_lookup(path_text: str, fingerprint: tuple[int, int]) -> dict[i
 
 def session_risk_lookup(scenario_id: str) -> dict[int, list[float]]:
     path = windows_csv(scenario_id)
+    if path is None and uses_pipeline(scenario_id):
+        path = _pipeline_labels_csv()   # 통합 산출물로 읽는 시나리오
     if path is None:
         return {}
     return _session_risk_lookup(str(path), _fingerprint(path))
@@ -557,6 +576,8 @@ def _session_meta_map_cached(path_text: str, fingerprint: tuple[int, int], scena
 
 def session_meta_map(scenario_id: str) -> dict[int, dict[str, Any]]:
     path = sessions_csv(scenario_id)
+    if path is None and uses_pipeline(scenario_id):
+        path = _pipeline_sessions_csv()   # 통합 산출물로 읽는 시나리오
     if path is None:
         return {}
     return _session_meta_map_cached(str(path), _fingerprint(path), scenario_id)

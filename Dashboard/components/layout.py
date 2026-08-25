@@ -2237,9 +2237,7 @@ def render_scenario_select_page() -> None:
     for code, title, desc, demo_ready in SCENARIOS:
         pill_label = "시연 가능" if demo_ready else "준비 중"
         pill_class = "green" if demo_ready else "gray"
-        if code == "F1":
-            paper_meta = "학습셋 500명, 4,000세션 연동, [1]부터 [7] 패널 시연 가능"
-        elif demo_ready:
+        if demo_ready:
             # 세션 규모는 산출물에서 유도 (숫자를 박아두면 재생성 규모와 어긋남)
             from core.trainset import scenario_session_note
 
