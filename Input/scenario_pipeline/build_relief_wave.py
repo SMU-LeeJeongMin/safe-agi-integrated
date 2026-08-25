@@ -50,6 +50,7 @@ build_relief_wave.py — 능선 기복 파장을 **재서** 정박한다
     python build_relief_wave.py --data-dir data_bukhan
 """
 from __future__ import annotations
+import sys
 import argparse, json, math, os
 
 import numpy as np
@@ -143,6 +144,28 @@ def build_payload(st, mountain, v0):
     return {"relief_wave_m": st["wave_m"], "grade": RELIEF_GRADE,
             "anchor_origin": origin, "mountain": mountain,
             "v0_project_derived_m": v0, "stats": st}
+
+
+# ══════════════════════════════════════════════════════════
+#  Windows 파이프 자기방어 — 감싸 실행이 아니어도 죽지 않는다
+# ══════════════════════════════════════════════════════════
+# 🔴 [14차, 세 번째] 11차에 `build_anchor_sets._child_env()` 로 자식의
+#    PYTHONIOENCODING 을 고정했다. 그런데 그건 **부르는 쪽**의 방어라,
+#    이 스크립트를 직접 파이프로 돌리면(테스트·리다이렉트) 그대로 죽는다.
+#
+#      UnicodeEncodeError: 'cp949' codec can't encode character '\u26a0'
+#
+#    출력이 죽는 것과 계산이 틀린 것은 다르지만, **사람이 결과를 못 본다**는
+#    점에서는 같다. 부르는 쪽에 기대지 않고 여기서도 막는다.
+def _utf8_stdout():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+_utf8_stdout()
 
 
 def main():

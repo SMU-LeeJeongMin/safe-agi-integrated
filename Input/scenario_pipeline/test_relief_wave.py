@@ -237,6 +237,7 @@ def test_a_zigzag_polyline_is_refused(tmp_path, monkeypatch, capsys):
     이 검사가 없었다면 지그재그 간격을 능선 파장이라고 각인할 뻔했다.
     """
     import subprocess, sys, shutil
+    import build_anchor_sets as BAS      # 자식 인코딩 정본
     d = tmp_path / "data_zig"
     d.mkdir()
     n = 400
@@ -255,7 +256,8 @@ def test_a_zigzag_polyline_is_refused(tmp_path, monkeypatch, capsys):
         r = subprocess.run([sys.executable, "build_relief_wave.py",
                             "--data-dir", "data_zig_tmp"], cwd=here,
                            capture_output=True, text=True,
-                           encoding="utf-8", errors="replace")
+                           encoding="utf-8", errors="replace",
+                           env=BAS._child_env())
         assert r.returncode != 0, "지그재그 폴리라인에서 값을 만들어 냈다"
         assert "노선 순서가 아닙니다" in (r.stdout + r.stderr)
     finally:
@@ -265,6 +267,7 @@ def test_a_zigzag_polyline_is_refused(tmp_path, monkeypatch, capsys):
 def test_an_ordered_polyline_passes(tmp_path):
     """반대로, 순서가 맞으면 통과해야 한다 — 검사가 전부를 막으면 안 된다."""
     import subprocess, sys, shutil
+    import build_anchor_sets as BAS
     n = 800
     lat = list(np.linspace(37.60, 37.62, n))
     lon = list(np.linspace(126.94, 126.96, n))
@@ -283,7 +286,8 @@ def test_an_ordered_polyline_passes(tmp_path):
         r = subprocess.run([sys.executable, "build_relief_wave.py",
                             "--data-dir", "data_ok_tmp"], cwd=here,
                            capture_output=True, text=True,
-                           encoding="utf-8", errors="replace")
+                           encoding="utf-8", errors="replace",
+                           env=BAS._child_env())
         assert r.returncode == 0, (r.stdout + r.stderr)[-800:]
     finally:
         shutil.rmtree(dst, ignore_errors=True)

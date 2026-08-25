@@ -37,6 +37,7 @@ build_descent_ratio.py — 하산 속도비를 **실측에서** 정박한다
     python build_descent_ratio.py --src "<대시보드 폴더>" --mountain 북한산
 """
 from __future__ import annotations
+import sys
 import argparse, json, os, statistics
 
 import probe_forest_trail as PF
@@ -90,6 +91,28 @@ def build_payload(target_stats, all_stats, mountain):
             "target": target_stats, "nationwide": all_stats,
             "source": DESCENT_SOURCE, "url": DESCENT_URL,
             "columns": [UP_COL, DN_COL]}
+
+
+# ══════════════════════════════════════════════════════════
+#  Windows 파이프 자기방어 — 감싸 실행이 아니어도 죽지 않는다
+# ══════════════════════════════════════════════════════════
+# 🔴 [14차, 세 번째] 11차에 `build_anchor_sets._child_env()` 로 자식의
+#    PYTHONIOENCODING 을 고정했다. 그런데 그건 **부르는 쪽**의 방어라,
+#    이 스크립트를 직접 파이프로 돌리면(테스트·리다이렉트) 그대로 죽는다.
+#
+#      UnicodeEncodeError: 'cp949' codec can't encode character '\u26a0'
+#
+#    출력이 죽는 것과 계산이 틀린 것은 다르지만, **사람이 결과를 못 본다**는
+#    점에서는 같다. 부르는 쪽에 기대지 않고 여기서도 막는다.
+def _utf8_stdout():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+_utf8_stdout()
 
 
 def main():

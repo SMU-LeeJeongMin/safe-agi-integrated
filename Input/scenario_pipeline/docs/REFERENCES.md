@@ -159,7 +159,7 @@ SpO2 95.9 / 1.71. ⚠️ 실 DB 는 env='real' SpO2 0건이라 '미측정' 이 �
 | 확인 시점 | 2026-08-25 |
 | 정박하는 축 | age_risk_weight |
 | 결과 등급 | `EXTERNAL_ANCHORED` — 외부정박 |
-| 산출 파일 | `Input/scenario_pipeline/build_age_risk_table.py` · 10,742 bytes · md5 `5d13cca9552fa04abbe955df2ea24623` (줄바꿈 정규화) |
+| 산출 파일 | `Input/scenario_pipeline/build_age_risk_table.py` · 11,968 bytes · md5 `098c3cfc693e5d09980c5c73f5d7de0b` (줄바꿈 정규화) |
 
 2017–2019 연중 산악사고 구조활동 4,089건 · 구조인원 2,826명. 대역 공표분 2,597명(91.9%): 20대 300 · 30대 214 · 40대 429 · 50대 835 · 60대 563 · 70대 256. 원인 실족추락 1,136 · 조난 584 · 개인질환 310. ⚠️ **점유율이지 사고율이 아니다** — 노출(인구x참여율)로 나눠서 쓴다(build_age_risk_table). 🔴 원인이 섞여 있어 A1(추락) 축과 정확히 같지 않다. 종전 fnnews 2005–07 인용본을 이 1차 발표본으로 교체
 
@@ -173,7 +173,7 @@ SpO2 95.9 / 1.71. ⚠️ 실 DB 는 env='real' SpO2 0건이라 '미측정' 이 �
 | 확인 시점 | 2026-08-25 |
 | 정박하는 축 | age_risk_weight 분모 |
 | 결과 등급 | `EXTERNAL_ANCHORED` — 외부정박 |
-| 산출 파일 | `Input/scenario_pipeline/build_age_risk_table.py` · 10,742 bytes · md5 `5d13cca9552fa04abbe955df2ea24623` (줄바꿈 정규화) |
+| 산출 파일 | `Input/scenario_pipeline/build_age_risk_table.py` · 11,968 bytes · md5 `098c3cfc693e5d09980c5c73f5d7de0b` (줄바꿈 정규화) |
 
 월 1회 이상 등산·숲길 체험률 — 20대 59% · 30대 70% · 40대 71% · 50대 85% · **60대 이상 91%** (만 19~79세 n=1,800). 🔴 조사가 '60대 이상' 하나로만 주므로 60대와 70대+ 에 같은 값을 적용한다. 조사 상한이 79세라 80대+ 노출이 부풀고, 그만큼 **고령층 위험이 낮게 나온다.** 🟡 '월1회' 는 빈도이지 산행 시간·난이도가 아니다
 
@@ -187,7 +187,7 @@ SpO2 95.9 / 1.71. ⚠️ 실 DB 는 env='real' SpO2 0건이라 '미측정' 이 �
 | 확인 시점 | 2026-08-25 |
 | 정박하는 축 | age_risk_weight 분모 |
 | 결과 등급 | `OFFICIAL_DERIVED` — 공식유도 |
-| 산출 파일 | `Input/scenario_pipeline/build_age_risk_table.py` · 10,742 bytes · md5 `5d13cca9552fa04abbe955df2ea24623` (줄바꿈 정규화) |
+| 산출 파일 | `Input/scenario_pipeline/build_age_risk_table.py` · 11,968 bytes · md5 `098c3cfc693e5d09980c5c73f5d7de0b` (줄바꿈 정규화) |
 
 2025-12-31 기준 총 51,117,378명. 구성비 20대 11.12 · 30대 13.06 · 40대 14.83 · 50대 16.89 · 60대 15.50 · 70대이상 13.76(%). 노출 분모의 인구 항이다. 🟡 사고 통계는 서울 관할(2017–19)인데 인구는 전국(2025)이다 — 연령 '모양' 만 쓰지만 일치하지 않는다. ⚠️ '70대 이상' 에 80대+ 가 포함된다
 
@@ -218,7 +218,7 @@ build_weather_extremes.py 로 적재한다(인증키 필요 · 원본은 로컬 
 | 확인 시점 | 2026-08-25 |
 | 정박하는 축 | descent_ref 속도비 |
 | 결과 등급 | `OFFICIAL_DERIVED` — 공식유도 |
-| 산출 파일 | `Input/scenario_pipeline/build_descent_ratio.py` · 6,435 bytes · md5 `9a04810f8ee80918b35699365aff46dd` (줄바꿈 정규화) |
+| 산출 파일 | `Input/scenario_pipeline/build_descent_ratio.py` · 7,661 bytes · md5 `a6f5e71730a4d7552849a22360dc0b68` (줄바꿈 정규화) |
 
 TB_FGDI_WG_MT_WAY_ALL 전국 57,890구간 · 북한산 540구간. 같은 구간의 **상행·하행 소요시간**(PMNTN_UPPL/PMNTN_GODN, 분)이 나란히 있어 속도비가 바로 나온다 — F3 DESCENT_SPEED_FACTOR 의 'GIS FLINK 방향별 소요시간 확인 후 교체' 자리다. 🔴 같은 표의 난이도 PMNTN_DFFL 은 **기각**: 북한산 540구간 중 쉬움 533 / 중간 7(98.7%) · 전국도 쉬움 98.5% 로 변별력이 없다. 등급이 있다는 것과 라벨을 가른다는 것은 다르다. ⚠️ 하행 0분 구간은 '짧다' 인지 '미기입' 인지 알 수 없어 제외한다. ⚠️ 분 단위 정수라 짧은 구간(중위 175m)의 비가 거칠다 → 중위수 사용. ⚠️ 기준일 2016-12-31. 원본은 로컬 보관(저장소에 담지 않는다)
 

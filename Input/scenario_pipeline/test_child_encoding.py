@@ -18,6 +18,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
@@ -69,3 +71,59 @@ def test_run_helper_decodes_utf8(tmp_path):
     script.write_text("print('정박점 — 확인')\n", encoding="utf-8")
     out = BAS._run([str(script)], "인코딩 자기검사")
     assert "정박점 — 확인" in out
+
+
+# ══════════════════════════════════════════════════════════
+#  🔴 [14차] 부르는 쪽만 막아 두면 **직접 실행**이 죽는다
+# ══════════════════════════════════════════════════════════
+# 11차 수정은 `build_anchor_sets._child_env()` — 부르는 쪽의 방어였다.
+# 그런데 스크립트를 직접 파이프로 돌리면(테스트·리다이렉트·다른 도구가 호출)
+# 그대로 죽는다. 실제로 14차에 `build_relief_wave.py` 가 그렇게 죽었다.
+#
+#     UnicodeEncodeError: 'cp949' codec can't encode character '⚠'
+#
+# 출력이 죽는 것과 계산이 틀린 것은 다르지만, **사람이 결과를 못 본다**는
+# 점에서는 같다. 그래서 스크립트 자신도 막는다.
+
+import glob
+
+# 사람이 직접 돌리는 산출·조사 스크립트 — 전부 자기방어가 있어야 한다
+_SELF_GUARD_REQUIRED = ("build_relief_wave.py", "build_descent_ratio.py",
+                        "build_age_risk_table.py", "build_shelter_poi.py",
+                        "probe_forest_trail.py", "probe_trail_difficulty.py")
+
+
+@pytest.mark.parametrize("name", _SELF_GUARD_REQUIRED)
+def test_script_defends_its_own_stdout(name):
+    """부르는 쪽에 기대지 않고 스스로 stdout 을 utf-8 로 고정하는가."""
+    p = os.path.join(_HERE, name)
+    if not os.path.exists(p):
+        pytest.skip(f"{name} 없음")
+    src = open(p, encoding="utf-8").read()
+    assert "_utf8_stdout" in src, (
+        f"{name}: 파이프로 직접 실행하면 cp949 에서 죽습니다. "
+        "reconfigure(encoding='utf-8') 자기방어를 두십시오.")
+
+
+def test_the_guard_actually_survives_cp949(tmp_path):
+    """결함 주입 대조: 자기방어가 **있으면 살고 없으면 죽는지** 실제로 돌려 본다.
+
+    Windows 밖에서는 cp949 를 강제해 같은 조건을 만든다.
+    """
+    body = 'print("\\u26a0\\ufe0f \\uc815\\ubc15\\uc810 \\u2014 \\ud30c\\uc7a5")\n'
+    bare = tmp_path / "bare.py"
+    bare.write_text(body, encoding="utf-8")
+    guarded = tmp_path / "guarded.py"
+    guarded.write_text(
+        "import sys\n"
+        "try: sys.stdout.reconfigure(encoding='utf-8', errors='replace')\n"
+        "except Exception: pass\n" + body, encoding="utf-8")
+
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "cp949"      # 부르는 쪽 방어를 **일부러 뺀다**
+    def run(p):
+        return subprocess.run([sys.executable, str(p)], capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", env=env)
+    assert run(bare).returncode != 0, (
+        "방어 없는 쪽이 cp949 에서 살아남았다 — 이 검사가 장식이다")
+    assert run(guarded).returncode == 0, "자기방어를 했는데도 죽는다"

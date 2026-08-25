@@ -31,6 +31,7 @@ probe_trail_difficulty.py — 공개 등산로 데이터에 **난이도가 있�
    조사한 척이 된다.
 """
 from __future__ import annotations
+import sys
 import argparse, csv, io, json, os, sys, zipfile
 
 # ⚠️ [정정] 처음에는 **이름이 맞는 컬럼만** 값을 셌다. 그래서 산림빅데이터거래소
@@ -347,6 +348,28 @@ def imbalance(values):
     """최빈값 점유율. 등급이어도 **변별력이 없으면** 정박점이 안 된다."""
     tot = sum(values.values())
     return (max(values.values()) / tot) if tot else 1.0
+
+
+# ══════════════════════════════════════════════════════════
+#  Windows 파이프 자기방어 — 감싸 실행이 아니어도 죽지 않는다
+# ══════════════════════════════════════════════════════════
+# 🔴 [14차, 세 번째] 11차에 `build_anchor_sets._child_env()` 로 자식의
+#    PYTHONIOENCODING 을 고정했다. 그런데 그건 **부르는 쪽**의 방어라,
+#    이 스크립트를 직접 파이프로 돌리면(테스트·리다이렉트) 그대로 죽는다.
+#
+#      UnicodeEncodeError: 'cp949' codec can't encode character '\u26a0'
+#
+#    출력이 죽는 것과 계산이 틀린 것은 다르지만, **사람이 결과를 못 본다**는
+#    점에서는 같다. 부르는 쪽에 기대지 않고 여기서도 막는다.
+def _utf8_stdout():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+_utf8_stdout()
 
 
 def main():
