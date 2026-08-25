@@ -45,7 +45,44 @@ SETS = {
     "cheonggye": {"data": "data_cheonggye", "out": "out_cheonggye", "mountain": "청계산"},
     "bukhan": {"data": "data_bukhan", "out": "out_bukhan", "mountain": "북한산"},
 }
+
+# ══════════════════════════════════════════════════════════
+#  어느 벌이 정본인가 — **적지 않고 유도한다**
+# ══════════════════════════════════════════════════════════
+# ⚠️ [14차] `docs/INTERFACE_CONTRACT.md` 가 "정박점 세트가 두 벌이다. **대상 산
+#    결정 전** 잠정 상태이고, 결정되면 한 벌이 정본이 된다" 라고 적고 있었다.
+#    대상 산은 12차에 북한산으로 확정됐고 `mountain_registry.DEFAULT_MOUNTAIN`
+#    이 이미 "북한산" 이다 — **문서만 결정 전에 멈춰 있었다.**
+#    그 결과 받는 쪽에게 '어느 세트를 주는가' 가 어디에도 없었다.
+#
+# 정본은 여기서 정하지 않는다. 대상 산이 정한다. 대상 산을 바꾸면 정본도 따라온다.
+import mountain_registry as _MR  # noqa: E402
+
+
+def canonical_set():
+    """대상 산에 해당하는 세트 키. 없으면 오류 — 조용히 아무거나 고르지 않는다."""
+    tgt = _MR.DEFAULT_MOUNTAIN
+    for k, v in SETS.items():
+        if v["mountain"] == tgt:
+            return k
+    raise SystemExit(
+        f"대상 산 {tgt!r} 에 해당하는 세트가 없습니다. "
+        f"SETS 에 추가하거나 mountain_registry.DEFAULT_MOUNTAIN 을 고치십시오.")
+
+
+def set_role(name):
+    """정본인가 대조군인가.
+
+    대조군을 **버리지 않는다.** 청계산은 검증된 분포가 있어서, 코드를 고쳤을 때
+    '건드리면 안 되는 쪽이 안 움직였는가' 를 보는 회귀 감시 자리다.
+    실제로 13차에 그 역할을 했다(A1 하드룰 변경 시 청계산 0건 변화 확인).
+    """
+    return "정본" if name == canonical_set() else "대조(회귀 감시)"
 # 두 세트가 **함께 쓰는** 정박점 — 산과 무관하다.
+MANIFEST = "dataset_manifest.json"
+# 저장소에 커밋되는 **재현 대조 기준선**. 정본 세트의 지문이다.
+BASELINE = "manifest_기준_정본.json"
+
 SHARED = ("accident_cluster_anchor.json", "age_risk_table.json",
           # 기상 극한은 산과 무관한 광역 관측이다 — 두 세트가 함께 쓴다.
           "weather_extremes.json")
@@ -161,7 +198,7 @@ def summarize(name, cfg):
     import anchor_map as AM
     ctx = A1S.load_geo_context(os.path.join(_HERE, cfg["data"]))
     ao = ctx.get("anchor_origin") or {}
-    print(f"\n■ {name} ({cfg['mountain']})  data={cfg['data']}")
+    print(f"\n■ {name} ({cfg['mountain']}) [{set_role(name)}]  data={cfg['data']}")
     for k in ("hazard_poi", "accident", "trail", "accident_cluster", "age_risk"):
         v = ao.get(k)
         print(f"   {k:<18} {AM.grade_of(v):<16} {str(v)[:64]}")
@@ -194,7 +231,7 @@ def main():
 
     for name in todo:
         cfg = SETS[name]
-        print(f"\n══ 학습셋 {name} ══")
+        print(f"\n══ 학습셋 {name} [{set_role(name)}] ══")
         out = _run(["export_dashboard_trainset.py", "--sessions", str(a.sessions),
                     "--windows", "all", "--data-dir", cfg["data"],
                     "--out-dir", cfg["out"]], f"{name} 학습셋")
@@ -205,7 +242,34 @@ def main():
     print("\n■ 두 세트 대조 — 같은 코드·같은 시드, 다른 정박점")
     print("   차이는 결함이 아니라 **정박점의 차이**다. 매니페스트로 확인하십시오:")
     for name in todo:
-        print(f"     {SETS[name]['out']}/dataset_manifest.json")
+        print(f"     {SETS[name]['out']}/dataset_manifest.json   [{set_role(name)}]")
+
+    can = canonical_set()
+    print(f"\n■ 인계 대상은 **{SETS[can]['out']}** 입니다 "
+          f"({SETS[can]['mountain']} · 정본).")
+    print("   다른 세트는 회귀 감시용 대조군입니다 — 코드를 고쳤을 때 "
+          "'건드리면 안 되는 쪽' 이 안 움직였는지 봅니다.")
+    if can in todo:
+        _snapshot_baseline(can)
+
+
+def _snapshot_baseline(name):
+    """정본 세트의 매니페스트를 저장소로 복사한다 — **재현 대조의 기준선**.
+
+    ⚠️ [14차] `docs/manifest_컨테이너_11차.json` 이 기준선 자리에 있었는데
+       203컬럼짜리였다. 지금은 205컬럼이라 `--verify` 가 성립하지 않는다.
+       기준선을 손으로 갱신하게 두면 반드시 낡는다 — 산출할 때마다 자동으로 뜬다.
+       (`data/*.json` 은 gitignore 지만 **매니페스트는 지문이라 커밋한다.**)
+    """
+    src = os.path.join(_HERE, SETS[name]["out"], MANIFEST)
+    if not os.path.exists(src):
+        return
+    dst = os.path.join(_HERE, "docs", BASELINE)
+    shutil.copy(src, dst)
+    print(f"\n■ 재현 기준선 갱신 → docs/{BASELINE}")
+    print("   상대 환경과 비교할 때 이 파일을 주고받습니다:")
+    print(f"     python dataset_manifest.py --verify docs/{BASELINE}")
+    print("   ⚠️ 커밋하십시오. 커밋하지 않으면 다음 사람이 낡은 기준선을 씁니다.")
 
 
 if __name__ == "__main__":

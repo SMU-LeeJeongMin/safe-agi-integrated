@@ -113,3 +113,84 @@ def test_position_columns_are_documented_as_last_minute():
     """평균 좌표는 실재하지 않는 지점이다. 문서가 그 취급을 적고 있어야 한다."""
     doc = _read("HANDOFF.md")
     assert "user_lat" in doc and "마지막 분" in doc
+
+
+# ── ⑦ 정본 세트가 선언돼 있는가 ──────────────────────────────
+# [14차] 문서가 "대상 산 **결정 전** 잠정 상태" 라고 적고 있었다. 코드는 이미
+# 북한산으로 확정(`mountain_registry.DEFAULT_MOUNTAIN`)이었고 문서만 멈춰 있었다.
+# 그래서 받는 쪽에게 **'어느 세트를 주는가' 가 어디에도 없었다.**
+
+import build_anchor_sets as BAS
+
+
+@pytest.mark.parametrize("name", sorted(DOCS))
+def test_canonical_set_is_declared(name):
+    doc = _read(name)
+    m = re.search(r"<!--\s*CANONICAL_SET:\s*(\w+)\s*-->", doc)
+    assert m, (
+        f"{name}: 정본 세트 선언이 없습니다. "
+        "<!-- CANONICAL_SET: bukhan --> 를 두십시오. "
+        "받는 쪽이 어느 세트를 받아야 하는지 알 수 없습니다.")
+    assert m.group(1) == BAS.canonical_set(), (
+        f"{name}: 문서는 {m.group(1)!r} 인데 코드는 {BAS.canonical_set()!r} 입니다.")
+
+
+@pytest.mark.parametrize("name", sorted(DOCS))
+def test_no_doc_still_says_the_target_is_undecided(name):
+    doc = _read(name)
+    bad = [p for p in ("대상 산 결정 전", "결정되면 한 벌이 정본") if p in doc]
+    assert not bad, f"{name}: 대상 산은 이미 확정인데 문서가 미정이라고 말합니다 {bad}"
+
+
+def test_canonical_set_follows_the_registry_not_a_hardcoded_name():
+    """정본을 코드에 또 적으면 대상 산을 바꿔도 안 따라온다."""
+    import mountain_registry as MR
+    assert BAS.SETS[BAS.canonical_set()]["mountain"] == MR.DEFAULT_MOUNTAIN
+
+
+def test_the_other_set_is_kept_as_a_regression_control():
+    """대조군을 버리지 않는다 — '건드리면 안 되는 쪽' 을 보는 자리다."""
+    roles = {k: BAS.set_role(k) for k in BAS.SETS}
+    assert list(roles.values()).count("정본") == 1
+    assert any(v.startswith("대조") for v in roles.values())
+
+
+def test_handoff_names_the_set_to_deliver():
+    doc = _read("HANDOFF.md")
+    assert "out_bukhan" in doc and "받지 않는다" in doc
+
+
+# ── ⑧ 재현 기준선이 낡지 않았는가 ────────────────────────────
+# [14차] `docs/manifest_컨테이너_11차.json` 이 기준선 자리에 있었는데 203컬럼
+# 이었다. 지금은 205컬럼이라 `--verify` 가 성립하지 않는다.
+
+def test_baseline_manifest_is_not_stale():
+    """커밋된 재현 기준선의 컬럼 수가 문서 정본과 같아야 한다.
+
+    기준선이 아직 없으면 검사하지 않는다 — 산출하면 자동으로 뜬다.
+    """
+    p = os.path.join(_HERE, "docs", BAS.BASELINE)
+    if not os.path.exists(p):
+        pytest.skip(f"{BAS.BASELINE} 없음 — build_anchor_sets 를 돌리면 생깁니다")
+    with open(p, encoding="utf-8") as f:
+        j = json.load(f)
+    tr = (j.get("outputs") or {}).get("train_ready.csv") or {}
+    if not tr.get("present"):
+        pytest.skip("train_ready.csv 항목 없음")
+    doc = _read("HANDOFF.md")
+    m = re.search(r"<!--\s*CURRENT_COLUMNS:\s*(\d+)\s*-->", doc)
+    assert m and int(m.group(1)) == tr["cols"], (
+        f"재현 기준선이 {tr['cols']}컬럼인데 문서 정본은 "
+        f"{m.group(1) if m else '없음'}컬럼입니다 — 기준선이 낡았습니다.")
+
+
+def test_the_old_11cha_manifest_is_not_used_as_the_baseline():
+    """11차 매니페스트는 **역사**다. 기준선 자리에 두면 --verify 가 거짓이 된다."""
+    old = os.path.join(_HERE, "docs", "manifest_컨테이너_11차.json")
+    if not os.path.exists(old):
+        pytest.skip("11차 매니페스트 없음")
+    assert BAS.BASELINE != "manifest_컨테이너_11차.json"
+    for name in DOCS:
+        doc = _read(name)
+        assert "--verify docs/manifest_컨테이너_11차.json" not in doc, (
+            f"{name}: 11차 매니페스트를 기준선으로 쓰라고 적혀 있습니다")

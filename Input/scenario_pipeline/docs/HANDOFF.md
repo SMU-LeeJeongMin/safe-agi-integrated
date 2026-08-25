@@ -18,6 +18,32 @@ Role A (Input) 산출물을 받아 쓰는 쪽을 위한 문서. **무엇을 믿�
 
 ---
 
+## 1-b. 무엇을 받는가 — **`out_bukhan` 한 벌**
+
+<!-- CANONICAL_SET: bukhan -->
+
+| 세트 | 역할 |
+|---|---|
+| **`out_bukhan`** (북한산) | **정본 — 이것을 받는다** |
+| `out_cheonggye` (청계산) | 대조(회귀 감시) — **받지 않는다** |
+
+두 벌이 나오는 것은 정상이다. 청계산은 코드 변경 시 '건드리면 안 되는 쪽이
+안 움직였는가' 를 보는 자리이고, 인계 대상이 아니다.
+**세트를 섞어 비교하지 않는다** — 정박점이 다르므로 행 수·분포 비교가 무효다.
+
+### 받을 때 함께 오는 것
+
+```
+out_bukhan/all_sessions.csv        분단위 세션
+out_bukhan/train_ready.csv         윈도우 학습셋 (정답 포함)
+out_bukhan/dataset_manifest.json   정박점 지문 — **이것 없이 비교하지 말 것**
+docs/manifest_기준_정본.json        재현 대조 기준선(정본 세트 지문)
+```
+
+    python dataset_manifest.py --verify docs/manifest_기준_정본.json
+
+---
+
 ## 2. 지금 무엇을 쓸 수 있는가
 
 | 구분 | 시나리오 | 쓸 수 있는가 |
