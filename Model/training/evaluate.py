@@ -128,11 +128,9 @@ def main():
         gate_lines = [
             "## 하이브리드 규칙 게이트 (F1 전용)",
             "",
-            f"- DNN은 4클래스 구조(정본에 '위험' 0건 → class weight 0, 데이터 수급 시 "
-            f"weight 자동 복원). 그때까지 '위험'은 RuleEngine e1 ≥ "
-            f"{RULE_OVERRIDE_THRESHOLD} 오버라이드가 담당 (`rule_override` flag).",
-            f"- 게이트는 DNN e1 회귀 출력을 사용하지 않음 — 학습 데이터 y_e1 최대 0.72라 "
-            f"임계 도달 불가.",
+            f"- [14차] 정본에 '위험' 972건이 실려 4클래스 완전 학습으로 복원됨 — "
+            f"DNN이 위험을 직접 예측한다. RuleEngine e1 ≥ {RULE_OVERRIDE_THRESHOLD} "
+            f"오버라이드(`rule_override` flag)는 **이중 안전장치**로 유지.",
             f"- test set 게이트 발동: **{n_gate:,}건 / {len(y_true):,}건** "
             f"(rule e1 최대 {rule_e1.max():.4f})",
             f"- RuleEngine(임계 라벨) vs DNN 일치율: {agree * 100:.2f}%",
@@ -149,7 +147,8 @@ def main():
         f"- 데이터: `{os.path.relpath(FULL_CSV_PATH, os.path.dirname(os.path.dirname(_HERE))).replace(os.sep, '/')}` "
         f"({len(df):,} windows, 세션 단위 층화 70/15/15 분할, seed={SEED})",
         f"- 라벨: `{lcol}` ({n_cls}클래스: {classes}) · 회귀: {reg_cols}",
-        f"- 피처: {len(feats)}종 (135컬럼 규칙 — A2/E1/E2 관련 47종 제외)",
+        f"- 피처: {len(feats)}종 (14차 205컬럼 규약 — dynamic 26×5 + context 14 __last "
+        f"+ window_size 원핫 5)",
         f"- test set: {len(y_true):,} windows",
         f"- 학습 파라미터: `{ckpt.get('train_params', {})}`",
         "",

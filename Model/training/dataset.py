@@ -32,11 +32,13 @@ RISK_CLASSES = ["정상", "주의", "경고", "위험"]                    # 4�
 RISK_TO_IDX = {c: i for i, c in enumerate(RISK_CLASSES)}
 
 # ── 정본 통합 학습셋 (Input/scenario_pipeline 파이프라인 산출물) ──
-# train_ready.csv = READY 스펙 6종 정식 산출물 (135컬럼: 식별자7+X97+y30+flag1).
-# all_windows_full.csv(203컬럼)와 행 수·피처 집합·값이 동일함을 검증 완료
-# (make_train_ready.py) — X는 어차피 135컬럼 규칙으로 동일 97종이 됨.
+# [14차] 성현님 인계 정본 out_bukhan/train_ready.csv (94,147행 × 205컬럼 = X 154 + y 51).
+#   md5는 동봉 dataset_manifest.json이 정본 — 배치 시 --verify로 대조 완료(exit 0).
+#   135컬럼 규칙은 폐기됐다 (docs/INTERFACE_CONTRACT.md §2): A2/E1/E2가 READY로
+#   올라가 9종 전량 라벨이 정본이며, 종전 기준으로 받으면 157컬럼이 조용히 빠진다.
+# 구본(8/24 out/train_ready.csv)은 out/train_ready_pre14.bak으로 보존.
 FULL_CSV_PATH = os.path.join(REPO_ROOT, "Input", "scenario_pipeline",
-                             "out", "train_ready.csv")
+                             "out_bukhan", "train_ready.csv")
 
 _STATS = ["mean", "max", "min", "std", "slope"]
 # 135컬럼 규칙: 격리 시나리오(A2/E1/E2) 관련 X 47종 제외
@@ -59,14 +61,13 @@ assert len(EXCLUDED_X_COLUMNS) == 47, len(EXCLUDED_X_COLUMNS)
 # 시나리오 → 라벨 컬럼 매핑 (정박점 6종 — A2/E1/E2는 격리로 학습 제외)
 # classes=None이면 데이터의 정수 등급을 정렬해 그대로 사용
 SCENARIO_LABELS = {
-    # F1: 4클래스 구조 유지. '위험'은 현재 정본에 0건(실측 반영 과정의 일시적
-    #     부작용 — 성현님 수정 예정)이라 class weight가 자동으로 0이 되지만,
-    #     데이터가 채워지면 weight만 복원되어 4클래스가 그대로 동작한다.
-    #     그때까지 '위험' 판정은 DNNEngine 규칙 게이트(rule e1 ≥ 0.85)가 담당.
+    # F1: 4클래스 완전 학습. [14차] 정본에 '위험' 972건이 실려 class weight가
+    #     자동 복원됐다. DNNEngine 규칙 게이트(rule e1 ≥ 0.85)는 이중 안전장치로 유지.
     "F1": {"class_col": "y_risk_level", "classes": RISK_CLASSES,
            "reg_cols": ("y_e1", "y_e2")},
-    # A1: y_a1_level(5등급)이 아니라 y_a1_label 사용 — 설계자가 level 3·4를
-    #     '위험'으로 병합해둔 컬럼이므로 임의 병합이 아님 (level 3은 10건뿐).
+    # A1: y_a1_label(문자열) 사용 — y_a1_level은 {0,1,2,4}로 3이 비어 있어
+    #     순서형 사용 금지 (HANDOFF §3: R_INNER 하드룰이 level을 4로 세팅).
+    #     [14차] 라벨 분포 재정박(경고 18,256 > 주의 12,976) — weight는 재산출.
     "A1": {"class_col": "y_a1_label", "classes": RISK_CLASSES, "reg_cols": ("y_a1",)},
     "F2": {"class_col": "y_f2_level", "classes": None,
            "reg_cols": ("y_f2_risk", "y_f2_combined")},
@@ -94,10 +95,15 @@ def add_window_size_onehot(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+# [14차] 위치 좌표는 지도 표시용(창의 마지막 분 값)이라 모델 입력 금지 (HANDOFF §3)
+LOCATION_COLUMNS = ["user_lat", "user_lon"]
+
+
 def feature_columns(df: pd.DataFrame) -> list:
-    """{센서}__{통계} 집계 + window_size 원-핫 (식별자·라벨(y_*)·원 window_size 제외)."""
+    """{센서}__{통계} 집계 + window_size 원-핫 (식별자·위치·라벨(y_*)·원 window_size 제외)."""
     cols = [c for c in df.columns
-            if c not in ID_COLUMNS + LABEL_COLUMNS and c != "window_size"
+            if c not in ID_COLUMNS + LABEL_COLUMNS + LOCATION_COLUMNS
+            and c != "window_size"
             and not c.startswith("y_") and c != "label_disagreement_flag"]
     assert all("__" in c for c in cols), f"피처 형식 위반 컬럼: {[c for c in cols if '__' not in c]}"
     return cols
@@ -241,15 +247,17 @@ def load_dataset(scenario: str = "F1", csv_path: str = FULL_CSV_PATH,
 
     df = pd.read_csv(csv_path, encoding="utf-8-sig", low_memory=False)
     df = add_window_size_onehot(df)
-    all_feats = feature_columns(df)
-    feats = [c for c in all_feats if c not in EXCLUDED_X_COLUMNS]
+    # [14차] 135컬럼 규칙(EXCLUDED_X_COLUMNS 47종 제외) 폐기 — 9종 전량 READY라
+    # X 149종(dynamic 26×5 + context 14 __last + window_size 원핫 5) 전부 투입
+    # (docs/HANDOFF.md §3 · INTERFACE_CONTRACT.md §2)
+    feats = feature_columns(df)
     classes = list(cfg["classes"]) if cfg["classes"] else \
         [v.item() if hasattr(v, "item") else v for v in sorted(df[label_col].unique())]
     unmapped = set(df[label_col].unique()) - set(classes)
     assert not unmapped, f"{label_col}에 classes 밖 값 존재: {unmapped}"
     if verbose:
         print(f"[data:{scenario}] {df.shape[0]:,}행, 피처 {len(feats)}종 "
-              f"(전체 {len(all_feats)} − A2/E1/E2 관련 {len(all_feats) - len(feats)} 제외), "
+              f"(집계 {len(feats) - len(WINDOW_SIZES)} + window_size 원핫 {len(WINDOW_SIZES)}), "
               f"라벨 {label_col} ({len(classes)}클래스) + 회귀 {list(cfg['reg_cols'])}")
 
     # 결측률 출력
