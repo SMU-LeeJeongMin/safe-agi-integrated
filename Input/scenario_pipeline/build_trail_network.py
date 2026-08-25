@@ -201,8 +201,29 @@ def pick_longest_course(gpx):
         o, _why, _drop = order_links(v)
         ordered[k] = o
         paths[k] = sum(float(l.get("length_m") or 0.0) for l in o)
+
+    # ── 코스를 **교차점에서** 잇는다 ──────────────────────────
+    # 🔴 [14차] `course_type` 은 GPX 트랙 번호이지 산의 길이 아니다. 산에는
+    #    등산로망이 하나 있고, 실제 산행은 **교차점에서 갈아타며** 걷는다.
+    #    코스별로 따로 보면 북한산 최장 한 줄기가 2.32 km 밖에 안 나온다.
+    #
+    #    ⚠️ 이 파일의 종전 경고 "여러 코스를 이으면 코스 사이에 **없는 길**이
+    #       생긴다" 는 여전히 옳다 — 다만 그것은 **끝과 끝을 그냥 붙일 때**의
+    #       얘기다. 여기서는 붙이지 않는다. `order_links` 가 **같은 노드를
+    #       공유하는 링크만** 잇는다(연결 성분). 공유 노드가 없으면 애초에
+    #       다른 성분이라 이어지지 않는다 — 없는 길이 생길 수 없다.
+    all_links = list(links)
+    merged, merged_why, _md = order_links(all_links)
+    merged_len = sum(float(l.get("length_m") or 0.0) for l in merged)
+
     best = max(sorted(paths), key=lambda k: paths[k])
-    return best, ordered[best], {"sums": sums, "paths": paths}
+    lens = {"sums": sums, "paths": paths,
+            "merged_m": merged_len, "merged_why": merged_why,
+            "per_course_best": best, "per_course_best_m": paths[best]}
+    # 이어 걸어서 더 길어지면 그것이 실제 노선이다.
+    if merged_len > paths[best] * 1.05:
+        return "merged", merged, lens
+    return best, ordered[best], lens
 
 
 def _trailheads(search_dirs):
@@ -305,17 +326,25 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
     nodes = {n["node_id"]: n for n in (gpx.get("trail_nodes") or [])}
     course, links, lens = pick_longest_course(gpx)
     sums, paths = lens["sums"], lens["paths"]
-    total_m = paths[course]
+    total_m = (lens["merged_m"] if course == "merged" else paths[course])
     print(f"{mountain}: 코스 {len(sums)}개 — **걸을 수 있는 단일 경로**로 고릅니다")
-    for k in sorted(paths, key=lambda x: -paths[x])[:5]:
+    for k in sorted(paths, key=lambda x: -paths[x])[:6]:
         mark = "  ← 채택" if k == course else ""
-        print(f"     코스 {k:<4} 망 총연장 {sums[k]/1000:6.2f} km · "
+        print(f"     코스 {k:<6} 망 총연장 {sums[k]/1000:6.2f} km · "
               f"최장 경로 {paths[k]/1000:6.2f} km{mark}")
-    if sums[course] > total_m * 1.05:
-        print(f"     ⚠️ 채택 코스의 총연장 {sums[course]/1000:.2f} km 중 "
-              f"{total_m/1000:.2f} km 만 한 줄기입니다 — 나머지는 갈래·다른 성분입니다.")
-    print(f"  채택: 코스 '{course}' · 한 줄기 {total_m/1000:.2f} km "
-          f"(링크 {len(links)}개)")
+    _mk = "  ← 채택" if course == "merged" else ""
+    print(f"     {'교차점 연결':<6} 망 총연장 {sum(sums.values())/1000:6.2f} km · "
+          f"최장 경로 {lens['merged_m']/1000:6.2f} km{_mk}")
+    if course == "merged":
+        print(f"     → 코스를 **교차점에서 갈아타며** 걸으면 "
+              f"{lens['per_course_best_m']/1000:.2f} km → "
+              f"{lens['merged_m']/1000:.2f} km. 없는 길을 만들지 않습니다 — "
+              "같은 노드를 공유하는 링크만 잇습니다.")
+    if sum(sums.values()) > total_m * 1.05:
+        print(f"     ⚠️ 산 전체 망 {sum(sums.values())/1000:.2f} km 중 "
+              f"{total_m/1000:.2f} km 만 한 줄기입니다 — 나머지는 갈래입니다.")
+    print(f"  채택: {'교차점 연결 노선' if course == 'merged' else f'코스 {course!r}'}"
+          f" · 한 줄기 {total_m/1000:.2f} km (링크 {len(links)}개)")
     if total_m < MIN_COURSE_M:
         raise SystemExit(
             f"걸을 수 있는 최장 단일 경로가 {total_m:.0f} m 로 "

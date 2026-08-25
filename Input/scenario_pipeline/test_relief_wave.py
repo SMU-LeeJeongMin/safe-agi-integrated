@@ -434,7 +434,37 @@ def test_both_numbers_are_reported():
     """합만 보면 같은 착각을 다시 한다 — 두 값을 함께 들고 있어야 한다."""
     line = [(f"p{i}", f"p{i+1}", 200.0) for i in range(5)]
     _, _, lens = BTN.pick_longest_course(_gpx({"a": line}))
-    assert set(lens) == {"sums", "paths"}
+    assert {"sums", "paths", "merged_m"} <= set(lens)
+
+
+def test_courses_are_joined_only_at_shared_nodes():
+    """🔴 교차점을 공유하면 이어 걷는다 — **없는 길은 만들지 않는다.**
+
+    이 파일의 종전 경고("여러 코스를 이으면 코스 사이에 없는 길이 생긴다")는
+    끝과 끝을 그냥 붙일 때의 얘기다. 같은 노드를 공유하는 링크만 잇는다.
+    """
+    # ① 공유 노드가 있다 → 이어져서 더 길어져야 한다
+    a = [(f"a{i}", f"a{i+1}", 300.0) for i in range(5)]      # a0..a5
+    b = [("a5", "b1", 300.0)] + [(f"b{i}", f"b{i+1}", 300.0) for i in range(1, 5)]
+    course, links, lens = BTN.pick_longest_course(_gpx({"A": a, "B": b}))
+    assert course == "merged", lens
+    assert lens["merged_m"] > lens["per_course_best_m"] * 1.5
+
+    # ② 공유 노드가 없다 → 이어지면 안 된다(없는 길이 생긴다)
+    c = [(f"c{i}", f"c{i+1}", 300.0) for i in range(5)]
+    d = [(f"d{i}", f"d{i+1}", 300.0) for i in range(5)]
+    course2, _, lens2 = BTN.pick_longest_course(_gpx({"C": c, "D": d}))
+    assert course2 != "merged", (
+        f"공유 노드가 없는데 이었다 — 없는 길이 생긴다: {lens2}")
+    assert abs(lens2["merged_m"] - lens2["per_course_best_m"]) < 1e-6
+
+
+def test_merging_does_not_double_count():
+    """이어 걸어도 길이는 링크 합을 넘을 수 없다."""
+    a = [(f"a{i}", f"a{i+1}", 300.0) for i in range(5)]
+    b = [("a5", "b1", 300.0)] + [(f"b{i}", f"b{i+1}", 300.0) for i in range(1, 5)]
+    _, _, lens = BTN.pick_longest_course(_gpx({"A": a, "B": b}))
+    assert lens["merged_m"] <= sum(lens["sums"].values()) + 1e-6
 
 
 def test_course_selection_is_deterministic():
