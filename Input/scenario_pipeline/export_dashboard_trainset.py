@@ -109,6 +109,9 @@ def main():
     print(f"라벨 산출 완료: {labels_csv} (행 {wid}개, 창 {sorted(WFG.WINDOW_SIZES) if a.windows == 'all' else [1]})")
     for grade_col, counter in dists.items():
         print(f"  {grade_col}: {dict(counter)}")
+    # 🔴 [14차] 요건이라고 적어만 두고 **아무도 재지 않던** 자리.
+    import dist_check as DC
+    DC.report(dists)
 
     # ── 정박점 각인 ────────────────────────────────────────────
     out_dir = _out

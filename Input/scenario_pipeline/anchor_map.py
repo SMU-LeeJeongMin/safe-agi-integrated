@@ -34,7 +34,10 @@ SIGNAL_ANCHORS = {
     "off_trail_dist_m":            ("trail",),
     # 고도·경사 (공식 GPX 만이 준다 — 궤적은 고도를 못 준다)
     "slope_deg":                   ("elevation",),
-    "altitude_m":                  ("elevation",),
+    # 고도값은 실측 고도 + **능선 기복 파장**으로 만든다. 파장은 그 산의
+    # 고도 프로파일에서 잰다(build_relief_wave.py). ⚠️ 국소 경사는 파장에
+    # 무관하므로 slope_deg 에는 relief_wave 가 들어가지 않는다.
+    "altitude_m":                  ("elevation", "relief_wave"),
     # 사고 클러스터 (A5)
     "dist_to_accident_cluster_m":  ("accident_cluster",),
     "accident_cluster_density":    ("accident_cluster",),
@@ -45,7 +48,9 @@ SIGNAL_ANCHORS = {
     # ⚠️ 하산 예상시간은 '남은 거리 ÷ 속도' 다. 남은 거리의 **기준점**(어디를
     #    들머리로 보는가)이 정박점이다 — 11차에 그 기준점이 틀려 F3 가 무너졌다.
     "expected_descent_min":        ("trail_route", "descent_ref"),
-    "descent_speed_mpm":           ("descent_ref",),
+    # 하산 속도 = 관측 속도 × 하산 속도비. 비는 실측 등산로의 상행/하행
+    # 소요시간에서 잰다(build_descent_ratio.py).
+    "descent_speed_mpm":           ("descent_ref", "descent_ratio"),
     # ⚠️ 일몰 신호는 **두 정박점**에 동시에 기댄다 (모듈 docstring 참조)
     "min_to_sunset":               ("trail_route", "sunset", "descent_ref"),
     "sunset_margin_min":           ("trail_route", "sunset", "descent_ref"),
@@ -92,6 +97,10 @@ GATED_BY_ANCHOR = _gated_by_anchor()
 #    → 아래 `STATIC_ONLY` 를 함께 두고, 두 목록의 합이 ANCHORS 전량을 덮는지
 #      테스트가 확인한다. 새 정박점을 추가하면 **분류를 강제**당한다.
 STATIC_SUPERSEDED_BY_RUNTIME = {
+    # 하산 속도비를 실측하면 f3_params 의 정적 문장이 낡는다.
+    "F3_descent_speed": "descent_ratio",
+    # 능선 기복 파장을 실측하면 A5 지형 항의 정적 문장이 낡는다.
+    "A5_terrain": "relief_wave",
     "A1_hazard_poi": "hazard_poi",
     "A1_accident": "accident",
     "A1_age_risk": "age_risk",
@@ -119,13 +128,15 @@ STATIC_SUPERSEDED_BY_RUNTIME = {
 # 여기 있는 것은 "런타임에서 확인할 수 없으니 정적 선언이 정본"이라는 뜻이다.
 # 값은 그렇게 판단한 **이유**다 — 나중에 짝이 생기면 위 맵으로 옮긴다.
 STATIC_ONLY = {
-    "A5_terrain": "능선 기복 파장은 실측이 아니라 구조 선택 — 런타임 정박점이 없다",
+    # ⚠️ [14차] A5_terrain 이 여기 있었다 — "능선 기복 파장은 실측이 아니라
+    #    구조 선택" 이라는 이유였다. 그런데 재료가 이미 있었다(실측 GPX 고도).
+    #    STATIC_SUPERSEDED_BY_RUNTIME 으로 옮겼다.
     "A2_sighting_grade": "a2_params 상수가 정본 (POI 표지는 시각을 주지 않는다)",
     "E1_impact": "e1_params 임계 — 외부 낙상셋 수령 전까지 런타임 짝이 없다",
     "E1_no_response": "T-1/T-2 경계는 회의 합의값 — 규격 결정 사안",
     "F1_fatigue": "규격 등급 경계 (컷오프는 회의 확정값)",
     "F3_terrain_shade": "DEM 음영 계산 별건 — 데이터가 아니라 미구현",
-    "F3_descent_speed": "GPS 관측 속도 배수 미적용 — 런타임 속도와 다른 축",
+
     "F4_trail_difficulty": "공식 GPX 링크 경사 × 규격 경계(SLOPE_LO/HI)로 유도 — "
                            "런타임 trail_route 의 등급을 그대로 물려받으면 "
                            "규칙파생분이 가려진다",

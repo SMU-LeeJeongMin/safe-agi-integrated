@@ -33,9 +33,10 @@ import grade_labels as GL      # 라벨 문자열 정본
 
 import hr_axis as HA
 E1_PARAM_VERSION = "e1-v0-structural-20260804"
-E1_ANCHOR_STATUS = ("OUTCOME_PROXY:충격 임계 = 실측 정상 활동 p999 x 1.25 "
-                    "(activity_samples 20만 표본 — 낙상 라벨은 없다) + "
-                    "MEASURED:app_response_log(emergency_triggers T-3 실측 1,272건)")
+# ⚠️ 손으로 적지 않는다 — 아래 e1_anchor_status() 가 값에서 만든다.
+#    (종전 문장은 "p999 x 1.25" 라고만 적혀 있어 1.25 의 근거가 없었다.)
+E1_ANCHOR_STATUS_V0 = ("OUTCOME_PROXY:충격 임계 = 실측 정상 활동 p999 x 1.25 "
+                       "(activity_samples 20만 표본 — 낙상 라벨은 없다)")
 
 # ── 단위 계약 (2026-08-23 DB 조사) ─────────────────────────
 # 🔴 **safe_db 의 가속도는 g 가 아니라 m/s² 다.**
@@ -89,6 +90,87 @@ def acc_xyz_to_g(x, y, z):
 IMPACT_G_NORMAL_MULT = 1.25
 IMPACT_G_THRESHOLD = round(ACC_NORMAL_G["p999"] * IMPACT_G_NORMAL_MULT, 2)  # 2.51 g
 IMPACT_G_THRESHOLD_V0 = 2.5   # 종전 상수 (되돌림용)
+
+# ══════════════════════════════════════════════════════════
+#  [14차] 낙상 쪽 앵커가 왔다 — 1.25 가 검증 대상이 된다
+# ══════════════════════════════════════════════════════════
+# 종전 문제는 배수 1.25 에 근거가 없다는 것이었다. 문헌 조사 결과
+# **낙상 쪽 임계 밴드**를 인용할 수 있게 됐다. 데이터셋을 받지 않아도 된다 —
+# 논문이 임계값을 숫자로 발표하고 있고, 전부 CC BY 라 인용에 제한이 없다.
+#
+#   손목 착용 임계 (우리와 같은 위치)
+#     2.14 g   Gjoreski et al., Sensors 2016, 16(6):800 (CC BY 3.0)
+#              Empatica E3 손목 32Hz · TPR 70% / TNR 90%
+#              ⚠️ 원 정의는 윈도 내 (최대−최소) 차이지 raw peak 가 아니다
+#     3.09 g   Khojasteh et al., Sensors 2018, 18(5):1350 (CC BY 4.0)
+#              손목밴드 · 교차검증 튜닝값 (기본 th = 3.0 g)
+#     ~3.5 g   Mauldin et al., Sensors 2018, 18(10):3363 (CC BY)
+#              Microsoft Band 2 손목 · 낙상 peak 전형. 최고 5.5 g,
+#              3 g 미만 낙상도 존재
+#
+#   분리기준법 (배수 대신 쓸 방법론)
+#     Bourke, O'Brien, Lyons, Gait & Posture 2007, 26(2):194-199
+#       몸통 UFT 3.52 g = **낙상 중 관측된 최소 peak**
+#       몸통 ADL 최대 3.16 g → 여유 0.36 g · 특이도 100%
+#     → 임계는 'ADL 최대와 낙상 최소 사이' 에 두고 **양쪽 여유를 적는다.**
+#        배수를 쓰지 않는다.
+#
+# 우리 값 2.51 g 를 이 기준으로 검산한다.
+#     실측 ADL p999 2.010 g 위        여유 +0.50 g   (in-domain 근거)
+#     손목 문헌 밴드 [2.14, 3.09] 안                 (out-domain 근거)
+# **두 조건을 모두 만족한다.** 값은 그대로 두고 근거만 바꾼다 — 값을 옮기면
+# 라벨이 바뀌고, 그건 근거가 아니라 우리 선택이 되기 때문이다.
+# (배수 1.25 는 이제 '검증을 통과한 값' 이지 '규칙' 이 아니다.)
+WRIST_FALL_THRESHOLD_BAND_G = (2.14, 3.09)
+WRIST_FALL_PEAK_TYPICAL_G = 3.5
+REAL_FALL_MIN_PEAK_G = 1.6      # Palmerini et al., Sensors 2020, 20(22):6479
+                                # 실낙상 143건 중 **최저** peak (허리 착용)
+
+# 🔴 이 정박점이 틀리는 방향 — 숨기지 않는다
+#   ① **실낙상은 시뮬레이션보다 약하다.** 실낙상 143건 최저 peak 1.6 g(허리).
+#      우리 2.51 g 는 그 아래를 놓친다. Bagalà et al., PLOS ONE 2012,
+#      7(5):e37062 — 13개 알고리즘의 **실낙상** 평균 민감도 57.0%±27.3%.
+#      "시뮬레이션에서 잘 되던 알고리즘이 실낙상에서 무너졌다."
+#   ② **위치가 다르다.** 인용값 대부분이 허리·등이다. 손목은 peak 가 높지만
+#      오탐도 훨씬 많다(Gjoreski: 손목 FP 9건 vs 가슴 1건). 그래서 임계 단독이
+#      아니라 **무응답 지속과 결합**해야 한다 — E1 이 '낙상·무응답' 으로
+#      정의된 것이 다행이다.
+#   ③ **도메인이 다르다(미해결).** 문헌은 전부 실내 ADL·고령자 낙상이다.
+#      산행 ADL(암릉 스크램블링·스틱·바위에서 내려서기)의 peak 는 실내보다
+#      높다. 낙상 쪽 하한은 문헌이 주지만 **ADL 쪽 상한은 여전히 우리 실측**
+#      에만 의존한다. 산행 도메인 공개 낙상 데이터는 조사했으나 없었다.
+
+
+def impact_threshold_check(th=None):
+    """임계가 **두 근거를 모두 만족하는지** 잰다. 적어 두지 않는다.
+
+    반환: (통과 여부, 사유 문장)
+    """
+    t = IMPACT_G_THRESHOLD if th is None else float(th)
+    lo, hi = WRIST_FALL_THRESHOLD_BAND_G
+    adl = ACC_NORMAL_G["p999"]
+    above_adl = t > adl
+    in_band = lo <= t <= hi
+    ok = above_adl and in_band
+    why = (f"실측 ADL p999 {adl:.3f}g {'위' if above_adl else '아래(🔴)'} "
+           f"(여유 {t - adl:+.2f}g) · 손목 문헌 밴드 [{lo}, {hi}]g "
+           f"{'안' if in_band else '밖(🔴)'}")
+    return ok, why
+
+
+def e1_anchor_status():
+    """정박 문장을 **값에서 만든다.** 손으로 적으면 값과 어긋난다."""
+    ok, why = impact_threshold_check()
+    grade = "EXTERNAL_ANCHORED" if ok else "OUTCOME_PROXY"
+    return (f"{grade}:충격 임계 {IMPACT_G_THRESHOLD:.2f}g — {why}. "
+            "낙상 쪽 앵커는 손목 착용 문헌 임계(Gjoreski 2016 2.14g · "
+            "Khojasteh 2018 3.09g, 둘 다 CC BY), 판정법은 Bourke 2007 "
+            "분리기준(ADL 최대와 낙상 최소 사이 + 여유 명시). "
+            "🔴 실낙상은 시뮬레이션보다 약하다 — 실낙상 143건 최저 peak 1.6g"
+            "(Palmerini 2020, 허리)라 그 아래를 놓친다. "
+            "🔴 손목은 오탐이 많아 무응답 지속과 결합해야 한다. "
+            "🔴 산행 ADL peak 는 실내보다 높은데 그 상한은 우리 실측뿐이다 "
+            "+ MEASURED:app_response_log(emergency_triggers T-3 실측 1,272건)")
 IMPACT_G_REF = 6.0            # g, 정규화 상한
 # [CONFIRMED] 충격 판정 유효창(래치).
 #   충격은 1분만 존재하는 순간 신호라, 그대로 쓰면 '이상신호 2개' 조건이
@@ -152,3 +234,7 @@ CUT_L3 = 0.75
 
 HARD_RULE_TWO_SIGNALS = True     # 이상신호 2개 이상 → level ≥ 2
 HARD_RULE_NO_RESPONSE = True     # 무응답 지속 → T-2 / T-3 승격
+
+
+# 하위 호환: 기존 참조가 계산값을 보게 한다(상수처럼 읽히지만 값에서 만든 문장).
+E1_ANCHOR_STATUS = e1_anchor_status()

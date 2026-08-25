@@ -307,9 +307,23 @@ def test_polyline_is_oriented_by_measured_trailhead(tmp_path):
               ensure_ascii=False)
     BTN.build("테스트산", str(d), str(d))
     tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
-    assert tn["orientation"] == "reversed", (
-        "정상에서 시작하는 트랙인데 뒤집지 않았습니다 — "
-        "descent_dist 가 거꾸로 계산됩니다.")
+    # ⚠️ [14차] 종전에는 `orientation == "reversed"` 를 봤다. 그 기대는
+    #    **폴리라인 방향이 파일 순서를 따른다**는 전제 위에 있었다.
+    #    `order_links` 가 노드 인접으로 경로를 복원한 뒤로 파일 순서는 방향을
+    #    정하지 않는다 — 라벨이 kept 든 reversed 든 상관없다.
+    #    지켜야 할 것은 **결과**다: index 0 이 들머리 쪽이어야 한다.
+    import math as _m
+    _lat, _lon = tn["lat"], tn["lon"]
+
+    def _gap(i):
+        dy = (last["lat"] - _lat[i]) * 111_320.0
+        dx = ((last["lon"] - _lon[i]) * 111_320.0
+              * _m.cos(_m.radians(_lat[i])))
+        return _m.hypot(dx, dy)
+
+    assert _gap(0) < _gap(len(_lat) - 1), (
+        f"index 0 이 들머리 쪽이 아닙니다 (0번 {_gap(0):.0f}m vs "
+        f"끝 {_gap(len(_lat) - 1):.0f}m) — descent_dist 가 거꾸로 계산됩니다.")
     assert tn["orientation_origin"].startswith("MEASURED"), tn["orientation_origin"]
     # index 0 이 실제 들머리에 가까운가
     assert abs(tn["lat"][0] - last["lat"]) < 1e-6
@@ -324,7 +338,11 @@ def test_orientation_without_trailhead_says_it_is_a_proxy(tmp_path):
     _reversed_gpx(str(d / "trail_gpx_테스트산.json"))
     BTN.build("테스트산", str(d), str(d))
     tn = json.load(open(d / "trail_network.json", encoding="utf-8"))
-    assert tn["orientation"] == "reversed"      # 고도로도 같은 결론
+    # 라벨이 아니라 **결과**를 본다 — index 0 이 더 낮아야 한다(들머리 쪽).
+    _alt = [a for a in tn["altitude_m"] if a is not None]
+    assert _alt[0] < _alt[-1], (
+        f"index 0 이 더 높습니다 ({_alt[0]:.0f}m vs {_alt[-1]:.0f}m) — "
+        "고도 대리 판정이 거꾸로입니다.")
     assert tn["orientation_origin"].startswith("PLACEHOLDER"), (
         "근거가 고도 대리인데 MEASURED 라고 말합니다.")
 
@@ -412,3 +430,52 @@ def test_descent_reference_without_trailheads_is_declared_a_guess(tmp_path):
     assert AM.grade_of(meta["anchor_origin"]["descent_ref"]) == "PLACEHOLDER"
     assert "F3" not in meta["ready_for_training"], (
         "하산거리 기준점이 가정인데 F3 가 '학습 가능' 으로 남았습니다.")
+
+
+# ══════════════════════════════════════════════════════════
+#  🔴 [14차] 노선 길이를 **과장하지 않는다**
+# ══════════════════════════════════════════════════════════
+def test_anchor_says_single_thread_length_not_network_total():
+    """종전 문장은 "최장 코스 #4 (10.00 km)" 였다.
+
+    10.00 km 는 걸을 수 있는 길이가 아니라 **그 코스 망의 총연장**이었고,
+    실제 폴리라인은 그 망을 지그재그로 훑은 33.3 km 짜리였다.
+    정박점 문장이 '한 줄기' 를 말하고 산 전체 망과 나란히 두어야 한다.
+    """
+    import tempfile, json as _j
+    with tempfile.TemporaryDirectory() as d:
+        _reversed_gpx(os.path.join(d, "trail_gpx_테스트산.json"))
+        BTN.build("테스트산", d, d)
+        tn = _j.load(open(os.path.join(d, "trail_network.json"), encoding="utf-8"))
+        og = tn["anchor_origin"]
+        assert "한 줄기 노선" in og, og
+        assert "산 전체 망" in og or og.startswith("PLACEHOLDER"), og
+        assert "최장 코스" not in og, "망 총연장을 '최장 코스' 로 말하고 있다"
+
+
+def test_a_course_shorter_than_a_session_says_so():
+    """노선이 45분 세션보다 짧으면 **그 사실이 정박점 문장에 남아야 한다.**
+
+    값을 만들어 덮지 않는다 — 빠른 세션이 노선 끝을 넘어간다는 것은
+    받는 쪽이 알아야 할 한계다.
+    """
+    import tempfile, json as _j
+    with tempfile.TemporaryDirectory() as d:
+        # 짧은 노선 하나만 있는 GPX
+        nodes, links = [], []
+        for i in range(21):
+            nodes.append({"node_id": f"n{i}", "lat": 37.60 + i * 2e-4,
+                          "lon": 126.95, "altitude_m": 200.0 + i * 5})
+        for i in range(20):
+            links.append({"start_node_id": f"n{i}", "end_node_id": f"n{i+1}",
+                          "length_m": 90.0, "course_type": "1"})
+        _j.dump({"trail_nodes": nodes, "trail_links": links},
+                open(os.path.join(d, "trail_gpx_짧은산.json"), "w", encoding="utf-8"))
+        try:
+            BTN.build("짧은산", d, d)
+        except SystemExit as e:
+            # 최소 길이 미달로 멈추는 것도 정당한 동작 — 다만 이유를 말해야 한다
+            assert "단일 경로" in str(e) or "망" in str(e), str(e)
+            return
+        tn = _j.load(open(os.path.join(d, "trail_network.json"), encoding="utf-8"))
+        assert "45분 세션" in tn["anchor_origin"], tn["anchor_origin"]

@@ -58,12 +58,136 @@ def _load_gpx(mountain, data_dir):
     return json.load(open(p, encoding="utf-8"))
 
 
-def pick_longest_course(gpx):
-    """course_type(트랙 번호) 별 길이를 재서 가장 긴 것을 고른다.
+def order_links(links):
+    """링크를 **실제 경로 순서**로 잇는다.
 
-    ⚠️ 링크 목록의 **파일 순서**를 그대로 쓴다. build_trail_gpx 가 트랙을
-       따라가며 순서대로 적었기 때문에 그 순서가 곧 노선이다. 정렬하면
-       노선이 뒤엉킨다 — 여기서는 정규화가 아니라 파괴다.
+    🔴 [14차] 종전에는 파일 순서를 그대로 썼다. 주석이 "build_trail_gpx 가
+       트랙을 따라가며 순서대로 적었기 때문에 그 순서가 곧 노선이다" 라고
+       적고 있었는데, **측정이 그것을 반증했다.**
+
+           링크 길이 합(length_m)        10,001 m
+           점을 순서대로 이어 잰 호장     33,333 m   (3.33배)
+
+       파일 순서가 걷는 순서가 아니라서 폴리라인이 왔다 갔다 한다.
+       그 위에서 계산한 `exit_dist`(하산 잔여거리)도 함께 틀려 있었다.
+
+    복원 방법 — 노드 인접으로 경로를 걷는다.
+      · 각 노드의 차수를 세고, 차수 1인 끝점에서 출발한다.
+      · 끝점이 없으면(순환) 아무 데서나 시작한다.
+      · 갈래가 있으면(차수 ≥3) 단일 경로가 아니다 — **가장 긴 경로**를 쓰고
+        버린 링크 수와 길이를 **말한다.** 조용히 버리지 않는다.
+
+    반환: (정렬된 링크, 사유 문자열, 버린 링크 수)
+    """
+    if len(links) <= 1:
+        return list(links), "링크 1개 이하 — 정렬 불필요", 0
+
+    adj = {}
+    for i, l in enumerate(links):
+        a, b = l.get("start_node_id"), l.get("end_node_id")
+        if a is None or b is None or a == b:
+            continue
+        adj.setdefault(a, []).append((i, b))
+        adj.setdefault(b, []).append((i, a))
+    if not adj:
+        return list(links), "노드 식별자가 없다 — 파일 순서 유지", 0
+
+    # ── 연결 성분 중 가장 긴 것 ──────────────────────────────
+    def component(start):
+        seen_n, seen_l, stack = {start}, set(), [start]
+        while stack:
+            u = stack.pop()
+            for li, v in adj.get(u, ()):
+                seen_l.add(li)
+                if v not in seen_n:
+                    seen_n.add(v); stack.append(v)
+        return seen_n, seen_l
+
+    comps, visited = [], set()
+    for n0 in sorted(adj, key=lambda x: (str(type(x)), str(x))):
+        if n0 in visited:
+            continue
+        nodes_c, links_c = component(n0)
+        visited |= nodes_c
+        comps.append((nodes_c, links_c))
+    _len = lambda ls: sum(float(links[i].get("length_m") or 0.0) for i in ls)
+    comps.sort(key=lambda c: _len(c[1]), reverse=True)
+    keep_nodes, keep_links = comps[0]
+    dropped = len(links) - len(keep_links)
+
+    # ── 그 성분에서 가장 긴 경로 (이중 BFS) ──────────────────
+    def farthest(src):
+        dist, prev_l, prev_n = {src: 0.0}, {}, {}
+        order, qi = [src], 0
+        while qi < len(order):
+            u = order[qi]; qi += 1
+            for li, v in adj.get(u, ()):
+                if li not in keep_links or v in dist:
+                    continue
+                dist[v] = dist[u] + float(links[li].get("length_m") or 0.0)
+                prev_l[v], prev_n[v] = li, u
+                order.append(v)
+        far = max(dist, key=lambda k: dist[k])
+        return far, prev_l, prev_n
+
+    # ⚠️ 재현성 — 집합 순회 순서에 기대지 않는다. 시작 노드를 **정렬해서**
+    #    고른다. 여기가 흔들리면 폴리라인 방향이 실행마다 달라지고,
+    #    이 저장소가 11차부터 지켜 온 '바이트 동일 재현' 이 깨진다.
+    a, _, _ = farthest(min(keep_nodes, key=lambda x: (str(type(x)), str(x))))
+    b, prev_l, prev_n = farthest(a)
+    path, cur = [], b
+    while cur in prev_l:
+        path.append(prev_l[cur]); cur = prev_n[cur]
+    path.reverse()
+    if not path:
+        return list(links), "경로를 복원하지 못했다 — 파일 순서 유지", 0
+
+    dropped += len(keep_links) - len(path)
+
+    # ── 링크 **방향**도 맞춘다 ────────────────────────────────
+    # ⚠️ 순서만 맞추고 방향을 두면 폴리라인 조립부가 그것을 '끊긴 자리' 로
+    #    읽어 점프를 넣는다(`if prev_end != l["start_node_id"]`).
+    #    경로를 따라 걸으며 앞 링크의 끝점이 다음 링크의 시작점이 되게 뒤집는다.
+    node_seq, cur = [], b
+    while cur in prev_n:
+        node_seq.append(cur); cur = prev_n[cur]
+    node_seq.append(cur)
+    node_seq.reverse()                      # 출발 노드 → 도착 노드
+
+    out = []
+    for li, u in zip(path, node_seq):       # u = 이 링크에 들어설 때의 노드
+        l = dict(links[li])
+        if l.get("start_node_id") != u:     # 반대로 적혀 있으면 뒤집는다
+            l["start_node_id"], l["end_node_id"] = (
+                l.get("end_node_id"), l.get("start_node_id"))
+            l["_flipped"] = True
+        out.append(l)
+    n_flip = sum(1 for l in out if l.get("_flipped"))
+
+    why = (f"노드 인접으로 경로 복원 — 링크 {len(out)}개 사용 · 방향 뒤집음 {n_flip}개"
+           + (f" · **{dropped}개 버림**(갈래·다른 성분)" if dropped else ""))
+    return out, why, dropped
+
+
+def pick_longest_course(gpx):
+    """코스별로 **걸을 수 있는 단일 경로**를 재서 가장 긴 것을 고른다.
+
+    🔴 [14차 발견] `course_type` 하나가 **한 줄기 길이 아니라 망(網)**이다.
+       북한산 실측:
+
+           코스 '4'  링크 712개 · 길이 합 10,001 m
+                     → 걸을 수 있는 최장 단일 경로 **1,125 m** (링크 79개)
+                        나머지 633개는 갈래·다른 성분
+
+       종전에는 **길이 합**으로 코스를 골랐다. 그래서 "공식 GPX 최장 코스
+       10.00 km" 라고 말해 왔는데, 그건 걸을 수 있는 길이 아니라 그 망의
+       총연장이었다. 파일 순서대로 이어 만든 폴리라인은 그 망을 지그재그로
+       훑은 33.3 km 짜리였다.
+
+       45분 세션이 걷는 것은 **한 줄기 길**이다. 그러므로 기준을 바꾼다 —
+       합이 아니라 **최장 경로**로 고른다.
+
+    ⚠️ 두 숫자를 함께 돌려준다(`sums`·`paths`). 합만 보면 다시 같은 착각을 한다.
     """
     links = gpx.get("trail_links") or []
     by = {}
@@ -71,9 +195,35 @@ def pick_longest_course(gpx):
         by.setdefault(str(l.get("course_type")), []).append(l)
     if not by:
         raise SystemExit("trail_links 가 비었습니다.")
-    lens = {k: sum(float(l.get("length_m") or 0.0) for l in v) for k, v in by.items()}
-    best = max(lens, key=lambda k: lens[k])
-    return best, by[best], lens
+    sums = {k: sum(float(l.get("length_m") or 0.0) for l in v) for k, v in by.items()}
+    paths, ordered = {}, {}
+    for k, v in by.items():
+        o, _why, _drop = order_links(v)
+        ordered[k] = o
+        paths[k] = sum(float(l.get("length_m") or 0.0) for l in o)
+
+    # ── 코스를 **교차점에서** 잇는다 ──────────────────────────
+    # 🔴 [14차] `course_type` 은 GPX 트랙 번호이지 산의 길이 아니다. 산에는
+    #    등산로망이 하나 있고, 실제 산행은 **교차점에서 갈아타며** 걷는다.
+    #    코스별로 따로 보면 북한산 최장 한 줄기가 2.32 km 밖에 안 나온다.
+    #
+    #    ⚠️ 이 파일의 종전 경고 "여러 코스를 이으면 코스 사이에 **없는 길**이
+    #       생긴다" 는 여전히 옳다 — 다만 그것은 **끝과 끝을 그냥 붙일 때**의
+    #       얘기다. 여기서는 붙이지 않는다. `order_links` 가 **같은 노드를
+    #       공유하는 링크만** 잇는다(연결 성분). 공유 노드가 없으면 애초에
+    #       다른 성분이라 이어지지 않는다 — 없는 길이 생길 수 없다.
+    all_links = list(links)
+    merged, merged_why, _md = order_links(all_links)
+    merged_len = sum(float(l.get("length_m") or 0.0) for l in merged)
+
+    best = max(sorted(paths), key=lambda k: paths[k])
+    lens = {"sums": sums, "paths": paths,
+            "merged_m": merged_len, "merged_why": merged_why,
+            "per_course_best": best, "per_course_best_m": paths[best]}
+    # 이어 걸어서 더 길어지면 그것이 실제 노선이다.
+    if merged_len > paths[best] * 1.05:
+        return "merged", merged, lens
+    return best, ordered[best], lens
 
 
 def _trailheads(search_dirs):
@@ -175,17 +325,53 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
     gpx = _load_gpx(mountain, data_dir)
     nodes = {n["node_id"]: n for n in (gpx.get("trail_nodes") or [])}
     course, links, lens = pick_longest_course(gpx)
-    total_m = lens[course]
-    print(f"{mountain}: 코스 {len(lens)}개 · 최장 코스 '{course}' {total_m/1000:.2f} km "
-          f"(링크 {len(links)}개)")
-    others = sorted((v for k, v in lens.items() if k != course), reverse=True)[:4]
-    print(f"  나머지 코스 길이 상위: {[round(x/1000, 2) for x in others]} km")
+    sums, paths = lens["sums"], lens["paths"]
+    total_m = (lens["merged_m"] if course == "merged" else paths[course])
+    print(f"{mountain}: 코스 {len(sums)}개 — **걸을 수 있는 단일 경로**로 고릅니다")
+    for k in sorted(paths, key=lambda x: -paths[x])[:6]:
+        mark = "  ← 채택" if k == course else ""
+        print(f"     코스 {k:<6} 망 총연장 {sums[k]/1000:6.2f} km · "
+              f"최장 경로 {paths[k]/1000:6.2f} km{mark}")
+    _mk = "  ← 채택" if course == "merged" else ""
+    print(f"     {'교차점 연결':<6} 망 총연장 {sum(sums.values())/1000:6.2f} km · "
+          f"최장 경로 {lens['merged_m']/1000:6.2f} km{_mk}")
+    if course == "merged":
+        print(f"     → 코스를 **교차점에서 갈아타며** 걸으면 "
+              f"{lens['per_course_best_m']/1000:.2f} km → "
+              f"{lens['merged_m']/1000:.2f} km. 없는 길을 만들지 않습니다 — "
+              "같은 노드를 공유하는 링크만 잇습니다.")
+    if sum(sums.values()) > total_m * 1.05:
+        print(f"     ⚠️ 산 전체 망 {sum(sums.values())/1000:.2f} km 중 "
+              f"{total_m/1000:.2f} km 만 한 줄기입니다 — 나머지는 갈래입니다.")
+    print(f"  채택: {'교차점 연결 노선' if course == 'merged' else f'코스 {course!r}'}"
+          f" · 한 줄기 {total_m/1000:.2f} km (링크 {len(links)}개)")
     if total_m < MIN_COURSE_M:
         raise SystemExit(
-            f"최장 코스가 {total_m:.0f} m 로 {MIN_COURSE_M:.0f} m 미만입니다.\n"
-            "  → 45분 세션이 코스를 벗어납니다. 다른 산을 고르십시오.")
+            f"걸을 수 있는 최장 단일 경로가 {total_m:.0f} m 로 "
+            f"{MIN_COURSE_M:.0f} m 미만입니다.\n"
+            "  ⚠️ 코스의 **망 총연장**과 혼동하지 마십시오 — 위 표에서 두 값이 "
+            "크게 다르면\n"
+            "     그 코스는 한 줄기 길이 아니라 갈래가 많은 망입니다.\n"
+            "  → 45분 세션이 코스를 벗어납니다. 다른 산·다른 GPX 를 쓰거나, "
+            "여러 코스를 잇는\n"
+            "     규격(교차점에서 이어 걷기)을 먼저 정해야 합니다.")
 
-    # 링크를 파일 순서대로 이어 폴리라인을 만든다(끝점 = 다음 시작점).
+    # 정렬된 링크를 이어 폴리라인을 만든다(끝점 = 다음 시작점).
+    #
+    # 🔴 [14차 발견 · 미해결] **파일 순서가 걷는 순서가 아니다.**
+    #    북한산 실측: 링크 길이 합(length_m) 10.00 km 인데 이 폴리라인의 점을
+    #    순서대로 이어 재면 **33.3 km** 다(3.3배). 링크가 노선을 따라 정렬돼
+    #    있지 않아 폴리라인이 왔다 갔다 한다.
+    #
+    #    영향 범위 — 점 **순서**에 의존하는 모든 것:
+    #      · _trail_arc_length / exit_dist  (하산 잔여거리)
+    #      · build_relief_wave 의 극값 간격 (그래서 그쪽에 방어벽을 세웠다)
+    #    영향 **없는** 것 — 점 **집합**만 쓰는 것:
+    #      · 지정로 최근접거리(off_trail_dist_m) · 위험 POI 접합
+    #
+    #    ⚠️ 고치려면 링크를 노드 그래프로 이어 실제 경로 순서로 정렬해야 한다.
+    #       그 전까지 **점 순서를 노선 순서로 가정하는 새 코드를 넣지 말 것.**
+    #       build_relief_wave 가 length_m 와 대조해 3.3배 어긋나면 멈춘다.
     lat, lon, alt = [], [], []
     prev_end = None
     for l in links:
@@ -225,6 +411,22 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
     else:
         print("  하산거리 기준: ⚠️ 들머리 POI 없음 — index 0 을 들머리로 **가정**한다")
 
+    # ── 노선이 세션을 담을 만큼 긴가 ─────────────────────────
+    # 45분 세션은 35~60 m/분으로 1,575~2,700 m 를 걷는다. 노선이 그보다 짧으면
+    # 빠른 사람이 **끝을 넘어간다.** 값을 만들어 덮지 않고 사실을 적는다.
+    network_m = sum(lens["sums"].values())
+    _sess_max_m = 45 * 60.0
+    _short_note = ""
+    if total_m < _sess_max_m:
+        _short_note = (f". 🔴 45분 세션 상한 보행거리 {_sess_max_m:,.0f} m 보다 "
+                       f"노선이 짧다({total_m:,.0f} m) — 빠른 세션은 노선 끝을 "
+                       "넘어선다. GPX 원본이 코스별로 끊겨 있어 한 줄기가 "
+                       "여기까지다(교차점 연결로도 늘지 않았다)")
+        print(f"  🔴 노선 {total_m:,.0f} m 가 45분 세션 상한 {_sess_max_m:,.0f} m "
+              "보다 짧습니다 — 빠른 세션은 노선 끝을 넘어섭니다.")
+        print("     GPX 원본이 코스별로 끊겨 있어 한 줄기가 여기까지입니다. "
+              "정박점 문장에 그대로 적습니다.")
+
     n_alt = sum(1 for a in alt if a is not None)
     print(f"  폴리라인 점 {len(lat):,} · 고도 있음 {n_alt:,}"
           f" ({100.0*n_alt/max(len(alt),1):.1f}%)")
@@ -247,13 +449,19 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
            #    아무도 안 본다 — 실제로 11차에 방향이 '고도 대리' 인지 '실측
            #    들머리' 인지 모른 채로 지나갔다. 등급도 방향 근거를 따라간다:
            #    들머리를 짐작한 지정로는 MEASURED 라고 말할 수 없다.
-           "anchor_origin": ((f"MEASURED:공식 GPX {mountain} 최장 코스 "
-                              f"#{course} ({total_m/1000:.2f} km · 점 {len(lat)})"
-                              f" · 방향 {orient}({orient_origin.split(':')[0]})")
+           # ⚠️ [14차] 종전 문장은 "최장 코스 #4 (10.00 km)" 였다. 10.00 km 는
+           #    걸을 수 있는 길이가 아니라 **그 코스 망의 총연장**이었고, 실제
+           #    폴리라인은 그 망을 지그재그로 훑은 33.3 km 짜리였다.
+           #    이제 **한 줄기 길이**를 적고, 산 전체 망과 나란히 둔다.
+           "anchor_origin": ((f"MEASURED:공식 GPX {mountain} 한 줄기 노선 "
+                              f"{total_m/1000:.2f} km (코스 #{course} · 점 {len(lat)}"
+                              f" · 산 전체 망 {network_m/1000:.2f} km 중)"
+                              f" · 방향 {orient}({orient_origin.split(':')[0]})"
+                              + _short_note)
                              if orient_origin.startswith("MEASURED") else
                              (f"PLACEHOLDER:들머리 방향 미정박 — 공식 GPX "
-                              f"{mountain} 최장 코스 #{course} "
-                              f"({total_m/1000:.2f} km) · {orient_origin}")),
+                              f"{mountain} 한 줄기 노선 {total_m/1000:.2f} km "
+                              f"(코스 #{course}) · {orient_origin}" + _short_note)),
            "note": ("한 코스만 쓴다. 여러 코스를 이으면 코스 사이에 없는 길이 "
                     "생기고 세션이 그 위를 걷는다."),
            "altitude_note": ("고도는 실려 있지만 파이프라인이 쓰는지는 별개다 — "

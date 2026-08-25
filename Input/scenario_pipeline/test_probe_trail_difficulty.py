@@ -73,10 +73,11 @@ def test_empty_folder_is_an_error_not_a_silent_no():
     """CSV 가 하나도 없는데 '난이도 없음' 이라고 답하면 조사한 척이 된다."""
     import subprocess, sys
     with tempfile.TemporaryDirectory() as d:
+        import build_anchor_sets as BAS
         r = subprocess.run([sys.executable, "probe_trail_difficulty.py", "--src", d],
                            cwd=os.path.dirname(os.path.abspath(__file__)),
                            capture_output=True, text=True, encoding="utf-8",
-                           errors="replace")
+                           errors="replace", env=BAS._child_env())
         assert r.returncode != 0
 
 
@@ -122,10 +123,11 @@ def test_unreadable_files_are_counted_not_ignored():
 def test_empty_folder_still_errors():
     import subprocess, sys
     with tempfile.TemporaryDirectory() as d:
+        import build_anchor_sets as BAS
         r = subprocess.run([sys.executable, "probe_trail_difficulty.py", "--src", d],
                            cwd=os.path.dirname(os.path.abspath(__file__)),
                            capture_output=True, text=True, encoding="utf-8",
-                           errors="replace")
+                           errors="replace", env=BAS._child_env())
         assert r.returncode != 0
 
 

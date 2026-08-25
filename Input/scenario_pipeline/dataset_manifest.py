@@ -64,6 +64,10 @@ SYNTH_ANCHORS = (
     "accident_points.json",
     "accident_cluster_anchor.json",
     "age_risk_table.json",
+    # [14차] 능선 기복 파장. 고도값을 바꾸므로 재현성 감시 범위 안이다.
+    "relief_wave.json",
+    # [14차] 하산 속도비. F3 라벨을 바꾸므로 감시 범위 안이다.
+    "descent_ratio.json",
 )
 
 # ── DB 경로(SessionSource)만 쓰는 정박점 ──

@@ -79,7 +79,13 @@ ALT_GRADE = _MT.alt_grade   # 능선 평균 종단경사 — 대체 프레임 �
 # 실좌표 정박 세션의 능선 기복 파장. [PROJECT_DERIVED] 국내 능선 봉우리 간격
 # 500~1,000m 의 중앙값. 실측인 것은 **국소 경사 진폭**이고 파장은 구조 선택이다.
 # 파장을 바꾸면 진폭이 비례해 바뀌지만 국소 경사(판정에 들어가는 값)는 불변이다.
-RELIEF_WAVE_M = 800.0
+# ══ [14차] 파장을 국내 일반론에서 고르지 않고 **그 산을 잰다** ══
+#   재료가 이미 있었다 — trail_network.json 의 실측 GPX 고도(북한산 755점 100%).
+#   build_relief_wave.py 가 재서 data_*/relief_wave.json 에 넣고, 여기서 읽는다.
+#   파일이 없으면 종전 값으로 폴백하고 **폴백이라고 말한다.**
+#   ⚠️ 값을 코드에 박지 않는다 — 산마다 다르고, 박으면 다른 산에서 거짓말이 된다.
+RELIEF_WAVE_V0_PROJECT_DERIVED_M = 800.0   # 종전 값 — 국내 일반론. 폴백·롤백용
+RELIEF_WAVE_M = RELIEF_WAVE_V0_PROJECT_DERIVED_M   # load_geo_context 가 갱신한다
 # 기복 진폭 이득. 사인 기복의 **평균** 경사는 정점 경사의 2/π 배이고, 궤적이 능선을
 # 사선으로 지나 종단 진행률이 1 미만이라 진폭을 실측 경사의 tan 으로 그냥 두면
 # 실현 경사가 실측보다 완만해진다(중위 11.6° vs 실측 19.5°).
@@ -621,6 +627,47 @@ def load_geo_context(data_dir="data"):
             "PLACEHOLDER:missing accident_cluster_anchor.json "
             "(accident_cluster.py 선행 실행 필요)")
 
+    # 능선 기복 파장 — 그 산의 고도 프로파일에서 잰 값
+    p = os.path.join(data_dir, "relief_wave.json")
+    if os.path.exists(p):
+        try:
+            _rw = json.load(open(p, encoding="utf-8"))
+            _w = float(_rw["relief_wave_m"])
+            if _w <= 0:
+                raise ValueError(f"파장이 0 이하다: {_w}")
+            ctx["relief_wave_m"] = _w
+            ctx["anchor_origin"]["relief_wave"] = str(_rw.get("anchor_origin") or "")
+        except (KeyError, ValueError, TypeError) as e:
+            raise ValueError(f"relief_wave.json 을 읽을 수 없다: {p} ({e})")
+    else:
+        ctx["relief_wave_m"] = RELIEF_WAVE_V0_PROJECT_DERIVED_M
+        ctx["anchor_origin"]["relief_wave"] = (
+            "PROJECT_DERIVED:능선 기복 파장 800m — 국내 능선 봉우리 간격 "
+            "500~1,000m 의 중앙값. build_relief_wave.py 로 그 산을 재면 "
+            "MEASURED 로 바뀐다")
+
+    # 하산 속도비 — 세트별로 싣는다
+    # ⚠️ [14차] 처음에는 f3_params 가 모듈 상대 `data/` 를 직접 읽었다. 그러면
+    #    **세트 지문이 이 값을 못 본다** — F3 라벨을 바꾸는 값인데 매니페스트가
+    #    침묵한다. `test_synth_anchor_list_matches_source` 가 잡았다.
+    p = os.path.join(data_dir, "descent_ratio.json")
+    if os.path.exists(p):
+        try:
+            _dr = json.load(open(p, encoding="utf-8"))
+            _f = float(_dr["descent_speed_factor"])
+            if _f <= 0:
+                raise ValueError(f"속도비가 0 이하다: {_f}")
+            ctx["descent_speed_factor"] = _f
+            ctx["anchor_origin"]["descent_ratio"] = str(_dr.get("anchor_origin") or "")
+        except (KeyError, ValueError, TypeError) as e:
+            raise ValueError(f"descent_ratio.json 을 읽을 수 없다: {p} ({e})")
+    else:
+        import f3_params as _F3P
+        ctx["descent_speed_factor"] = _F3P.DESCENT_SPEED_FACTOR_V0_UNSOURCED
+        ctx["anchor_origin"]["descent_ratio"] = (
+            "PROJECT_DERIVED:하산 속도 배수 미적용(1.0) — 근거 없이 배수를 쓰지 "
+            "않는다는 결정이다. build_descent_ratio.py 로 실측 정박 가능")
+
     # 연령 위험표
     # ⚠️ [14차] 종전에는 **파일이 있으면 MEASURED** 라고 말했다. 파일의 존재는
     #    등급이 아니다 — 무엇으로 만들었는지가 등급이다. age_risk 는 우리가
@@ -767,7 +814,7 @@ def place_session_cluster(rng, lat, lon, target_m):
 
 
 def altitude_field(lat, lon, hz_lat, hz_lon, trail_lon0,
-                   base_alt_m=None, grade=None):
+                   base_alt_m=None, grade=None, relief_wave_m=None):
     """
     DEM 대체 고도장. 능선 종단경사 + 위험 POI 근방 급강하.
     → 절벽에 다가갈수록 slope_deg 가 커지는 지형을 만든다.
@@ -800,10 +847,18 @@ def altitude_field(lat, lon, hz_lat, hz_lon, trail_lon0,
         # ① 국소 경사 설계 상한 — 실측 최대를 넘지 않게 이득 적용분을 자른다
         g_eff = min(float(grade) * RELIEF_SLOPE_GAIN,
                     float(np.tan(np.radians(RELIEF_SLOPE_MAX_DEG))))
-        amp = g_eff * RELIEF_WAVE_M / (2.0 * np.pi)
+        # ⚠️ 파장은 **인자로 받는다.** 모듈 전역이나 ctx 를 함수 안에서 찾으면
+        #    호출부마다 다른 값이 새어 들고, 애초에 ctx 는 여기 없다
+        #    (14차에 내가 그렇게 넣었다가 NameError 로 죽었다 — clone 환경은
+        #     정박점이 없어 grade=None 경로만 타서 이 분기를 지나가지 않았다).
+        _wave = float(RELIEF_WAVE_V0_PROJECT_DERIVED_M
+                      if relief_wave_m is None else relief_wave_m)
+        if _wave <= 0:
+            raise ValueError(f"능선 기복 파장이 0 이하다: {_wave}")
+        amp = g_eff * _wave / (2.0 * np.pi)
         # ② 고도 하한 — 기복 최저점 + 절벽 급강하가 RELIEF_MIN_ALT_M 아래로 못 가게
         amp = min(amp, max(b - CLIFF_DROP_M - RELIEF_MIN_ALT_M, 0.0))
-        alt = b + amp * np.sin(2.0 * np.pi * along_m / RELIEF_WAVE_M)
+        alt = b + amp * np.sin(2.0 * np.pi * along_m / _wave)
     d, _, _ = nearest_hazard(lat, lon, hz_lat, hz_lon)
     alt = alt - CLIFF_DROP_M * np.exp(-d / CLIFF_DECAY_M)
     return alt

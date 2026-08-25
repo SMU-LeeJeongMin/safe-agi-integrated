@@ -96,16 +96,25 @@ def main():
           f"{EP.T3_NO_RESPONSE_MIN}분 = {EP.T3_NO_RESPONSE_MIN * 60:.0f}초")
     check("MEASURED:app_response_log" in EP.E1_ANCHOR_STATUS,
           "무응답 축이 MEASURED 로 표기됨")
-    # [11차] PENDING → OUTCOME_PROXY. **낙상 실측이 생긴 게 아니다.**
-    #   임계 2.5 라는 상수를 실측 정상 분포에서 유도하는 규칙으로 바꿨다:
-    #   ACC_NORMAL_G["p999"] x 1.25. 표본이 갱신되면 임계가 따라간다.
-    #   여전히 낙상 라벨은 0건이므로 MEASURED 가 아니고, 그 사실이 상태
-    #   문자열에 남아 있어야 한다 — 지워지면 이 검사가 잡는다.
-    check("OUTCOME_PROXY" in EP.E1_ANCHOR_STATUS,
-          "낙상 축은 OUTCOME_PROXY (실측 정상 분포에서 유도)")
-    check("MEASURED:충격" not in EP.E1_ANCHOR_STATUS
-          and "낙상 라벨은 없다" in EP.E1_ANCHOR_STATUS,
-          "🔴 '낙상 실측' 으로 표기되지 않는다 — 라벨이 0건이라는 사실이 남아 있다")
+    # [11차] PENDING → OUTCOME_PROXY  ·  [14차] → EXTERNAL_ANCHORED
+    #   14차에 낙상 쪽 앵커가 왔다 — 손목 착용 문헌 임계 밴드 [2.14, 3.09]g
+    #   (Gjoreski 2016 · Khojasteh 2018, 둘 다 CC BY)와 Bourke 2007 분리기준법.
+    #   ⚠️ **우리 데이터에 낙상 라벨이 생긴 게 아니다.** 등급이 오른 것은
+    #      외부 문헌 덕이고, 그래서 MEASURED 가 아니라 EXTERNAL_ANCHORED 다.
+    #      그 구별이 사라지면 이 검사가 잡는다.
+    _st = EP.e1_anchor_status()
+    check("EXTERNAL_ANCHORED" in _st,
+          "낙상 축은 EXTERNAL_ANCHORED (외부 문헌 밴드 + 실측 ADL 분포)")
+    check("MEASURED:충격" not in _st,
+          "🔴 '낙상 실측' 으로 표기되지 않는다 — 우리 데이터에 낙상 라벨은 0건")
+    _ok, _why = EP.impact_threshold_check()
+    check(_ok, "임계가 실측 ADL 위 · 손목 문헌 밴드 안", _why)
+    check(EP.impact_threshold_check(1.5)[0] is False,
+          "🔴 결함 주입: 밴드 밖 임계는 통과하지 못한다")
+    check(EP.impact_threshold_check(9.0)[0] is False,
+          "🔴 결함 주입: 밴드 위쪽 밖도 통과하지 못한다")
+    check("실낙상은 시뮬레이션보다 약하다" in _st,
+          "🔴 틀리는 방향이 문장에 남아 있다 (실낙상 최저 peak 1.6g)")
     want = round(EP.ACC_NORMAL_G["p999"] * EP.IMPACT_G_NORMAL_MULT, 2)
     check(abs(EP.IMPACT_G_THRESHOLD - want) < 1e-9,
           "임계가 상수가 아니라 실측 분포의 유도값",

@@ -84,6 +84,9 @@ MANIFEST = "dataset_manifest.json"
 BASELINE = "manifest_기준_정본.json"
 
 SHARED = ("accident_cluster_anchor.json", "age_risk_table.json",
+          # 하산 속도비는 사람의 보행 특성에 가깝다 — 두 세트가 함께 쓴다.
+          # ⚠️ 세트 안에 있어야 매니페스트 지문이 이 값을 본다.
+          "descent_ratio.json",
           # 기상 극한은 산과 무관한 광역 관측이다 — 두 세트가 함께 쓴다.
           "weather_extremes.json")
 
@@ -111,6 +114,8 @@ def _child_env():
 KEEP_LINES = ("방향:", "⚠️", "wrote data", "점 ",
               # 근거 장부 — '학습 가능' 과 '근거 있음' 은 다른 말이다.
               "근거 등급", "근거없음", "실측 근거", "신호 미방출",
+              # 🔴 [14차] 요건이라고 적어만 두고 아무도 재지 않던 자리
+              "단조감소", "요건 면제",
               # 학습셋 산출물과 라벨 분포
               "train_ready.csv", "all_sessions.csv",
               "y_risk_level", "y_a1_label", "y_f3_action")
@@ -147,6 +152,27 @@ def _run(args, why):
         print((r.stderr or "")[-1500:])
         raise SystemExit(f"실패: {why}")
     return r.stdout or ""
+
+
+def _run_optional(args, why, fallback_note):
+    """실패해도 **멈추지 않는** 단계. 대신 실패를 크게 말한다.
+
+    ⚠️ 조용히 넘어가면 폴백이 실측인 척한다. 그래서 사유를 그대로 찍는다.
+    """
+    print(f"  $ {' '.join(args)}")
+    r = subprocess.run([sys.executable] + args, cwd=_HERE,
+                       capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", env=_child_env())
+    for line in (r.stdout or "").splitlines():
+        if _keep(line):
+            print("     " + line.strip())
+    if r.returncode != 0:
+        print(f"     ⚠️ 건너뜀: {why}")
+        for line in ((r.stdout or "") + (r.stderr or "")).splitlines():
+            if line.strip():
+                print("       " + line.rstrip())
+        print(f"     → {fallback_note}")
+    return r.returncode == 0
 
 
 def _copy_shared(dst):
@@ -189,6 +215,16 @@ def build_bukhan(d):
     _run(["build_shelter_poi.py", "--mountain", "북한산", "--out", d], "쉼터 POI")
     _run(["build_trail_network.py", "--mountain", "북한산",
           "--data-dir", "data", "--out", d], "공식 GPX 지정로")
+    # ⚠️ 지정로 **뒤에** 잰다 — 능선 기복 파장은 그 폴리라인의 고도에서 나온다.
+    #    순서를 바꾸면 파일이 없어 국내 일반론(800m)으로 폴백한다.
+    # ⚠️ 파장을 **못 재는 것**과 학습셋을 **못 만드는 것**은 다르다.
+    #    못 재면 국내 일반론 800m 로 폴백하고 그 사실을 말한다 —
+    #    파이프라인을 세우지 않는다. (14차: 폴리라인 순서 결함으로 여기서
+    #    전체가 멈췄다. 가드는 옳았지만 범위가 과했다.)
+    _run_optional(["build_relief_wave.py", "--data-dir", os.path.basename(d)],
+                  "능선 기복 파장",
+                  "파장을 재지 못했습니다 — a1_session_synth 의 폴백(800m · "
+                  "PROJECT_DERIVED)을 씁니다. A5 등급이 실측으로 올라가지 않습니다.")
     _copy_shared(d)
 
 
