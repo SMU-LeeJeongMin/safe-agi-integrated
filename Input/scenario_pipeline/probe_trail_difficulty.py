@@ -48,6 +48,13 @@ VALUE_HINTS = ("상", "중", "하", "쉬움", "보통", "어려움", "초급", "
 MAX_LEVELS = 12
 MIN_ROWS_FOR_A_VERDICT = 10
 
+# 고유값을 **정확히** 세는 상한. 여기 걸리면 걸렸다고 말한다.
+# ⚠️ 종전에는 `MAX_LEVELS * 4` 에서 조용히 그만 세면서 그 값을 `n_unique` 라고
+#    적었다. 그래서 전국 등산로의 MNTN_NM 이 "고유값 49" 로 보였고, 그 49개
+#    안에 북한산이 없다는 이유로 "표본에 북한산 없음" 이라고 답했다.
+#    **세다 만 값을 세었다고 말한 것**이다.
+UNIQUE_CAP = 50_000
+
 ENCODINGS = ("utf-8-sig", "cp949", "euc-kr", "utf-8")
 
 
@@ -60,7 +67,8 @@ def _decode(raw):
     return raw.decode("utf-8", errors="replace"), "utf-8(replace)"
 
 
-def _report(label, enc, n, header, hits, dist, truncated=False):
+def _report(label, enc, n, header, name_hits, dist, truncated=False,
+            capped=(), target_hits=None):
     """표시용으로 자른 분포와 **판정용 사실**을 나눠서 담는다.
 
     ⚠️ 처음에는 분포를 상위 12개로 자른 뒤 **그것으로 판정**했다. 그래서
@@ -70,7 +78,10 @@ def _report(label, enc, n, header, hits, dist, truncated=False):
     """
     return {"path": label, "encoding": enc, "rows_scanned": n,
             "truncated": bool(truncated),
-            "columns": header, "candidates": hits,
+            "columns": header, "candidates": name_hits,
+            # 상한에 걸린 컬럼은 '적어도 이만큼' 이지 '이만큼' 이 아니다.
+            "n_unique_capped": sorted(capped),
+            "target_hits": dict(target_hits or {}),
             "n_unique": {h: len(v) for h, v in dist.items()},
             "n_values": {h: sum(v.values()) for h, v in dist.items()},
             "distribution": {h: dict(sorted(v.items(), key=lambda kv: -kv[1])[:12])
@@ -102,7 +113,7 @@ def _looks_like_delimited(raw):
     return first.count(",") >= 2 or first.count("\t") >= 2
 
 
-def scan_bytes(raw, label, max_rows=4000):
+def scan_bytes(raw, label, max_rows=4000, target=None):
     text, enc = _decode(raw)
     rd = csv.reader(io.StringIO(text))
     try:
@@ -110,10 +121,11 @@ def scan_bytes(raw, label, max_rows=4000):
     except StopIteration:
         return None
     header = [h.strip().lstrip("\ufeff") for h in header]
-    hits = [h for h in header if any(k in h.lower() or k in h for k in NAME_HINTS)]
+    name_hits = [h for h in header if any(k in h.lower() or k in h for k in NAME_HINTS)]
     # **전 컬럼**의 값 분포를 센다. 개인정보 후보는 없다(등산로 속성 데이터).
     dist = {h: {} for h in header}
     n, truncated = 0, False
+    capped, hits = set(), {}
     for row in rd:
         n += 1
         if n > max_rows:
@@ -124,12 +136,16 @@ def scan_bytes(raw, label, max_rows=4000):
                 v = (row[i] or "").strip()
                 if v:
                     d = dist[h]
-                    if len(d) <= MAX_LEVELS * 4:      # 자유값 컬럼은 일찍 포기
+                    if v in d or len(d) < UNIQUE_CAP:
                         d[v] = d.get(v, 0) + 1
-    return _report(label, enc, n, header, hits, dist, truncated)
+                    else:
+                        capped.add(h)
+                    if target and target in v:
+                        hits[h] = hits.get(h, 0) + 1
+    return _report(label, enc, n, header, name_hits, dist, truncated, capped, hits)
 
 
-def scan_dbf(raw, label, max_rows=4000):
+def scan_dbf(raw, label, max_rows=4000, target=None):
     """shapefile 속성표. 등산로 공간데이터의 난이도는 CSV 가 아니라 여기 있다."""
     try:
         import shapefile
@@ -156,9 +172,10 @@ def scan_dbf(raw, label, max_rows=4000):
             return {"path": label, "error": f"{type(e).__name__}: {e}"}
     try:
         header = [f[0] for f in r.fields[1:]]
-        hits = [h for h in header if any(k in h.lower() or k in h for k in NAME_HINTS)]
+        name_hits = [h for h in header if any(k in h.lower() or k in h for k in NAME_HINTS)]
         dist = {h: {} for h in header}
         n, truncated = 0, False
+        capped, hits = set(), {}
         for rec in r.iterRecords():
             n += 1
             if n > max_rows:
@@ -166,23 +183,30 @@ def scan_dbf(raw, label, max_rows=4000):
                 break
             for i, h in enumerate(header):
                 v = str(rec[i]).strip() if i < len(rec) else ""
-                if v and len(dist[h]) <= MAX_LEVELS * 4:
+                if not v:
+                    continue
+                if v in dist[h] or len(dist[h]) < UNIQUE_CAP:
                     dist[h][v] = dist[h].get(v, 0) + 1
+                else:
+                    capped.add(h)
+                if target and target in v:
+                    hits[h] = hits.get(h, 0) + 1
     except Exception as e:                    # 못 읽었으면 못 읽었다고 말한다
         return {"path": label, "error": f"{type(e).__name__}: {e}"}
-    return _report(label, f"dbf/{used_enc}", n, header, hits, dist, truncated)
+    return _report(label, f"dbf/{used_enc}", n, header, name_hits, dist,
+                   truncated, capped, hits)
 
 
-def _scan_one(raw, label, max_rows=4000):
+def _scan_one(raw, label, max_rows=4000, target=None):
     low = label.lower()
     if low.endswith(".dbf"):
-        return scan_dbf(raw, label, max_rows)
+        return scan_dbf(raw, label, max_rows, target)
     if low.endswith((".csv", ".tsv")) or _looks_like_delimited(raw):
-        return scan_bytes(raw, label, max_rows)
+        return scan_bytes(raw, label, max_rows, target)
     return None
 
 
-def collect(src, max_rows=4000):
+def collect(src, max_rows=4000, target=None):
     """`--src` 아래 전부. zip 은 풀지 않고 그대로 읽는다.
 
     반환: (리포트들, 못 읽은 것들)
@@ -206,7 +230,7 @@ def collect(src, max_rows=4000):
                                     or "." not in os.path.basename(nm)):
                                 continue
                             raw = z.read(info)
-                            r = _scan_one(raw, inner, max_rows)
+                            r = _scan_one(raw, inner, max_rows, target)
                             (reports if r else skipped).append(r or inner)
                 except Exception as e:
                     skipped.append(f"{rel} ({type(e).__name__}: {e})")
@@ -219,7 +243,7 @@ def collect(src, max_rows=4000):
             except Exception as e:
                 skipped.append(f"{rel} ({e})")
                 continue
-            r = _scan_one(raw, rel, max_rows)
+            r = _scan_one(raw, rel, max_rows, target)
             (reports if r else skipped).append(r or rel)
     return reports, skipped
 
@@ -296,7 +320,10 @@ def verdict(reports):
 def join_coverage(reports, mountain=None):
     """등급 컬럼이 있는 표가 **우리 산을 담고 있는가.**
 
-    난이도가 있어도 대상 산이 없으면 정박점이 안 된다.
+    ⚠️ 종전에는 상위 12개로 잘린 분포에서 산 이름을 찾았다. 그래서 고유값이
+       49(그것도 세다 만 값)인 컬럼의 12개만 보고 "표본에 북한산 없음" 이라고
+       답했다. **잘린 표시로 판정한 세 번째다.** 이제 스캔 중에 실제로 값을
+       훑어 센 `target_hits` 를 본다 — 정확한 수다.
     """
     out = []
     for r in reports:
@@ -306,13 +333,20 @@ def join_coverage(reports, mountain=None):
                      or "공원명" in str(c)), None)
         if not mcol:
             continue
-        d = (r.get("distribution") or {}).get(mcol) or {}
+        hits = (r.get("target_hits") or {}).get(mcol, 0)
         out.append({"file": os.path.basename(str(r["path"])), "column": mcol,
                     "n_unique": (r.get("n_unique") or {}).get(mcol),
-                    "top": d,
-                    "has_target": bool(mountain) and any(
-                        mountain in str(k) for k in d)})
+                    "n_unique_capped": mcol in (r.get("n_unique_capped") or []),
+                    "target": mountain, "target_rows": hits,
+                    "has_target": bool(mountain) and hits > 0,
+                    "top": (r.get("distribution") or {}).get(mcol) or {}})
     return out
+
+
+def imbalance(values):
+    """최빈값 점유율. 등급이어도 **변별력이 없으면** 정박점이 안 된다."""
+    tot = sum(values.values())
+    return (max(values.values()) / tot) if tot else 1.0
 
 
 def main():
@@ -327,7 +361,7 @@ def main():
     if not os.path.isdir(a.src):
         raise SystemExit(f"폴더가 아닙니다: {a.src}")
 
-    reports, skipped = collect(a.src, a.max_rows or 10**9)
+    reports, skipped = collect(a.src, a.max_rows or 10**9, a.mountain)
     if not reports and not skipped:
         raise SystemExit(f"파일을 하나도 찾지 못했습니다: {a.src}")
     if not reports:
@@ -358,8 +392,15 @@ def main():
         print("🟢 난이도 **등급** 으로 쓸 수 있는 컬럼을 찾았습니다:")
         for g in good:
             print(f"   {g['file']} → {g['column']}  {g['values']}")
+        for g in good:
+            share = imbalance(g["values"])
+            if share > 0.95:
+                print(f"   🔴 {g['column']}: 최빈값이 {share*100:.1f}% 입니다 — "
+                      "등급이지만 **변별력이 거의 없습니다.**")
+                print("      거의 모든 노선이 같은 값이면 라벨을 못 가른다. "
+                      "정박점으로 쓰기 전에 이 점을 먼저 판단하십시오.")
         print("\n→ F4_trail_difficulty 를 PROJECT_DERIVED → OFFICIAL_DERIVED 로")
-        print("  올릴 수 있습니다. 등산로 식별자로 GPX 링크와 접합이 되는지가 남습니다.")
+        print("  올릴 수 있습니다. 다만 위 변별력과 아래 산 커버리지가 먼저입니다.")
     if unnamed:
         print(f"\n⬜ 이름이 난이도를 말하지 않는 범주형 컬럼 {len(unnamed)}개 — "
               "**값만으로는 ID 와 등급을 구별할 수 없습니다.** 사람이 볼 몫입니다:")
@@ -384,11 +425,12 @@ def main():
     if cov:
         print("\n■ 산 이름 컬럼 — 난이도가 있어도 **대상 산이 없으면** 정박점이 안 된다")
         for c in cov:
+            nu = f"{c['n_unique']}+" if c["n_unique_capped"] else str(c["n_unique"])
             mark = ""
             if a.mountain:
-                mark = ("  ✅ " + a.mountain) if c["has_target"] else \
-                       f"  ⚠️ 표본에 {a.mountain} 없음"
-            print(f"   {c['file']} → {c['column']}  고유값 {c['n_unique']}{mark}")
+                mark = (f"  ✅ {a.mountain} {c['target_rows']}행"
+                        if c["has_target"] else f"  🔴 {a.mountain} 0행 — 이 표로는 못 붙는다")
+            print(f"   {c['file']} → {c['column']}  고유값 {nu}{mark}")
     trunc = [r["path"] for r in reports if r.get("truncated")]
     if trunc:
         print(f"\n⚠️ 표본이 잘린 표 {len(trunc)}개 — 위 분포는 앞부분만입니다. "

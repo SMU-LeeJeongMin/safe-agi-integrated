@@ -24,6 +24,10 @@ def _scan_n(path, max_rows):
     return P._scan_one(open(path, "rb").read(), os.path.basename(path), max_rows)
 
 
+def _scan_for(path, target):
+    return P._scan_one(open(path, "rb").read(), os.path.basename(path), 4000, target)
+
+
 def test_finds_a_real_grade_column():
     with tempfile.TemporaryDirectory() as d:
         _csv(d, "a.csv", "노선명,난이도\n" + "".join(
@@ -256,7 +260,51 @@ def test_join_coverage_reports_whether_our_mountain_is_there():
         _csv(d, "j.csv", "MNTN_NM,PMNTN_DFFL\n" + "".join(
             f"{'북한산' if i % 2 else '설악산'},{'쉬움' if i % 3 else '중간'}\n"
             for i in range(40)))
-        reports = [_scan(os.path.join(d, "j.csv"))]
-        cov = P.join_coverage(reports, "북한산")
+        p = os.path.join(d, "j.csv")
+        cov = P.join_coverage([_scan_for(p, "북한산")], "북한산")
         assert cov and cov[0]["has_target"] is True
-        assert P.join_coverage(reports, "청계산")[0]["has_target"] is False
+        assert cov[0]["target_rows"] == 20
+        assert P.join_coverage([_scan_for(p, "청계산")], "청계산")[0]["has_target"] is False
+
+
+def test_coverage_is_not_decided_by_the_truncated_display():
+    """결함 주입: 산 이름 컬럼의 고유값이 표시 상한보다 많아도 찾아내야 한다.
+
+    실물에서 MNTN_NM 이 "고유값 49"(그것도 세다 만 값)로 보였고, 상위 12개만
+    보고 "표본에 북한산 없음" 이라고 답했다. **잘린 표시로 판정한 세 번째다.**
+    """
+    with tempfile.TemporaryDirectory() as d:
+        rows = ["MNTN_NM,PMNTN_DFFL"]
+        for i in range(300):                       # 흔한 산 300개
+            rows.append(f"산{i:03d},쉬움")
+        rows.append("북한산,중간")                  # 맨 뒤에 딱 한 줄
+        p = os.path.join(d, "many.csv")
+        open(p, "w", encoding="utf-8-sig", newline="").write("\n".join(rows) + "\n")
+        r = _scan_for(p, "북한산")
+        assert len(r["distribution"]["MNTN_NM"]) <= 12, "표시는 잘려 있다"
+        cov = P.join_coverage([r], "북한산")
+        assert cov[0]["has_target"] is True, "잘린 표시 밖의 값을 못 찾았다"
+        assert cov[0]["target_rows"] == 1
+
+
+def test_unique_count_says_when_it_stopped_counting():
+    """세다 만 값을 세었다고 말하면 안 된다."""
+    import probe_trail_difficulty as PP
+    old = PP.UNIQUE_CAP
+    try:
+        PP.UNIQUE_CAP = 5
+        with tempfile.TemporaryDirectory() as d:
+            _csv(d, "u.csv", "x\n" + "".join(f"v{i}\n" for i in range(50)))
+            r = _scan(os.path.join(d, "u.csv"))
+            assert "x" in r["n_unique_capped"], "상한에 걸린 사실을 말하지 않는다"
+    finally:
+        PP.UNIQUE_CAP = old
+
+
+def test_a_near_constant_column_is_flagged():
+    """등급이어도 98%가 한 값이면 라벨을 못 가른다.
+
+    실물 PMNTN_DFFL: 쉬움 56,950 · 중간 845 · 어려 21 → 최빈값 98.4%.
+    """
+    assert P.imbalance({"쉬움": 56950, "중간": 845, "어려": 21}) > 0.95
+    assert P.imbalance({"상": 30, "중": 35, "하": 35}) < 0.5
