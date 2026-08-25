@@ -14,6 +14,7 @@
 
 ```bash
 python export_dashboard_trainset.py --sessions 484 --windows all
+<!-- CURRENT_COLUMNS: 205 -->
   → out/train_ready.csv          94,147행 · 205컬럼 (X 154 + y 51)
   → out/dataset_manifest.json    ← **반드시 함께 받는다**
 ```
