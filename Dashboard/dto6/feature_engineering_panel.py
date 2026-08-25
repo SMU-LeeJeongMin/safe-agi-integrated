@@ -89,7 +89,6 @@ def render_feature_panel(scored: list[dict], user: profile.UserProfile, meta: di
         "DTO-6 코스 추천에 사용되는 대표 Feature",
         "입구 노드에서 정상 노드까지 최단 경로를 잡고, 경로에 속한 DTO-2 링크의 length_m, altitude_m, "
         "popular를 거리 가중으로 집계한 값입니다. "
-        "카드 4장은 모두 판정에 실제로 쓰이는 값이며 어디에 쓰이는지를 맨 아래에 적었습니다. "
         f"아래 값은 1위 {best['name']} 기준입니다.",
         first=True,
     )

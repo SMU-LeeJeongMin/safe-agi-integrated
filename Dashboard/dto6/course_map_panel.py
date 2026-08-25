@@ -185,8 +185,7 @@ def render_map_panel(scored: list[dict]) -> None:
     if has_poi and not passthrough:
         summit_note = (
             f"정상은 DTO-3 POI 실좌표입니다 ({summit['poi_summit_name']}, "
-            f"고도 {summit['poi_summit_alt_m']:,} m). 코스 도착점과 "
-            f"{summit['poi_summit_snap_m']:,} m 이내로 붙어 한 지점으로 표시합니다."
+            f"고도 {summit['poi_summit_alt_m']:,} m)."
         )
     elif has_poi:
         summit_note = (
@@ -205,7 +204,7 @@ def render_map_panel(scored: list[dict]) -> None:
 
     _subsection(
         "추천 코스 경로",
-        "선은 DTO-2 링크 geometry를 이어붙인 실제 등산로 좌표입니다. "
+        "DTO-2 링크 geometry를 이어붙인 실제 등산로 코스입니다. "
         "순위가 높은 코스를 진하게 그립니다. " + summit_note,
         first=True,
     )

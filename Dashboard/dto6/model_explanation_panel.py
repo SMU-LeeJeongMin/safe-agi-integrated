@@ -164,10 +164,6 @@ def _render_safety_gate(scored: list[dict], user: profile.UserProfile) -> None:
     available = max(1.0, float(user.available_min))
     remain = getattr(user, "sunset_remain_min", None)
 
-    # 네 가지를 모두 통과한 코스 수 (정렬과 같은 판정 함수)
-    passed = sum(int(not any(spec.safety_checks(course, user).values()))
-                 for course in scored)
-
     if remain is None:
         sunset_value = "미적용"
         sunset_desc = "요청 시각을 기준으로 한 일몰 정보가 없어 이 항목은 쓰이지 않음"
@@ -205,10 +201,9 @@ def _render_safety_gate(scored: list[dict], user: profile.UserProfile) -> None:
     )
     _subsection(
         "안전 선행 판정",
-        f"점수를 매기기 전에 코스를 먼저 거르는 단계입니다. 아래 네 가지 중 하나라도 "
-        f"벗어나면 점수와 무관하게 추천 순위 뒤로 갑니다. 앞의 세 가지 여유 폭은 설문의 "
-        f"등산 경력 응답에 따라 정해집니다. "
-        f"이 산의 코스 {len(scored)}건 중 {passed}건이 네 가지를 모두 통과했습니다.",
+        "가중치 계산에 들어가기 전 등산 경력과 일몰 시간을 따져 우선적으로 코스를 "
+        "추천합니다. 이 네 가지를 모두 통과하는 코스가 있다면, 그 코스는 추천 순위가 "
+        "높아집니다.",
     )
     st.markdown(
         '<div class="model3-grid" style="grid-template-columns: repeat(4, minmax(0, 1fr));">'
@@ -364,8 +359,8 @@ def render_model_panel(scored: list[dict], user: profile.UserProfile) -> None:
     st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)
     _subsection(
         "코스별 적합도 비교",
-        f"같은 산의 전체 코스를 추천 순위 순으로 늘어놓아 상위 {spec.RETURN_TOP_N}건이 "
-        "어느 정도 차이로 선정되었는지 확인합니다.",
+        "같은 산의 전체 코스를 추천 순위 순으로 늘어놓아 각 코스가 어느 정도 차이로 "
+        "선정되었는지 한눈에 확인합니다.",
     )
     _render_score_compare_bar(scored)
 

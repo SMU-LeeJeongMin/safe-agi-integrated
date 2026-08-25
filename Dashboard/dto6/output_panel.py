@@ -18,7 +18,7 @@ from dto6.panel_common import _difficulty_text
 
 def _difficulty_tooltip(course: dict) -> str:
     """difficulty 필드 설명. 국립공원공단 등급제 매칭 코스에는 대조값을 덧붙임"""
-    base = "국립공원공단 등급구분표의 경사도 기준(8, 12, 25, 32%)을 코스 고도 데이터에 적용한 점수를 전체 코스 5분위로 나눈 값 (국립공원공단 등급제 이식)"
+    base = "국립공원공단 등급구분표의 경사도 기준(8, 12, 25, 32%)을 코스 고도 데이터에 적용한 점수를 전체 코스 5분위로 나눈 값"
     official = course_ref.official_of(course)
     if official:
         base += (
@@ -105,8 +105,10 @@ def render_output_panel(scored: list[dict], response: dict, user: profile.UserPr
                 ("score", f"{course['score']:.2f}", "적합도 0~1. 높을수록 추천. 추천 순위와 크기 순서가 일치하도록 보정된 값이라 배열 순서로 쓰든 score로 재정렬하든 같은 순위"),
                 ("distance_m", f"{int(course['distance_m']):,}"),
                 ("est_min", int(course["est_min"])),
+                # wide(nowrap) 금지: 설명이 길어 한 줄로 펴면 말풍선 밖으로 잘림.
+                #   기본 폭(230~280px)에서 여러 줄로 접히게 두는 것이 score 툴팁과 같은 규격
                 ("difficulty", f"{int(course['difficulty'])} ({_difficulty_text(course)})",
-                 _difficulty_tooltip(course), True),
+                 _difficulty_tooltip(course)),
             ],
             3,
         ))
