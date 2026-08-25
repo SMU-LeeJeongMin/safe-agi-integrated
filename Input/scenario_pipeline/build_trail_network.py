@@ -170,10 +170,24 @@ def order_links(links):
 
 
 def pick_longest_course(gpx):
-    """course_type(트랙 번호) 별 길이를 재서 가장 긴 것을 고른다.
+    """코스별로 **걸을 수 있는 단일 경로**를 재서 가장 긴 것을 고른다.
 
-    ⚠️ 링크 **순서**는 여기서 정하지 않는다 — `order_links` 가 노드 인접으로
-       실제 경로를 복원한다(파일 순서는 걷는 순서가 아니었다, 14차 실측).
+    🔴 [14차 발견] `course_type` 하나가 **한 줄기 길이 아니라 망(網)**이다.
+       북한산 실측:
+
+           코스 '4'  링크 712개 · 길이 합 10,001 m
+                     → 걸을 수 있는 최장 단일 경로 **1,125 m** (링크 79개)
+                        나머지 633개는 갈래·다른 성분
+
+       종전에는 **길이 합**으로 코스를 골랐다. 그래서 "공식 GPX 최장 코스
+       10.00 km" 라고 말해 왔는데, 그건 걸을 수 있는 길이 아니라 그 망의
+       총연장이었다. 파일 순서대로 이어 만든 폴리라인은 그 망을 지그재그로
+       훑은 33.3 km 짜리였다.
+
+       45분 세션이 걷는 것은 **한 줄기 길**이다. 그러므로 기준을 바꾼다 —
+       합이 아니라 **최장 경로**로 고른다.
+
+    ⚠️ 두 숫자를 함께 돌려준다(`sums`·`paths`). 합만 보면 다시 같은 착각을 한다.
     """
     links = gpx.get("trail_links") or []
     by = {}
@@ -181,9 +195,14 @@ def pick_longest_course(gpx):
         by.setdefault(str(l.get("course_type")), []).append(l)
     if not by:
         raise SystemExit("trail_links 가 비었습니다.")
-    lens = {k: sum(float(l.get("length_m") or 0.0) for l in v) for k, v in by.items()}
-    best = max(lens, key=lambda k: lens[k])
-    return best, by[best], lens
+    sums = {k: sum(float(l.get("length_m") or 0.0) for l in v) for k, v in by.items()}
+    paths, ordered = {}, {}
+    for k, v in by.items():
+        o, _why, _drop = order_links(v)
+        ordered[k] = o
+        paths[k] = sum(float(l.get("length_m") or 0.0) for l in o)
+    best = max(sorted(paths), key=lambda k: paths[k])
+    return best, ordered[best], {"sums": sums, "paths": paths}
 
 
 def _trailheads(search_dirs):
@@ -285,22 +304,30 @@ def build(mountain, data_dir=DATA_DIR, out_dir=DATA_DIR, dry_run=False):
     gpx = _load_gpx(mountain, data_dir)
     nodes = {n["node_id"]: n for n in (gpx.get("trail_nodes") or [])}
     course, links, lens = pick_longest_course(gpx)
-    links, order_why, n_dropped = order_links(links)
-    total_m = sum(float(l.get("length_m") or 0.0) for l in links)
-    print(f"  경로 정렬: {order_why}")
-    if n_dropped:
-        print(f"     ⚠️ 코스 길이가 {lens[course]:,.0f} m → {total_m:,.0f} m 로 "
-              "줄었습니다(단일 경로만 씁니다).")
-    print(f"{mountain}: 코스 {len(lens)}개 · 최장 코스 '{course}' {total_m/1000:.2f} km "
+    sums, paths = lens["sums"], lens["paths"]
+    total_m = paths[course]
+    print(f"{mountain}: 코스 {len(sums)}개 — **걸을 수 있는 단일 경로**로 고릅니다")
+    for k in sorted(paths, key=lambda x: -paths[x])[:5]:
+        mark = "  ← 채택" if k == course else ""
+        print(f"     코스 {k:<4} 망 총연장 {sums[k]/1000:6.2f} km · "
+              f"최장 경로 {paths[k]/1000:6.2f} km{mark}")
+    if sums[course] > total_m * 1.05:
+        print(f"     ⚠️ 채택 코스의 총연장 {sums[course]/1000:.2f} km 중 "
+              f"{total_m/1000:.2f} km 만 한 줄기입니다 — 나머지는 갈래·다른 성분입니다.")
+    print(f"  채택: 코스 '{course}' · 한 줄기 {total_m/1000:.2f} km "
           f"(링크 {len(links)}개)")
-    others = sorted((v for k, v in lens.items() if k != course), reverse=True)[:4]
-    print(f"  나머지 코스 길이 상위: {[round(x/1000, 2) for x in others]} km")
     if total_m < MIN_COURSE_M:
         raise SystemExit(
-            f"최장 코스가 {total_m:.0f} m 로 {MIN_COURSE_M:.0f} m 미만입니다.\n"
-            "  → 45분 세션이 코스를 벗어납니다. 다른 산을 고르십시오.")
+            f"걸을 수 있는 최장 단일 경로가 {total_m:.0f} m 로 "
+            f"{MIN_COURSE_M:.0f} m 미만입니다.\n"
+            "  ⚠️ 코스의 **망 총연장**과 혼동하지 마십시오 — 위 표에서 두 값이 "
+            "크게 다르면\n"
+            "     그 코스는 한 줄기 길이 아니라 갈래가 많은 망입니다.\n"
+            "  → 45분 세션이 코스를 벗어납니다. 다른 산·다른 GPX 를 쓰거나, "
+            "여러 코스를 잇는\n"
+            "     규격(교차점에서 이어 걷기)을 먼저 정해야 합니다.")
 
-    # 링크를 파일 순서대로 이어 폴리라인을 만든다(끝점 = 다음 시작점).
+    # 정렬된 링크를 이어 폴리라인을 만든다(끝점 = 다음 시작점).
     #
     # 🔴 [14차 발견 · 미해결] **파일 순서가 걷는 순서가 아니다.**
     #    북한산 실측: 링크 길이 합(length_m) 10.00 km 인데 이 폴리라인의 점을

@@ -392,3 +392,55 @@ def test_ordering_start_does_not_depend_on_input_order():
         outs.append(_chain(BTN.order_links(ls)[0]))
     assert len(set(map(tuple, outs))) == 1, (
         f"입력 순서에 따라 폴리라인이 달라진다: {[o[0] for o in outs]}")
+
+
+# ══════════════════════════════════════════════════════════
+#  🔴 "코스" 는 한 줄기 길이 아니라 망(網)이었다
+# ══════════════════════════════════════════════════════════
+def _gpx(courses):
+    """{course_type: [(a,b,len), ...]} → build_trail_gpx 형식."""
+    links, nodes, nid = [], {}, {}
+    for ct, edges in courses.items():
+        for a, b, ln in edges:
+            for x in (a, b):
+                if x not in nid:
+                    nid[x] = len(nid)
+                    nodes[x] = {"node_id": x, "lat": 37.6 + nid[x] * 1e-4,
+                                "lon": 126.95 + nid[x] * 1e-4,
+                                "altitude_m": 200.0 + nid[x]}
+            links.append({"start_node_id": a, "end_node_id": b,
+                          "length_m": float(ln), "course_type": ct})
+    return {"trail_links": links, "trail_nodes": list(nodes.values())}
+
+
+def test_course_is_picked_by_walkable_path_not_by_total_length():
+    """결함 주입: **합**이 큰 망 vs **한 줄기**가 긴 길.
+
+    북한산 실측이 정확히 이 모양이었다 — 코스 '4' 는 링크 712개·합 10,001 m
+    인데 걸을 수 있는 최장 경로는 1,125 m 뿐이었다.
+    종전처럼 합으로 고르면 걸을 수 없는 망을 고른다.
+    """
+    star = [(f"c{i}", "hub", 300.0) for i in range(20)]        # 합 6,000 · 경로 600
+    line = [(f"p{i}", f"p{i+1}", 200.0) for i in range(15)]    # 합 3,000 · 경로 3,000
+    course, links, lens = BTN.pick_longest_course(_gpx({"망": star, "길": line}))
+    assert lens["sums"]["망"] > lens["sums"]["길"], "픽스처가 의도와 다르다"
+    assert course == "길", (
+        f"합이 큰 망을 골랐다: sums={lens['sums']} paths={lens['paths']}")
+    assert abs(lens["paths"]["길"] - 3000.0) < 1e-6
+    assert lens["paths"]["망"] <= 600.0 + 1e-6
+
+
+def test_both_numbers_are_reported():
+    """합만 보면 같은 착각을 다시 한다 — 두 값을 함께 들고 있어야 한다."""
+    line = [(f"p{i}", f"p{i+1}", 200.0) for i in range(5)]
+    _, _, lens = BTN.pick_longest_course(_gpx({"a": line}))
+    assert set(lens) == {"sums", "paths"}
+
+
+def test_course_selection_is_deterministic():
+    """길이가 같은 코스가 둘이면 실행마다 다른 것을 고르면 안 된다."""
+    line = [(f"x{i}", f"x{i+1}", 100.0) for i in range(5)]
+    line2 = [(f"y{i}", f"y{i+1}", 100.0) for i in range(5)]
+    picks = {BTN.pick_longest_course(_gpx({"a": line, "b": line2}))[0]
+             for _ in range(5)}
+    assert len(picks) == 1, picks
