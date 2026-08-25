@@ -66,7 +66,30 @@ def _child_env():
 
 
 # 자식 출력 중 **반드시 사람이 봐야 하는** 줄. 여기 없으면 조용히 지나간다.
-KEEP_LINES = ("방향:", "⚠️", "wrote data", "점 ")
+#
+# ⚠️ [14차] 이 상수는 정의만 돼 있고 `_run` 이 자기 안에 ("방향:", "⚠️") 를
+#    따로 박아 쓰고 있었다. 그래서 근거 등급 블록이 요약을 통과하지 못했고,
+#    E2 등급을 확인하는 데 한 번에 안 됐다. **상수가 거짓말을 하고 있었다** —
+#    '무엇을 남기는가' 를 읽으려면 코드를 봐야 했다. 이제 한 곳에서 정한다.
+KEEP_LINES = ("방향:", "⚠️", "wrote data", "점 ",
+              # 근거 장부 — '학습 가능' 과 '근거 있음' 은 다른 말이다.
+              "근거 등급", "근거없음", "실측 근거", "신호 미방출",
+              # 학습셋 산출물과 라벨 분포
+              "train_ready.csv", "all_sessions.csv",
+              "y_risk_level", "y_a1_label", "y_f3_action")
+
+# 근거 등급 표의 **행**은 고정 문구가 없다(`F1  OUTCOME_PROXY  실측 대리 …`).
+# 등급 리터럴로 알아본다 — 등급이 늘면 여기도 자동으로 따라온다.
+def _keep(line):
+    import anchor_map as _AM
+    t = line.strip()
+    if not t:
+        return False
+    if any(k in line for k in KEEP_LINES):
+        return True
+    # 등급 리터럴로 시작하는 두 번째 토큰이면 근거 등급 표의 행이다.
+    parts = t.split()
+    return len(parts) >= 2 and parts[1] in _AM.GRADE_ORDER
 
 
 def _run(args, why):
@@ -75,7 +98,7 @@ def _run(args, why):
                        capture_output=True, text=True,
                        encoding="utf-8", errors="replace", env=_child_env())
     for line in (r.stdout or "").splitlines():
-        if any(k in line for k in ("방향:", "⚠️")):
+        if _keep(line):
             print("     " + line.strip())
     if r.returncode != 0:
         print((r.stdout or "")[-1500:])
@@ -89,6 +112,17 @@ def _copy_shared(dst):
         src = os.path.join(DATA, name)
         if os.path.exists(src):
             shutil.copy(src, os.path.join(dst, name))
+
+
+def build_shared(data_dir=DATA):
+    """산과 무관한 공용 정박점. **두 세트보다 먼저** 만든다.
+
+    연령 위험표는 외부 입력이 필요 없다(공표 통계가 빌더 안에 있다). 그래서
+    매번 만든다 — 있으면 쓰고 없으면 폴백, 이 구조가 '있는 줄 알았는데
+    없었다' 를 만든다. 사고 클러스터·기상 극한은 원본 데이터가 로컬에만
+    있으므로 여기서 만들지 않는다(있으면 복사해 쓴다).
+    """
+    _run(["build_age_risk_table.py", "--out", data_dir], "연령 위험표")
 
 
 def build_cheonggye(d):
@@ -108,6 +142,9 @@ def build_bukhan(d):
     # ⚠️ 들머리 정박점을 **지정로보다 먼저** 만든다. 지정로의 방향(어느 끝이
     #    들머리인가)을 그것으로 정하기 때문이다 — 순서를 바꾸면 고도 대리로 떨어진다.
     _run(["build_trailhead_poi.py", "--mountain", "북한산", "--out", d], "들머리·정상 POI")
+    # F1 DTO-5 의 nearest_shelter. 11차에 위험 POI 만 DB 로 옮기고 쉼터는 두고 갔다 —
+    # 대상 산을 바꾼 뒤에도 쉼터만 청계산 shapefile 을 보고 있었다.
+    _run(["build_shelter_poi.py", "--mountain", "북한산", "--out", d], "쉼터 POI")
     _run(["build_trail_network.py", "--mountain", "북한산",
           "--data-dir", "data", "--out", d], "공식 GPX 지정로")
     _copy_shared(d)
@@ -134,6 +171,8 @@ def main():
     a = ap.parse_args()
 
     todo = [a.only] if a.only else list(SETS)
+    print("\n══ 공용 정박점 ══")
+    build_shared()
     for name in todo:
         cfg = SETS[name]
         d = os.path.join(_HERE, cfg["data"])
@@ -155,9 +194,7 @@ def main():
                     "--windows", "all", "--data-dir", cfg["data"],
                     "--out-dir", cfg["out"]], f"{name} 학습셋")
         for line in out.splitlines():
-            if ("train_ready.csv" in line or "all_sessions.csv" in line
-                    or line.strip().startswith(("y_risk_level", "y_a1_label",
-                                                "y_f3_action"))):
+            if _keep(line):
                 print("   " + line.strip())
 
     print("\n■ 두 세트 대조 — 같은 코드·같은 시드, 다른 정박점")

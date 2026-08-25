@@ -112,9 +112,10 @@ SOURCES = (
          artifacts=(), axes=("elevation", "slope_deg", "trail_route",
                              "trail_difficulty"),
          grade="MEASURED", status="미적재", obtained="2026-08-23",
-         note="101개 산 · 링크 148,451 · 2,009km 로 적재된 이력이 있다(작업 PC). "
-              "청계산·수리산 포함(100대명산 목록엔 없다) · **광교산 없음**. "
-              "⚠️ 저장소에는 없다(gitignore) — 이 환경에서는 폴백"),
+         note="101개 산 · 링크 148,451 · 2,009km. 청계산·수리산 포함(100대명산 "
+              "목록엔 없다) · **광교산 없음**. ⚠️ 원본은 gitignore 대상이라 "
+              "저장소에 담기지 않는다(각자 로컬 보관) — 있는지 없는지는 "
+              "environment_status() 가 재서 말한다"),
     dict(id="gpx_peaks", name="전국 주요 봉우리 코스 GPX",
          org="한국등산·트레킹지원센터 (data.go.kr)",
          url="https://www.data.go.kr/data/15108086/fileData.do",
@@ -158,9 +159,10 @@ SOURCES = (
          license="공공누리 — 인증키 필요",
          artifacts=(), axes=("E2 정점",),
          grade="OFFICIAL_DERIVED", status="경로개통", obtained="2026-08-24",
-         note="build_weather_extremes.py 로 적재. 🔴 **적재 전이라 현재 정점은 "
-              "PLACEHOLDER**. 서울(108)은 평지 관측소라 능선 바람을 과소평가한다 — "
-              "이 정박점은 보수적으로 틀린다"),
+         note="build_weather_extremes.py 로 적재한다(인증키 필요 · 원본은 로컬 보관). "
+              "🔴 서울(108)은 평지 관측소라 능선 바람을 과소평가한다 — 이 정박점은 "
+              "보수적으로 틀린다. ⚠️ **지금 이 환경에 적재돼 있는가는 여기 적지 "
+              "않는다** — environment_status() 가 재서 말한다"),
     dict(id="noaa_solar", name="NOAA Solar Calculator 알고리즘",
          org="NOAA Global Monitoring Laboratory",
          url="https://gml.noaa.gov/grad/solcalc/calcdetails.html",
@@ -179,25 +181,43 @@ SOURCES = (
               "OFFICIAL_DERIVED 라 우선순위가 낮다"),
 
     # ── 오늘 발견 (미적재) ─────────────────────────────────
-    dict(id="seoul_fire_age", name="서울시 소방재난본부 산악사고 연령x원인 통계",
+    dict(id="seoul_fire_age", name="서울시 소방재난본부 산악사고 연령별 구조인원",
          org="서울특별시 소방재난본부",
-         url="https://www.fnnews.com/news/202310151115398847",
-         license="보도 인용 — 원자료 요청 필요",
-         artifacts=(), axes=("age_risk_weight",),
-         grade="EXTERNAL_ANCHORED", status="미적재", obtained="2026-08-24",
-         note="2005–07: 50대 31.6% · 40대 26.0% · 60대 19.1% (40~60대 76.7%) / "
-              "2022–23: 실족추락 중 50~60대 57.7% · 북한산 37.8%. "
-              "🔴 '공개 통계에 산악x연령 교차표가 없다' 는 종전 판정을 정정한다. "
-              "⚠️ 다만 **점유율이지 사고율이 아니다** — 분모(등산 인구)로 나눠야 한다"),
-    dict(id="forest_hiking_rate", name="산림청 등산·트레킹 국민의식 실태조사 2022",
+         url="https://news.seoul.go.kr/safe/archives/505680",
+         license="공공누리 — 원출처 표시",
+         artifacts=("Input/scenario_pipeline/build_age_risk_table.py",),
+         axes=("age_risk_weight",),
+         grade="EXTERNAL_ANCHORED", status="적재됨", obtained="2026-08-25",
+         note="2017–2019 연중 산악사고 구조활동 4,089건 · 구조인원 2,826명. "
+              "대역 공표분 2,597명(91.9%): 20대 300 · 30대 214 · 40대 429 · "
+              "50대 835 · 60대 563 · 70대 256. 원인 실족추락 1,136 · 조난 584 · "
+              "개인질환 310. ⚠️ **점유율이지 사고율이 아니다** — 노출(인구x참여율)로 "
+              "나눠서 쓴다(build_age_risk_table). 🔴 원인이 섞여 있어 A1(추락) 축과 "
+              "정확히 같지 않다. 종전 fnnews 2005–07 인용본을 이 1차 발표본으로 교체"),
+    dict(id="forest_hiking_rate", name="산림청 등산·숲길체험 국민의식 실태조사 2022",
          org="산림청",
          url="https://www.incheontoday.com/news/articleView.html?idxno=226739",
          license="보도 인용 — 원보고서 확인 필요",
-         artifacts=(), axes=("age_risk_weight 분모",),
-         grade="EXTERNAL_ANCHORED", status="미적재", obtained="2026-08-24",
-         note="월 1회 이상 등산 참여율 — 20대 59% · 30대 70% · 40대 71% · "
-              "50대 85% · 60대+ 91% (만 19~79세 1,800명). "
-              "연령대 인구를 곱하면 사고율의 분모가 된다"),
+         artifacts=("Input/scenario_pipeline/build_age_risk_table.py",),
+         axes=("age_risk_weight 분모",),
+         grade="EXTERNAL_ANCHORED", status="적재됨", obtained="2026-08-25",
+         note="월 1회 이상 등산·숲길 체험률 — 20대 59% · 30대 70% · 40대 71% · "
+              "50대 85% · **60대 이상 91%** (만 19~79세 n=1,800). "
+              "🔴 조사가 '60대 이상' 하나로만 주므로 60대와 70대+ 에 같은 값을 "
+              "적용한다. 조사 상한이 79세라 80대+ 노출이 부풀고, 그만큼 "
+              "**고령층 위험이 낮게 나온다.** 🟡 '월1회' 는 빈도이지 산행 시간·"
+              "난이도가 아니다"),
+    dict(id="mois_population", name="행정안전부 주민등록 인구통계 (연령대 구성비)",
+         org="행정안전부", url="https://jumin.mois.go.kr/",
+         license="공공누리",
+         artifacts=("Input/scenario_pipeline/build_age_risk_table.py",),
+         axes=("age_risk_weight 분모",),
+         grade="OFFICIAL_DERIVED", status="적재됨", obtained="2026-08-25",
+         note="2025-12-31 기준 총 51,117,378명. 구성비 20대 11.12 · 30대 13.06 · "
+              "40대 14.83 · 50대 16.89 · 60대 15.50 · 70대이상 13.76(%). "
+              "노출 분모의 인구 항이다. 🟡 사고 통계는 서울 관할(2017–19)인데 "
+              "인구는 전국(2025)이다 — 연령 '모양' 만 쓰지만 일치하지 않는다. "
+              "⚠️ '70대 이상' 에 80대+ 가 포함된다"),
 
     # ── 기각 — '찾아봤고 안 됐다' 도 근거다 ────────────────
     dict(id="nie_roadkill", name="국립생태원 로드킬 신고 현황",
@@ -238,6 +258,53 @@ SOURCES = (
               "이는 개체수 변화가 아니라 조사 사업 시기다. "
               "곰(Ursus thibetanus)은 좌표 보유 12건으로 불가"),
 )
+
+
+# ══════════════════════════════════════════════════════════
+#  지금 이 환경에 무엇이 있는가 — **적어 두지 않고 잰다**
+# ══════════════════════════════════════════════════════════
+# ⚠️ [14차] 두 항목의 note 가 로컬 파일 상태를 상수로 주장하고 있었다
+#    ("적재 전이라 현재 정점은 PLACEHOLDER" · "이 환경에서는 폴백").
+#    등재부는 저장소에 커밋되는데 그 문장은 **환경마다 다른 사실**이다.
+#    F4·E2 정점·F3 지형차폐에서 세 번 잡은 '표가 코드보다 낡음' 의 4번째다.
+#    등재부는 '이 자료가 무엇인가' 만 말하고, '지금 있는가' 는 여기서 잰다.
+import os as _os
+
+_ROOT = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..", ".."))
+
+# 등재 자료가 **런타임에** 만들어 내는 산출물. artifacts 는 저장소에 커밋되는
+# 파일이고, 이쪽은 gitignore 대상이라 환경마다 있고 없다.
+RUNTIME_OUTPUTS = {
+    "kma_asos": ("Input/scenario_pipeline/data/weather_extremes.json",),
+    "gpx_100": ("Input/scenario_pipeline/data/trail_network.json",
+                "Input/scenario_pipeline/data_bukhan/trail_network.json"),
+    "gpx_peaks": ("Input/scenario_pipeline/data_bukhan/trail_network.json",),
+    "seoul_fire_age": (),
+    "forest_hiking_rate": (),
+    "mois_population": (),
+}
+
+
+def environment_status(root=None):
+    """지금 이 환경에서 자료별로 무엇이 실제로 있는지. **파일을 본다.**
+
+    반환: {id: {"committed": bool, "runtime": bool, "paths": [있는 경로]}}
+      committed  등재된 artifacts 가 저장소에 있는가
+      runtime    그 자료의 런타임 산출물이 이 환경에 있는가 (없으면 폴백)
+    """
+    base = root or _ROOT
+    out = {}
+    for s in SOURCES:
+        arts = [a for a in s["artifacts"]
+                if _os.path.exists(_os.path.join(base, a))]
+        rts = [a for a in RUNTIME_OUTPUTS.get(s["id"], ())
+               if _os.path.exists(_os.path.join(base, a))]
+        out[s["id"]] = {
+            "committed": bool(s["artifacts"]) and len(arts) == len(s["artifacts"]),
+            "runtime": bool(rts),
+            "paths": sorted(arts + rts),
+        }
+    return out
 
 
 def by_id(sid):

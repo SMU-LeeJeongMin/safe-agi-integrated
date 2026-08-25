@@ -201,3 +201,41 @@ def test_doc_lists_every_source():
 
 if __name__ == "__main__":
     sys.exit(pytest.main([os.path.abspath(__file__), "-q"]))
+
+
+# ── ⑥ 등재부는 **환경을 주장하지 않는다** ────────────────────
+# [14차] kma_asos 와 gpx_100 의 note 가 로컬 파일 상태를 상수로 적고 있었다
+# ("적재 전이라 현재 정점은 PLACEHOLDER" · "이 환경에서는 폴백").
+# 등재부는 커밋되는데 그 문장은 환경마다 다른 사실이다 — 다른 사람의 체크아웃에서
+# 즉시 거짓이 된다. F4·E2 정점·F3 지형차폐에 이은 같은 형태의 네 번째다.
+
+_ENV_CLAIMS = ("이 환경에서는", "적재 전이라", "지금은 없다", "현재 폴백")
+
+
+@pytest.mark.parametrize("src", ES.SOURCES, ids=[s["id"] for s in ES.SOURCES])
+def test_note_does_not_assert_local_file_state(src):
+    bad = [c for c in _ENV_CLAIMS if c in src["note"]]
+    assert not bad, (
+        f"{src['id']}: note 가 이 환경의 파일 상태를 주장합니다 {bad}. "
+        "등재부는 커밋되므로 그 문장은 다른 환경에서 거짓이 됩니다 — "
+        "environment_status() 로 재서 말하십시오.")
+
+
+def test_environment_status_actually_measures(tmp_path):
+    """결함 주입: 빈 루트로 재면 아무것도 '있다' 고 하면 안 된다.
+
+    상수를 읽는 함수였다면 빈 루트에서도 같은 답이 나온다.
+    """
+    empty = ES.environment_status(root=str(tmp_path))
+    assert not any(v["committed"] or v["runtime"] for v in empty.values()), (
+        "빈 디렉터리에서도 '있다' 고 답한다 — 파일을 보고 있지 않다")
+
+
+def test_environment_status_covers_every_source():
+    st = ES.environment_status()
+    assert set(st) == {s["id"] for s in ES.SOURCES}
+
+
+def test_runtime_outputs_are_registered_ids():
+    unknown = set(ES.RUNTIME_OUTPUTS) - {s["id"] for s in ES.SOURCES}
+    assert not unknown, f"등재되지 않은 id 에 런타임 산출물이 달려 있습니다: {unknown}"

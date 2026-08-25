@@ -622,10 +622,25 @@ def load_geo_context(data_dir="data"):
             "(accident_cluster.py 선행 실행 필요)")
 
     # 연령 위험표
+    # ⚠️ [14차] 종전에는 **파일이 있으면 MEASURED** 라고 말했다. 파일의 존재는
+    #    등급이 아니다 — 무엇으로 만들었는지가 등급이다. age_risk 는 우리가
+    #    관측한 값이 하나도 없고 공표 통계 셋을 결합한 값이라 EXTERNAL_ANCHORED
+    #    이며, 그 사실을 파일이 스스로 들고 온다(build_age_risk_table.py).
+    #    등급을 선언하지 않는 낡은 파일은 선언 없음으로 취급해 강등한다.
     p = os.path.join(data_dir, "age_risk_table.json")
     if os.path.exists(p):
-        ctx["age_risk_table"] = json.load(open(p, encoding="utf-8"))
-        ctx["anchor_origin"]["age_risk"] = "MEASURED:age_risk_table.json"
+        _raw = json.load(open(p, encoding="utf-8"))
+        if isinstance(_raw, dict) and isinstance(_raw.get("table"), dict):
+            ctx["age_risk_table"] = dict(_raw["table"])
+            ctx["anchor_origin"]["age_risk"] = str(_raw.get("anchor_origin") or "")
+        else:
+            # 등급 선언이 없는 낡은 형식 — 값은 쓰되 근거는 모른다고 말한다.
+            ctx["age_risk_table"] = dict(_raw)
+            ctx["anchor_origin"]["age_risk"] = (
+                "PLACEHOLDER:age_risk_table.json 이 근거를 선언하지 않는다 "
+                "(build_age_risk_table.py 로 다시 만들 것)")
+        if not ctx["age_risk_table"]:
+            raise ValueError(f"age_risk_table 이 비어 있다: {p}")
     else:
         ctx["age_risk_table"] = dict(AGE_RISK_FALLBACK)
         ctx["anchor_origin"]["age_risk"] = \
