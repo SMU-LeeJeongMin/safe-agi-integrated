@@ -198,7 +198,14 @@ def _a1_scores(sig):
     agew = _clipv(sig["age_risk_weight"])
     gate = _clipv(sig["approaching_flag"])
 
-    if AP.AGE_WEIGHT_MODE == "multiply":
+    if AP.AGE_WEIGHT_MODE == "off":
+        # 🔴 [12차 결정] 연령 가중 축 제거. 사유는 a1_params.AGE_WEIGHT_MODE 주석.
+        #    가중치는 multiply 판을 그대로 쓰고 **연령 곱만 뺀다** — 가중을 재배분하면
+        #    다른 축의 해석까지 바뀐다(컷오프가 경사 단위로 읽히는 것이 깨진다).
+        w = AP.W_A1
+        core = (w["proximity"] * prox + w["off_trail"] * off
+                + w["slope"] * slope + w["density"] * dens)
+    elif AP.AGE_WEIGHT_MODE == "multiply":
         w = AP.W_A1
         core = (w["proximity"] * prox + w["off_trail"] * off
                 + w["slope"] * slope + w["density"] * (dens * agew))

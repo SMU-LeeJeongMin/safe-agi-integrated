@@ -245,7 +245,13 @@ def print_report(rep):
         print(f"     (종전 문서의 목표 5% 는 **출처가 없어** 기준으로 쓰지 않는다)")
 
 
-def load_with_archetype(train_csv, sessions_csv=None):
+# 오경보율 계산에 실제로 필요한 컬럼. 203컬럼을 다 읽으면 94,147행 프레임이
+# 수십 배 커지고, 다른 모듈의 프레임과 겹치면 메모리가 터진다(실측: pytest 전체
+# 실행이 요약 없이 죽었다). **필요한 것만 읽는다.**
+NEEDED_COLS = ("session_id", "window_size", "y_risk_level", "situation", "window_id")
+
+
+def load_with_archetype(train_csv, sessions_csv=None, usecols=NEEDED_COLS):
     """학습셋을 읽고, 아키타입 컬럼이 없으면 세션 CSV 에서 붙인다.
 
     ⚠️ 학습셋에는 `situation` 이 **이미 들어 있다**(203컬럼 중 하나). 실측으로
@@ -254,7 +260,13 @@ def load_with_archetype(train_csv, sessions_csv=None):
        세션 CSV 경로는 그 컬럼이 없는 구버전 산출물을 위한 폴백이다.
     """
     import pandas as pd
-    t = pd.read_csv(train_csv, low_memory=False)
+    if usecols:
+        # 없는 컬럼은 조용히 빼고 읽는다 — 구버전 산출물도 받는다.
+        head = pd.read_csv(train_csv, nrows=0)
+        cols = [c for c in usecols if c in head.columns]
+        t = pd.read_csv(train_csv, usecols=cols, low_memory=False)
+    else:
+        t = pd.read_csv(train_csv, low_memory=False)
     if "situation" in t.columns:
         return t
     if not sessions_csv or not os.path.exists(sessions_csv):

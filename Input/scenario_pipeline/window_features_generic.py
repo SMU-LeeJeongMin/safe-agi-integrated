@@ -32,6 +32,15 @@ from scenario_spec import DYNAMIC_SIGNALS, CONTEXT_SIGNALS, F1
 WINDOW_SIZES = [1, 3, 5, 10, 13]
 META_COLS = ["persona_name", "age", "situation"]
 
+# ── 창에 그대로 실어 보내는 위치 컬럼 ────────────────────────────
+# ⚠️ **집계하지 않는다.** 평균 좌표는 실재하지 않는 지점이다(굽은 능선의
+#    두 끝을 평균하면 계곡 한가운데가 나온다). 창의 **마지막 분**, 즉
+#    경보가 난 시점의 좌표를 그대로 싣는다.
+#    종전에는 META_COLS 에 위치가 없어 창 산출물에 좌표가 아예 없었고,
+#    대시보드 지도(dto5_panel._render_map 이 row["user_lat"] 을 읽는다)가
+#    그려지지 않았다 — 세션 CSV 에는 있는데 창으로 넘어오지 않았다.
+POS_COLS = ["user_lat", "user_lon"]
+
 
 def _sliding_stats(arr, w):
     """window_features_fast 와 동일한 통계(mean/max/min/std/slope)."""
@@ -118,7 +127,11 @@ def _load_sessions(csv_path, dyn, ctx, specs):
             if sid not in sessions:
                 sessions[sid] = {k: [] for k in keys}
                 sessions[sid]["_minute"] = []
+                sessions[sid]["_pos"] = {c: [] for c in POS_COLS}
                 order.append(sid); meta_of[sid] = r
+            for c in POS_COLS:                       # 없으면 싣지 않는다
+                if c in r:
+                    sessions[sid]["_pos"][c].append(_blank_to_nan(r[c]))
             for k in keys:
                 v = _blank_to_nan(r[k])
                 if v != v:                      # NaN
@@ -188,6 +201,8 @@ def build_windows_to_csv(csv_path, out_path, specs=(F1,), warn_default_specs=Tru
         s = sessions[sid]; meta = meta_of[sid]
         ordr = np.argsort(s["_minute"])
         sig = {k: np.asarray(s[k])[ordr] for k in dyn + ctx}
+        # 위치는 신호가 아니라 **표시용**이다 — 분단위 점수 계산에 넣지 않는다.
+        pos = {c: np.asarray(v)[ordr] for c, v in s["_pos"].items() if len(v)}
         n = len(sig[dyn[0]])
         # 분단위 점수 (모든 스펙)
         minute_scores = {}
@@ -225,6 +240,9 @@ def build_windows_to_csv(csv_path, out_path, specs=(F1,), warn_default_specs=Tru
                 rec = {"window_id": wid, "session_id": sid,
                        "persona_name": meta["persona_name"], "age": meta["age"],
                        "situation": meta["situation"], "window_size": w, "start_min": j}
+                # 창의 **마지막 분** 좌표. 평균이 아니다(위 POS_COLS 주석 참조).
+                for c, v in pos.items():
+                    rec[c] = float(v[j + w - 1])
                 for fk, fv in feats.items():
                     rec[fk] = float(fv[j])
                 for c in score_out_cols:
