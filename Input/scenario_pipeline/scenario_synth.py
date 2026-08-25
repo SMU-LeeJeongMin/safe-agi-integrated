@@ -833,7 +833,10 @@ def build_sessions(n_sessions=400, n_min=45, out_csv="out/all_sessions.csv",
                 # 심각 아키타입: 후반 지연(주저앉음) — expected_descent 를 밀어올린다
                 t_slow = int(rng.integers(n_min // 3, max(n_min - 6, n_min // 3 + 1)))
                 desc_speed[t_slow:] *= rng.uniform(0.35, 0.70)
-            # ③ 개인 하산 속도 추정 — **인과적**(시점 t 까지만 본다). × FACTOR(=1.0)
+            # ③ 개인 하산 속도 추정 — **인과적**(시점 t 까지만 본다).
+            #    × DESCENT_SPEED_FACTOR. ⚠️ 값을 여기 적지 않는다 —
+            #    14차에 1.0(근거없음) → 실측 정박으로 바뀌었고, 종전
+            #    주석은 '(=1.0)' 이라고 적혀 있었다. 값은 f3_params 가 안다.
             expected_descent, pers_speed = D.expected_descent_min(
                 descent_dist, sp_obs,
                 min_samples=F3P.DESCENT_SPEED_MIN_SAMPLES,
