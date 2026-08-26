@@ -2117,7 +2117,7 @@ def render_intro_page() -> None:
     mountain_style = f"--intro-mountain-url: url('{mountain_uri}');" if mountain_uri else ""
 
     # Introduction 화면은 전체 화면 클릭 이동을 사용하지 않습니다.
-    # CTA 버튼만 시나리오 선택 화면으로 이동하도록 링크를 분리합니다.
+    # CTA 버튼만 시나리오 agent 화면으로 이동하도록 링크를 분리합니다.
     intro_html = (
         f'<section class="intro-root" style="{mountain_style}">'
         '<div class="intro-content">'
@@ -2138,7 +2138,7 @@ def render_intro_page() -> None:
         '<span class="intro-desc-line">생체 데이터, 위치 데이터, 기상 정보를 기반으로 산행 중 위험 상황을 감지하고</span>'
         '<span class="intro-desc-line">휴식, 하산, 구조 대응을 지원하는 AI 검증 대시보드입니다.</span>'
         '</p>'
-        '<a class="intro-link intro-cta" href="?page=scenario" target="_self" aria-label="시나리오 선택 화면으로 이동">산행안전 AI 대시보드</a>'
+        '<a class="intro-link intro-cta" href="?page=scenario" target="_self" aria-label="시나리오 agent 화면으로 이동">AGI 산행 관제 시스템</a>'
         '<div class="intro-footer">'
         '<span><strong>CONSORTIUM</strong> 숙명여자대학교 AGI 연구팀 × iNavi Systems Consortium</span>'
         '<span><strong>COPYRIGHT</strong> © 2026 Sookmyung Women’s University AGI Lab. All rights reserved.</span>'
@@ -2193,7 +2193,7 @@ def render_scenario_select_page() -> None:
         (
             '<div class="scenario-hero">'
             '<div class="scenario-hero-eyebrow">SAFE SCENARIOS</div>'
-            '<h1 class="scenario-hero-title">시나리오 선택</h1>'
+            '<h1 class="scenario-hero-title">시나리오 Agent</h1>'
             '<div class="scenario-hero-sub">'
             '카드에 마우스를 올리면 해당 시나리오 상세 설명 표시'
             '<br />카드를 누르면 해당 시나리오 대시보드로 바로 이동'

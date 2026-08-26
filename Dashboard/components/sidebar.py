@@ -103,7 +103,7 @@ def _sookmyung_logo_b64() -> str:
 def render_sidebar_topbar(current_url: str | None = None) -> None:
     """사이드바 최상단 바를 렌더링한다.
 
-    왼쪽에 숙명여대 로고, 오른쪽에 홈(시나리오 선택 이동)과 뒤로가기 아이콘.
+    왼쪽에 숙명여대 로고, 오른쪽에 홈(시나리오 agent 이동)과 뒤로가기 아이콘.
     components.html(iframe)은 샌드박스 때문에 부모 창 이동이 막혀
     순수 링크와 세션 기반 자체 히스토리로 구현한다.
     current_url을 넘기면 방문 기록에 쌓여 뒤로가기 대상이 된다.
@@ -134,7 +134,7 @@ def render_sidebar_topbar(current_url: str | None = None) -> None:
             '<div class="sidebar-topbar">'
             f'<img src="data:image/webp;base64,{_sookmyung_logo_b64()}" alt="숙명여자대학교" />'
             '<div class="sidebar-topbar-icons">'
-            f'<a href="?page=scenario" target="_self" title="시나리오 선택으로 이동" aria-label="시나리오 선택으로 이동">{home_svg}</a>'
+            f'<a href="?page=scenario" target="_self" title="시나리오 agent로 이동" aria-label="시나리오 agent로 이동">{home_svg}</a>'
             f'<a href="{back_href}" target="_self" title="뒤로가기" aria-label="뒤로가기">{back_svg}</a>'
             '</div>'
             '</div>'
@@ -302,7 +302,7 @@ def render_sidebar(
         )
         # 산행 중(DTO-5) 시나리오 목록만 표시한다.
         # 산행 전(DTO-6)과 실시간 모니터링은 각 화면 사이드바에서만 다루고
-        # 화면 사이 이동은 사이드바 상단 홈 아이콘(시나리오 선택)으로 처리
+        # 화면 사이 이동은 사이드바 상단 홈 아이콘(시나리오 agent)으로 처리
         _render_all_scenario_navigation(current_scenario)
 
     render_sidebar_links()
