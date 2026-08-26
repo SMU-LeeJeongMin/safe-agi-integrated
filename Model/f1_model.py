@@ -21,6 +21,14 @@ from .dto5 import build_dto5, f1_alert, make_shelter, risk_level
 
 
 def _clip(x, lo=0.0, hi=1.0):
+    # 결측(None, NaN)은 하한으로 되돌림.
+    #   종전에는 NaN 이 min/max 비교를 그대로 통과해 상한(1.0)을 돌려줬음.
+    #   그래서 심박, SpO2 가 비어 있는 분이 e1 의 세 항목 모두 1.0 이 되어
+    #   representative 가 상시 1.0000(위험)으로 찍혔음 (실 DB 세션 관측).
+    #   결측은 위험의 근거가 아니라 판정 근거의 부재이므로 기여 0 으로 둠.
+    #   판정 자체를 보류할지는 호출부(db_source)가 결정함
+    if x is None or x != x:
+        return lo
     return max(lo, min(hi, x))
 
 

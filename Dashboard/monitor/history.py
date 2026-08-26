@@ -65,24 +65,40 @@ def _alert_option_label(dto5_sequence: list[dict[str, Any]], idx: int) -> str:
     return f"{when}, {risk.get('label', '-')}, {fatigue.get('state', '-')}"
 
 
+# 학습셋마다 사람을 가리키는 컬럼 이름이 다름.
+#   Input/F1/synth (전용)      person_id      사람 1명당 세션 8개
+#   scenario_pipeline (통합)   persona_name   사람 1명당 세션 1개
+# 종전에는 person_id 만 찾아 통합 학습셋에서 과거 기록 조회가 통째로 건너뛰어졌음
+PERSON_KEY_COLUMNS = ("person_id", "persona_name")
+
+
+def _person_key_column(frame: pd.DataFrame) -> str | None:
+    """이 표에서 사람을 가리키는 컬럼 이름. 없으면 None"""
+    for column in PERSON_KEY_COLUMNS:
+        if column in frame.columns:
+            return column
+    return None
+
+
 def _normal_session_frame(
     features: pd.DataFrame,
     scenario_id: str,
 ) -> tuple[pd.DataFrame | None, str | None]:
     """같은 사용자의 정상 situation 세션 프레임. 없으면 (None, 사유)."""
-    if features.empty or "person_id" not in features.columns:
+    key_column = None if features.empty else _person_key_column(features)
+    if key_column is None:
         return None, "학습셋 외 소스는 정상 세션 비교를 지원하지 않음"
-    person_id = str(features.iloc[0].get("person_id"))
+    person_id = str(features.iloc[0].get(key_column))
     current_sid = features.iloc[0].get("session_id")
     try:
         all_rows = trainset.sessions_frame(scenario_id)
     except Exception:
         return None, "학습셋 메타 조회 실패"
-    if "person_id" not in all_rows.columns or "situation" not in all_rows.columns:
-        return None, "학습셋에 person_id 또는 situation 컬럼 없음"
-    meta = all_rows[["session_id", "person_id", "situation"]].drop_duplicates("session_id")
+    if key_column not in all_rows.columns or "situation" not in all_rows.columns:
+        return None, f"학습셋에 {key_column} 또는 situation 컬럼 없음"
+    meta = all_rows[["session_id", key_column, "situation"]].drop_duplicates("session_id")
     subset = meta[
-        (meta["person_id"].astype(str) == person_id)
+        (meta[key_column].astype(str) == person_id)
         & (meta["situation"].astype(str) == "정상")
         & (meta["session_id"] != current_sid)
     ]
@@ -221,10 +237,13 @@ def _person_history_rows(scenario_id: str, person_id: str, current_sid: int) -> 
     ts 미수집으로 날짜 대신 회차 표기 (ts 수집 시 날짜순 전환 예정).
     """
     all_rows = trainset.sessions_frame(scenario_id)
-    if all_rows.empty or "person_id" not in all_rows.columns:
+    if all_rows.empty:
         return []
-    meta = all_rows[["session_id", "person_id", "situation"]].drop_duplicates("session_id")
-    subset = meta[(meta["person_id"].astype(str) == person_id) & (meta["session_id"] != current_sid)]
+    key_column = _person_key_column(all_rows)
+    if key_column is None or "situation" not in all_rows.columns:
+        return []
+    meta = all_rows[["session_id", key_column, "situation"]].drop_duplicates("session_id")
+    subset = meta[(meta[key_column].astype(str) == person_id) & (meta["session_id"] != current_sid)]
     records: list[dict[str, Any]] = []
     for order, (_, meta_row) in enumerate(subset.sort_values("session_id").iterrows(), start=1):
         sid = int(meta_row["session_id"])
@@ -338,8 +357,9 @@ def _render_risk_history_compare(
     if features.empty:
         return
     records: list[dict[str, Any]] = []
-    if "person_id" in features.columns:
-        person_id = str(features.iloc[0].get("person_id"))
+    key_column = _person_key_column(features)
+    if key_column is not None and "session_id" in features.columns:
+        person_id = str(features.iloc[0].get(key_column))
         current_sid = int(features.iloc[0].get("session_id"))
         records = _person_history_rows(scenario_id, person_id, current_sid)
     else:

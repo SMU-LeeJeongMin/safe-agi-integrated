@@ -10,7 +10,6 @@ import pandas as pd
 import streamlit as st
 from sqlalchemy import text
 
-from core.engine_bridge import dnn_serving_enabled, predict_minute
 from core.registry import REPO_ROOT
 from utils.explanation import MAX_HR_60S, RISK_CAUTION, RISK_DANGER, RISK_WARNING
 
@@ -137,6 +136,27 @@ def load_features_db(session_id: str) -> pd.DataFrame:
     return _features_for_token(session_id, token)
 
 
+# F1 판정의 근거가 되는 심박 축. 둘 중 하나라도 비면 그 분은 판정 근거가 없음
+SCORABLE_FEATURE_COLUMNS = ("hr_ratio_maxhr", "hr_z_personal")
+
+
+def drop_unscorable_minutes(frame: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """판정 근거(심박 축)가 비어 있는 분을 제외하고 (남은 표, 제외한 분 수) 반환.
+
+    파이프라인은 심박이 없는 분을 이미 거르지만, 원천이 값 자리에 NaN 을
+    넣어 보내면 그 분이 표에 남아 판정 대상이 됨. 근거 없는 분은 위험도로
+    바꾸지 않고 표에서 뺌 (0.0 으로 채우면 정상으로 읽혀 같은 오류가 됨)
+    """
+    columns = [c for c in SCORABLE_FEATURE_COLUMNS if c in frame.columns]
+    if not columns or frame.empty:
+        return frame, 0
+    keep = frame[columns].notna().all(axis=1)
+    dropped = int((~keep).sum())
+    if dropped == 0:
+        return frame, 0
+    return frame[keep].reset_index(drop=True), dropped
+
+
 def _risk_level_label(representative: float) -> tuple[int, str]:
     # 대표 위험도를 등급 레벨과 라벨로 변환 (기존 risk_grade와 동일 임계)
     if representative < RISK_CAUTION:
@@ -151,39 +171,18 @@ def _risk_level_label(representative: float) -> tuple[int, str]:
 def _rule_dto5(frame: pd.DataFrame) -> list[dict[str, Any]]:
     # 20컬럼 feature에 F1 확정 공식(규칙 오라클)을 적용해 DTO-5 시퀀스 생성
     # trainset.session_dto5와 동일한 계약 구조 유지
-    #
-    # ENGINE_MODE=dnn이면 risk 값(e1/e2/representative/level/label)만 DNN 엔진
-    # 실추론으로 교체한다. 분 단위 row → w1 window 변환(minute_row_to_window_features)은
-    # 열화 입력임: 창 길이 1이라 집계 통계 중 std/slope가 0으로 고정되고
-    # mean=max=min=last가 같은 값이 된다. fatigue 상태와 알림 발화는
-    # 기존 규칙(judge_fatigue) 경로를 유지한다 (DNN에 피로 헤드 없음).
-    # 분 단위 추론이 실패하면 그 분만 규칙 값 유지 + source="rule_fallback".
     from Model.f1_model import compute_e1_e2, judge_fatigue
     from core.dto5_spec import build_alert
     from core.trainset import ALERT_LEVEL_BY_STATE
 
-    use_dnn = dnn_serving_enabled("F1")
     sequence: list[dict[str, Any]] = []
     prev_alert_level = 0
     for idx, (_, row) in enumerate(frame.iterrows()):
         feature = row.to_dict()
         e1, e2 = compute_e1_e2(feature)
-        source = "rule_oracle_db"
-        rule_override = False
-        if use_dnn:
-            pred = predict_minute(row, "F1")  # 실패 시 None (내부에서 warning 기록)
-            if pred is not None:
-                e1, e2 = float(pred["e1"]), float(pred["e2"])
-                rule_override = bool(pred.get("rule_override"))
-                source = "dnn_v1"
-            else:
-                source = "rule_fallback"
         representative = float(max(e1, e2))
         state = judge_fatigue(feature)
         level, label = _risk_level_label(representative)
-        if rule_override:
-            # dnn_engine의 F1 규칙 게이트(rule e1 ≥ 0.85 → '위험') 판정 그대로 신뢰
-            level, label = 3, "위험"
         alert_level = ALERT_LEVEL_BY_STATE.get(state, 0)
         # 상태 상승 전환 시점에만 알림 기록 (매분 발송 억제, trainset과 동일 원칙)
         fired = build_alert("F1", alert_level) if alert_level > prev_alert_level else None
@@ -202,7 +201,7 @@ def _rule_dto5(frame: pd.DataFrame) -> list[dict[str, Any]]:
                     "representative": round(representative, 4),
                     "level": level,
                     "label": label,
-                    "source": source,
+                    "source": "rule_oracle_db",
                 },
                 "fatigue": {
                     "state": state,
@@ -230,6 +229,10 @@ def build_db_payload(session_id: str):
     except Exception as exc:
         payload.errors.append(f"실 DB feature 산출 실패: {exc}")
         return payload
+    # 심박 축이 비어 있는 분 제외 (남겨 두면 결측이 위험도로 환산됨).
+    #   화면에 안내 상자를 띄우지 않고 조용히 거름 — 아래 features.empty 분기가
+    #   전부 걸러진 경우를 이미 안내함
+    payload.features, _dropped_minutes = drop_unscorable_minutes(payload.features)
     if payload.features.empty:
         # F1 피처는 심박 기반(파이프라인이 심박 없는 분을 제외)이라
         # 심박 미적재 세션은 피처 0행이 정상 동작. 원인을 화면에 안내
