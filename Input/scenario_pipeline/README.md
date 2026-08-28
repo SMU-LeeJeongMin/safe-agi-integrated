@@ -3,9 +3,10 @@
 Role A (Input → Feature) 산출물. DTO-1 입력을 받아 시나리오별 정답(y)이 붙은
 window 학습셋을 만든다. 시나리오가 늘어도 **엔진은 수정하지 않고 스펙만 추가**하는 구조.
 
-**탑재 9종** — F1 · A1 · F4 · A2 · E1 · F2 · F3 · A5 · E2
-**부착 9/9종** (정답 컬럼 생성) · **학습 투입(READY) 6종** — F1 · A1 · F4 · F3 · F2 · **A5**
-**구조 검증만 3종** — A2 · E1 · E2 (정박점 미확보. 규칙·엔진 결함은 아니다)
+**탑재 9종** — F1, A1, F4, A2, E1, F2, F3, A5, E2
+**부착 9/9종** (정답 컬럼 생성) · **학습 투입(READY) 9/9종**
+**구조 검증만 남은 시나리오 없음** — `STRUCTURAL_ONLY` 는 비어 있다.
+11차에 A2·E1 이, 이후 E2 가 승격되어 9종 전부 학습에 쓸 수 있다.
 
 ```
 DTO-1 원천
@@ -58,8 +59,13 @@ dynamic 신호는 `mean/max/min/std/slope` 5집계, context 신호는 `last` 1�
 8차에 F3 하드룰이 `context` 신호의 `__min` 을 참조해 예외 없이 건너뛰어진 사고가 있었고,
 그 재발을 막는 장치다. 현재 6종에 적용돼 있다.
 
-**최근 변경(8/12~8/20)**: F3·F2·**A5** 를 `READY` 로 전환, E2 스펙 추가,
-`_require_feats()` 6종 적용.
+**최근 변경**: F3·F2·**A5** 를 `READY` 로 전환(8/12~8/20), E2 스펙 추가,
+`_require_feats()` 6종 적용. 11차에 **A2·E1 승격**, 이후 **E2 까지 승격**되어
+`READY` 9종 · `STRUCTURAL_ONLY` 공집합이 되었다(881행 주석 참조).
+
+> ⚠️ 이 문서가 코드보다 낡는 것을 `test_handoff_is_current.py` 가 지킨다.
+> 다만 그 테스트의 감시 대상은 `docs/HANDOFF.md` 와 `docs/INTERFACE_CONTRACT.md`
+> 두 건이고 **이 README 는 포함되지 않는다.** READY 목록을 바꿀 때는 여기도 함께 고친다.
 
 ---
 
@@ -138,7 +144,8 @@ A1 쌍상관 반경 근거표.
 
 ```
 SunsetProvider (추상)
-├── PlaceholderSunsetProvider   ← ACTIVE_PROVIDER (현재)
+├── PlaceholderSunsetProvider
+├── SolarSunsetProvider         ← ACTIVE_PROVIDER (현재. 천문 근사식, 오차 ±1분)
 └── KasiSunsetProvider          ← API 키 수령 시 여기로 교체
 ```
 
@@ -176,7 +183,7 @@ SunsetProvider (추상)
 | `a1_params.py` | 148 | 프로필 2종 · 반경 · 연령가중 | 0.25 / 0.50 / 0.70 `[CONFIRMED]` |
 | `a2_params.py` | 92 | 종별 위험등급 6종 · 목격 반경 · 박명 가중 | 0.25 / 0.50 / 0.70 (잠정) |
 | `a5_params.py` | 74 | 클러스터 반경 · 유형 가중 · 질환 축 | **0.25 / 0.47 / 0.64** `[제안]` · 역산 |
-| `e1_params.py` | 73 | `IMPACT_G_THRESHOLD` 2.5 · `NO_MOTION_MIN_THRESHOLD` 3.0 · `HR_Z_THRESHOLD` 3.0 | 임계 기반 (에스컬레이션) |
+| `e1_params.py` | 73 | `IMPACT_G_THRESHOLD` **2.51** (실측 p999 유도, 종전 2.5 는 `_V0` 로 보존) · `NO_MOTION_MIN_THRESHOLD` 3.0 · `HR_Z_THRESHOLD` 3.0 | 임계 기반 (에스컬레이션) |
 | `e2_params.py` | 145 | **신규** · 곱 게이트 · 낙뢰 하드룰 | **0.24 / 0.31 / 0.62** `[제안]` |
 | `f2_params.py` | 167 | 4축 가중 · `TARGET_SCORE_AT_CUT` | **0.29 / 0.38 / 0.52** |
 | `f3_params.py` | 170 | margin 정의 · `MARGIN_AT_CUT_*` · 지형차폐 스텁 | **0.25 / 0.40 / 0.65** |
@@ -223,8 +230,9 @@ joint   = sqrt(user · weather)
 `CUT_L2` 를 **기상 급변이 성립하는 순간**(`wxr = WX_RISK_THRESHOLD 0.50`)에 정렬해서,
 컷오프가 점수가 아니라 기상 조건 단위로 해석된다(F3 가 `CUT_WARNING` 을 `margin=0` 에
 맞춘 것과 같은 방식). 구 값은 `CUT_V0_STRUCTURAL` 로 보존.
-다만 기상 신호 자체가 PLACEHOLDER 이므로 **STRUCTURAL_ONLY 는 유지**한다 —
-실측 기상이 붙으면 같은 절차로 재역산한다.
+당시에는 기상 신호 자체가 PLACEHOLDER 라 STRUCTURAL_ONLY 로 두었으나,
+이후 기상 정박점이 붙어 **E2 도 `READY` 로 승격**되었다. 실측 기상이 갱신되면
+같은 절차로 재역산한다.
 
 ### A1 프로필 스위치
 
@@ -250,7 +258,8 @@ AP.use_profile("timeline_calibrated")   # 타임라인 재현 보정 (기본값 
 **최근 변경(8/12~8/18)**
 
 - 부착 시나리오 목록을 **하드코딩에서 헤더 유도로 전환**. 7종으로 굳어 있어서 F2 가
-  조용히 빠지고 컬럼 수 표기까지 잘못 나가던 것을 정정했다(실측 X 137 / y 42 / 총 179).
+  조용히 빠지고 컬럼 수 표기까지 잘못 나가던 것을 정정했다(당시 실측 X 137 / y 42 / 총 179.
+  14차 정본은 X 154 / y 51 / 총 205).
 - **부분 실행 경고 추가.** 세션 CSV 없이 돌리면 CSV 의존 검사군이 제외된 채
   42/44 로 나온다. 이제 경고가 함께 찍힌다.
 - 정박점 인벤토리 출력, A5 xfail 을 정박점 존재 여부로 조건화.
@@ -289,7 +298,19 @@ out/all_sessions.csv       통합 세션 신호
 out/all_windows_w1.csv     분 단위(window_size=1) 규칙 오라클 정답
 ```
 
-대시보드는 분 단위 라벨만 쓰므로 `window_size=1` 만 내보내 파일 크기를 줄인다.
+**정본은 `out_bukhan/` 이다.** `build_anchor_sets.py` 가 만드는 정본 세트에는
+창 전체가 실린 `train_ready.csv` 가 들어가고, 대시보드 리더는 `out_bukhan` 을
+먼저 찾은 뒤 없을 때만 `out` 으로 내려간다. 자동 재생성은 `out/` 에만 쓰므로
+정본 세대가 자동 생성에 덮이지 않는다.
+
+| 폴더 | 만드는 것 | 들어가는 파일 |
+|---|---|---|
+| `out_bukhan/` | `build_anchor_sets.py` | `all_sessions.csv` · `train_ready.csv` · `dataset_manifest.json` |
+| `out/` | 대시보드 자동 재생성 | `all_sessions.csv` · `all_windows_w1.csv` |
+
+대시보드는 분 단위 라벨만 쓰므로 `export_dashboard_trainset.py` 는 `window_size=1`
+만 내보내 파일 크기를 줄인다. `train_ready.csv` 는 창이 섞여 있으나 리더가
+`window_size == 1` 만 남기므로 분 단위 라벨로 쓰는 데 문제 없다.
 `_attachable_specs()` 가 **세션 CSV 헤더에서 부착 가능한 스펙을 자동 선별**하고,
 신호를 방출하지 않는 시나리오는 사유를 출력하며 건너뛴다.
 → 신호만 방출되면 A5·E2 도 자동 포함된다.
@@ -304,7 +325,10 @@ out/all_windows_w1.csv     분 단위(window_size=1) 규칙 오라클 정답
 | **`ANCHOR_LEDGER.md`** | **정박점 대장** — 9종 축별 등급 · 근거 · 교체 지점 · 조달 계획 | |
 | **`DECISIONS.md`** | **결정 이력** — 채택·기각 사유 · 시행착오 전량 · 열린 안건 | |
 | `feature_dictionary.csv` | 신호 40종 × 사용 시나리오 × 집계 (기계 판독) | ✅ `gen_spec.py` |
-| `gen_spec.py` | 위 두 생성물의 생성기. `--check` 로 드리프트 판정 | |
+| **`INTERFACE_CONTRACT.md`** | **Role B 인계 계약** — 컬럼 규약 · 쓰면 안 되는 것 (`test_handoff_is_current.py` 감시 대상) | |
+| **`REFERENCES.md`** | **외부 자료 등재** — 자료명 · 기관 · URL · 이용조건 · 파일 해시 | ✅ 출처 레지스트리 |
+| `manifest_기준_정본.json` · `repro_*.json` | 재현 기준선 (정박점 md5, 라벨 분포) | ✅ `dataset_manifest.py` |
+| `gen_spec.py` | 위 생성물의 생성기. `--check` 로 드리프트 판정 | |
 | ~~`SPEC_and_open_decisions.md`~~ | **대체됨** (5종·139컬럼에서 굳음) — 5종 시점 회의 안건 이력으로만 | |
 | `WORK_REPORT.md` | 5종 시점 판단 근거 · 시행착오 전 과정 | |
 
@@ -319,7 +343,12 @@ out/all_windows_w1.csv     분 단위(window_size=1) 규칙 오라클 정답
 ```bash
 cd Input/scenario_pipeline
 
-# 0) 정박점 먼저 (없으면 PLACEHOLDER 폴백 — 조용히 다른 값이 나온다)
+# 0-a) 정박점 세트를 한 번에 (권장)
+python build_anchor_sets.py --only bukhan --skip-train
+#   ⚠️ --skip-train 을 빼면 학습셋이 새로 생성되어 인계본을 덮는다.
+#      인계받은 train_ready.csv 를 쓰는 중이면 반드시 붙인다.
+
+# 0-b) 개별 실행 (없으면 PLACEHOLDER 폴백 — 조용히 다른 값이 나온다)
 python accident_cluster.py        # A5 사고 클러스터
 python build_hazard_poi.py        # A1 위험 POI (청계산 POI 539행 → 43점)
 # 기상 정박점(E2 하단)은 별도 계층 — Input/anchors 에서 돌린다
@@ -380,15 +409,23 @@ python test_scenario_specs.py out/all_sessions.csv
 강제하므로 진단 메시지만 부착해 두었다.
 
 > `synth_sessions.csv`(46MB) 와 `window_dataset_sample.csv`(28MB) 가
-> `dashboard` 브랜치에는 아직 남아 있다. `input` 기준 정본은 위 재생성 경로다.
+> `dashboard` 브랜치에는 아직 남아 있다(2026-08-28 확인). `input` 기준 정본은
+> 위 재생성 경로이고, 대시보드도 이 두 파일을 읽지 않는다.
 
 ---
 
 # 학습셋 규격
 
 ```
-신호 43종 (dynamic 31 × 5집계 + context 12 × last)
-검증 실측 출력 →  총 203 컬럼 = X 152 + y 51     (부착 9종)
+신호 40종 (dynamic 26 × 5집계 = 130 + context 14 × last = 14)
+검증 실측 출력 →  총 205 컬럼 = X 154 + y 51     (부착 9종, 14차 정본)
+
+X 154 = 집계 130 + context 14 + 식별자 10
+        (window_id, session_id, persona_name, age, situation,
+         window_size, start_min, user_lat, user_lon, label_disagreement_flag)
+
+모델 입력 149 = 집계 130 + context 14 + window_size 원핫 5
+        (식별자와 좌표는 학습에서 제외. 원핫은 학습 단계에서 window_size 로 파생)
 ```
 
 컬럼 수는 문서 값이 아니라 `test_scenario_specs.py` 의 **컬럼 감사 출력**을 정본으로 본다.
