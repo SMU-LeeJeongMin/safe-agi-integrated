@@ -10,9 +10,6 @@ from core.contracts import ScenarioPayload
 from core import trainset
 
 
-LEGACY_SOURCE_OPTION = "기존 산출물 (outputs)"
-
-
 def render_trainset_picker(payload: ScenarioPayload, scenario_id: str) -> ScenarioPayload:
     """사이드바에서 학습셋 관찰 대상을 고르게 하고 payload를 교체한다.
 
@@ -20,7 +17,9 @@ def render_trainset_picker(payload: ScenarioPayload, scenario_id: str) -> Scenar
     - 대규모 학습셋(사용자 500명)에서 특정 사람을 빠르게 찾도록
       정확 검색(부분 일치) + 연령대, 성별 필터 + 사용자 선택 + 상황 선택으로 구성한다.
       (연령대, 성별 컬럼이 없는 구 학습셋에서는 해당 필터가 자동으로 숨는다)
-    - 기존 outputs 산출물이 연결되어 있으면 그것도 선택지로 유지한다.
+    - 목록에는 학습셋 사용자만 둠. 종전에는 "기존 산출물 (outputs)" 항목을 맨 위에
+      같이 뒀으나, 관찰 대상 목록에 사람이 아닌 항목이 섞여 읽혀 뺌.
+      학습셋이 없는 시나리오는 위 available 검사에서 이미 기존 payload로 통과함
     """
     if not trainset.available(scenario_id):
         return payload
@@ -53,8 +52,6 @@ def render_trainset_picker(payload: ScenarioPayload, scenario_id: str) -> Scenar
         key=lambda b: (int("".join(ch for ch in b if ch.isdigit()) or 999), b),
     )
     gender_values = sorted({str(g) for g in (_first(p, "gender") for p in users) if g and str(g) != "nan"})
-
-    has_legacy = payload.item_count > 0
 
     with st.sidebar.container(key=f"sb_trainset_picker_{scenario_id}"):
         st.markdown(
@@ -118,7 +115,7 @@ def render_trainset_picker(payload: ScenarioPayload, scenario_id: str) -> Scenar
             f'<div class="sidebar-section-caption" style="margin-top:2px;">{count_text}</div>',
             unsafe_allow_html=True,
         )
-        if not filtered and not has_legacy:
+        if not filtered:
             st.markdown(
                 '<div class="sidebar-section-caption">조건에 맞는 사용자가 없습니다. 검색어나 필터를 조정해 주세요.</div>',
                 unsafe_allow_html=True,
@@ -126,17 +123,13 @@ def render_trainset_picker(payload: ScenarioPayload, scenario_id: str) -> Scenar
             st.sidebar.divider()
             return payload
 
-        user_options = ([LEGACY_SOURCE_OPTION] if has_legacy else []) + filtered
         selected_user = st.selectbox(
             "관찰 사용자",
-            options=user_options,
-            format_func=lambda v: v if v == LEGACY_SOURCE_OPTION else _user_label(v),
+            options=filtered,
+            format_func=_user_label,
             key=f"{scenario_id}_trainset_user_{query}_{'-'.join(band_filter)}_{'-'.join(gender_filter)}",
             label_visibility="collapsed",
         )
-        if selected_user == LEGACY_SOURCE_OPTION:
-            st.sidebar.divider()
-            return payload
 
         sessions = users[selected_user]
         session_labels = {
