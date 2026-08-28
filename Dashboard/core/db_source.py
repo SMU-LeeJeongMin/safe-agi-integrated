@@ -10,6 +10,7 @@ import pandas as pd
 import streamlit as st
 from sqlalchemy import text
 
+from core.engine_bridge import dnn_serving_enabled, predict_minute
 from core.registry import REPO_ROOT
 from utils.explanation import MAX_HR_60S, RISK_CAUTION, RISK_DANGER, RISK_WARNING
 
@@ -171,18 +172,39 @@ def _risk_level_label(representative: float) -> tuple[int, str]:
 def _rule_dto5(frame: pd.DataFrame) -> list[dict[str, Any]]:
     # 20컬럼 feature에 F1 확정 공식(규칙 오라클)을 적용해 DTO-5 시퀀스 생성
     # trainset.session_dto5와 동일한 계약 구조 유지
+    #
+    # ENGINE_MODE=dnn이면 risk 값(e1/e2/representative/level/label)만 DNN 엔진
+    # 실추론으로 교체한다. 분 단위 row → w1 window 변환(minute_row_to_window_features)은
+    # 열화 입력임: 창 길이 1이라 집계 통계 중 std/slope가 0으로 고정되고
+    # mean=max=min=last가 같은 값이 된다. fatigue 상태와 알림 발화는
+    # 기존 규칙(judge_fatigue) 경로를 유지한다 (DNN에 피로 헤드 없음).
+    # 분 단위 추론이 실패하면 그 분만 규칙 값 유지 + source="rule_fallback".
     from Model.f1_model import compute_e1_e2, judge_fatigue
     from core.dto5_spec import build_alert
     from core.trainset import ALERT_LEVEL_BY_STATE
 
+    use_dnn = dnn_serving_enabled("F1")
     sequence: list[dict[str, Any]] = []
     prev_alert_level = 0
     for idx, (_, row) in enumerate(frame.iterrows()):
         feature = row.to_dict()
         e1, e2 = compute_e1_e2(feature)
+        source = "rule_oracle_db"
+        rule_override = False
+        if use_dnn:
+            pred = predict_minute(row, "F1")  # 실패 시 None (내부에서 warning 기록)
+            if pred is not None:
+                e1, e2 = float(pred["e1"]), float(pred["e2"])
+                rule_override = bool(pred.get("rule_override"))
+                source = "dnn_v1"
+            else:
+                source = "rule_fallback"
         representative = float(max(e1, e2))
         state = judge_fatigue(feature)
         level, label = _risk_level_label(representative)
+        if rule_override:
+            # dnn_engine의 F1 규칙 게이트(rule e1 ≥ 0.85 → '위험') 판정 그대로 신뢰
+            level, label = 3, "위험"
         alert_level = ALERT_LEVEL_BY_STATE.get(state, 0)
         # 상태 상승 전환 시점에만 알림 기록 (매분 발송 억제, trainset과 동일 원칙)
         fired = build_alert("F1", alert_level) if alert_level > prev_alert_level else None
@@ -201,7 +223,7 @@ def _rule_dto5(frame: pd.DataFrame) -> list[dict[str, Any]]:
                     "representative": round(representative, 4),
                     "level": level,
                     "label": label,
-                    "source": "rule_oracle_db",
+                    "source": source,
                 },
                 "fatigue": {
                     "state": state,
