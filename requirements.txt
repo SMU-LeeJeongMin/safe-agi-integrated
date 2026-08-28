@@ -1,5 +1,28 @@
-streamlit
-pandas
-plotly
-pydeck
-pyshp
+# 대시보드 실행 의존성 (버전 고정)
+#
+# 고정 이유
+#   지도를 실제로 그리는 deck.gl 번들은 pydeck이 아니라 streamlit 프론트엔드에
+#   들어 있음. 그래서 streamlit 버전이 다르면 같은 레이어 JSON을 넘겨도
+#   마커 크기 제한(sizeMaxPixels, radiusMaxPixels) 처리가 달라져
+#   PC마다 지도가 다르게 보이는 현상이 생김
+#   Dashboard/requirements.txt는 streamlit==1.45.1로 고정되어 있었는데
+#   이 파일만 고정이 없어 설치 시점에 따라 두 PC가 어긋날 수 있었음
+#
+#   pillow는 components/panel_kit._triangle_icon이 PNG 세모 마커를 만들 때
+#   import하는데 선언이 빠져 있었음. 없으면 지도 전체가 st.map 폴백으로 떨어짐
+#
+# 환경 대조는 python Dashboard/tools/env_check.py 로 확인할 것
+
+streamlit==1.45.1
+pandas==2.3.3
+plotly==6.9.0
+pydeck==0.9.3
+pillow==11.3.0
+pyshp==2.3.1
+
+# 사고 다발 구역 앵커 생성 (Input/scenario_pipeline/accident_cluster.py)
+scikit-learn==1.8.0
+
+# safe_db 읽기 전용 조회
+SQLAlchemy==2.0.52
+psycopg2-binary==2.9.12

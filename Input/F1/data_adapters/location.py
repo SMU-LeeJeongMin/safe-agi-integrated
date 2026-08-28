@@ -9,6 +9,34 @@ from datetime import datetime
 from .common import get_zip
 
 
+def _as_coord(v):
+    """좌표 1개를 float 로. 결측(None/문자열/NaN)이면 None."""
+    if v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if f != f else f          # NaN → None
+
+
+def _as_alt(v):
+    """고도를 float 로. 결측이면 None.
+
+    고도 0 은 결측으로 보지 않고 그대로 통과시킨다 — payload 에 해안 산
+    (변산반도·달마산·금산 등)이 실존해 진짜 저고도가 나올 수 있음.
+    이 취급은 [UNRESOLVED] 이며 아이나비 실측 수신 후 박사님 협의 사항.
+    test_missing_representation.py 가 현행 동작을 고정하고 있다.
+    """
+    if v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if f != f else f
+
+
 def load_session_gps(z, session_json_path):
     """세션 location JSON(전체 경로 또는 부분문자열) → [(datetime, lat, lon, alt)]."""
     for n in z.namelist():
@@ -20,12 +48,17 @@ def load_session_gps(z, session_json_path):
             for item in j:
                 if not isinstance(item, dict):
                     continue
-                lat = item.get("latitude"); lon = item.get("longitude")
+                # 결측은 None 뿐 아니라 문자열 "null"/""/"nan" 으로도 도착한다
+                # (JSON·CSV 직렬화 경유). 종전에는 None 만 검사한 뒤 곧바로
+                # float() 를 호출해 문자열 결측에서 ValueError 로 죽었고, 세션
+                # 하나 때문에 파이프라인 전체가 중단됐다. 해당 샘플만 버린다.
+                lat = _as_coord(item.get("latitude"))
+                lon = _as_coord(item.get("longitude"))
                 if lat is None or lon is None:
                     continue
                 ts = item.get("start_time")
                 dt = datetime.fromtimestamp(ts / 1000) if ts else None
-                out.append((dt, float(lat), float(lon), item.get("altitude")))
+                out.append((dt, lat, lon, _as_alt(item.get("altitude"))))
             out.sort(key=lambda x: (x[0] is None, x[0] or datetime.min))
             return out
     return []
@@ -75,7 +108,83 @@ REST_POI_PRIORITY = {
 _SAFETY_CODES = set(REST_POI_PRIORITY.keys())
 
 
-def load_shelters(mountain_name=None):
+# 마지막 `load_shelters` 호출이 **무엇에서** 읽었는지. 등급을 말할 때 쓴다.
+# ⚠️ 함수가 조용히 폴백하면 호출자는 청계산 shapefile 을 북한산이라고 믿는다.
+#    그 사고를 11차에 사고점(accident_points)에서 한 번 겪었다.
+SHELTER_SOURCE = {"origin": "PENDING:load_shelters 미호출", "grade": "PENDING",
+                  "count": 0, "path": None}
+
+
+def _shelter_dirs(data_dir=None):
+    """`shelter_poi.json` 을 찾을 곳. 앞에서부터 처음 있는 것을 쓴다."""
+    if data_dir:
+        return [data_dir]
+    env = os.environ.get("SAFE_ANCHOR_DIR")
+    if env:
+        return [env]
+    # 명시가 없으면 **공용 data 만** 본다. data_bukhan/data_cheonggye 를 훑어
+    # 먼저 걸리는 것을 쓰면 '다른 산의 쉼터' 가 조용히 들어온다.
+    return [os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)))), "scenario_pipeline", "data")]
+
+
+def load_shelters_db(mountain_name=None, data_dir=None):
+    """`build_shelter_poi.py` 가 만든 DB 실측 쉼터 POI. 없으면 None.
+
+    반환 형식은 shapefile 판과 **동일**하다 — 호출자를 고치지 않는다.
+    """
+    for d in _shelter_dirs(data_dir):
+        p = os.path.join(d, "shelter_poi.json")
+        if not os.path.exists(p):
+            continue
+        with open(p, encoding="utf-8") as f:
+            payload = json.load(f)
+        pts = payload.get("points") or []
+        built_for = str(payload.get("mountain") or "")
+        # ── 프레임 검사 ──────────────────────────────────────
+        # 파일이 있다는 것과 **그 산의** 쉼터라는 것은 다르다.
+        if mountain_name and built_for and mountain_name not in built_for                 and built_for not in mountain_name:
+            SHELTER_SOURCE.update(
+                origin=(f"PLACEHOLDER:shelter_poi.json 은 {built_for!r} 로 만들어졌는데 "
+                        f"{mountain_name!r} 를 요청했다 — 쓰지 않는다"),
+                grade="PLACEHOLDER", count=0, path=p)
+            return None
+        rows = [(q.get("name", ""), q.get("cate_cd", ""),
+                 float(q["lon"]), float(q["lat"]), q.get("mountain", ""))
+                for q in pts
+                if mountain_name is None or not q.get("mountain")
+                or mountain_name in str(q.get("mountain"))]
+        if not rows:
+            continue
+        SHELTER_SOURCE.update(origin=str(payload.get("anchor_origin") or ""),
+                              grade=str(payload.get("grade") or "PLACEHOLDER"),
+                              count=len(rows), path=p)
+        return rows
+    return None
+
+
+def load_shelters(mountain_name=None, data_dir=None):
+    """
+    안전쉼터+응급시설 반환. [(name, cate_cd, lon, lat, mntn)].
+
+    ① `build_shelter_poi.py` 가 만든 **DB 실측** `shelter_poi.json` 이 있으면 그것.
+    ② 없으면 종전 경로인 03 POI shapefile (청계산 판본).
+
+    어느 쪽을 썼는지는 `SHELTER_SOURCE` 에 남는다. **조용히 폴백하지 않는다.**
+    """
+    db = load_shelters_db(mountain_name, data_dir)
+    if db is not None:
+        return db
+    rows = _load_shelters_shapefile(mountain_name)
+    SHELTER_SOURCE.update(
+        origin=("OUTCOME_PROXY:03 POI shapefile (청계산 판본) — DB 실측 "
+                "shelter_poi.json 이 없어 폴백했다. build_shelter_poi.py 를 "
+                "실행하면 대상 산의 실측 쉼터로 바뀐다"),
+        grade="OUTCOME_PROXY", count=len(rows), path="shapefile")
+    return rows
+
+
+def _load_shelters_shapefile(mountain_name=None):
     """
     03 POI shapefile에서 안전쉼터+응급시설 반환.
     [(name, cate_cd, lon, lat, mntn)]. mountain_name 지정 시 필터.

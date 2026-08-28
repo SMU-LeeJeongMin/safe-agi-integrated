@@ -1,0 +1,130 @@
+[
+ {
+  "session_id": "917b927c0dba82312410310a2f7b85e1",
+  "n_hr": 12946,
+  "lat": "37.4280",
+  "lon": "126.9680",
+  "nearest_mtn": "관악산",
+  "dist_m": "474"
+ },
+ {
+  "session_id": "41fb1beeabf6de5fc578e9012bec129b",
+  "n_hr": 12175,
+  "lat": "37.3415",
+  "lon": "127.1313",
+  "nearest_mtn": "광교산",
+  "dist_m": "5803"
+ },
+ {
+  "session_id": "e7b4bef1fc7b20645633f0b2a2c8b8c6",
+  "n_hr": 10350,
+  "lat": "37.2124",
+  "lon": "126.9912",
+  "nearest_mtn": "광교산",
+  "dist_m": "10150"
+ },
+ {
+  "session_id": "6a60d3b9e80b3c8b2473d9ac958082f2",
+  "n_hr": 7492,
+  "lat": "35.3239",
+  "lon": "127.7403",
+  "nearest_mtn": "지리산",
+  "dist_m": "320"
+ },
+ {
+  "session_id": "2785107c4fa44d862a29f7133bf28f78",
+  "n_hr": 6983,
+  "lat": "33.3757",
+  "lon": "126.5753",
+  "nearest_mtn": "한라산",
+  "dist_m": "409"
+ },
+ {
+  "session_id": "7fb782075cee1379c9c64d04765b7fbb",
+  "n_hr": 3130,
+  "lat": "37.2128",
+  "lon": "126.8922",
+  "nearest_mtn": "수리산",
+  "dist_m": "11021"
+ },
+ {
+  "session_id": "343292809f42996c8c86af7b7fe4740a",
+  "n_hr": 2263,
+  "lat": "37.1793",
+  "lon": "127.1522",
+  "nearest_mtn": "광교산",
+  "dist_m": "16683"
+ },
+ {
+  "session_id": "4092a99fcfda353c0df1c5bac91007b8",
+  "n_hr": 2082,
+  "lat": "35.5451",
+  "lon": "128.5240",
+  "nearest_mtn": "화왕산",
+  "dist_m": "86"
+ },
+ {
+  "session_id": "ab8bd1289a34c573bf5e0a298f11a0f2",
+  "n_hr": 2048,
+  "lat": "37.1800",
+  "lon": "127.1544",
+  "nearest_mtn": "광교산",
+  "dist_m": "16711"
+ },
+ {
+  "session_id": "4f0971d9a46267a157a29cd529aba5f4",
+  "n_hr": 2029,
+  "lat": "33.3708",
+  "lon": "126.5623",
+  "nearest_mtn": "한라산",
+  "dist_m": "429"
+ },
+ {
+  "session_id": "cabc4a7827e81d94b2cec14498844ffd",
+  "n_hr": 762,
+  "lat": "37.3741",
+  "lon": "126.9204",
+  "nearest_mtn": "수리산",
+  "dist_m": "144"
+ },
+ {
+  "session_id": "aa4c907e567e5ed75013be42bbde87ef",
+  "n_hr": 591,
+  "lat": "37.3515",
+  "lon": "127.0113",
+  "nearest_mtn": "광교산",
+  "dist_m": "442"
+ },
+ {
+  "session_id": "28267555fbaf63b060ca34085b6288b0",
+  "n_hr": 424,
+  "lat": "36.2657",
+  "lon": "129.3006",
+  "nearest_mtn": "내연산",
+  "dist_m": "204"
+ },
+ {
+  "session_id": "d4b17300ce304f1a795d4932e7a8cd0e",
+  "n_hr": 287,
+  "lat": "37.2096",
+  "lon": "127.1497",
+  "nearest_mtn": "광교산",
+  "dist_m": "13700"
+ },
+ {
+  "session_id": "ffd5f2c402687aac7d79e28671f4313c",
+  "n_hr": 272,
+  "lat": "37.5810",
+  "lon": "126.9896",
+  "nearest_mtn": "인왕산",
+  "dist_m": "2192"
+ },
+ {
+  "session_id": "048fd82c87b02ba0dc1fae499561f48e",
+  "n_hr": 251,
+  "lat": "37.4406",
+  "lon": "126.9733",
+  "nearest_mtn": "관악산",
+  "dist_m": "148"
+ }
+]

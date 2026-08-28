@@ -1,0 +1,913 @@
+<title>Input 파이프라인 가시화</title>
+<style>
+:root{--surface:#fcfcfb;--plane:#f9f9f7;--ink:#0b0b0b;--ink2:#52514e;
+ --muted:#898781;--grid:#e1e0d9;--axis:#c3c2b7;--brd:#e1e0d9;
+ --ev-EXPLICIT:#1c5cab;--ev-PROXY:#3987e5;--ev-WEAK_PROXY:#86b6ef;
+ --trail:#52514e;--track:#eb6834;--clu:#2a78d6;--hr:#2a78d6;--win:#e1e0d9;}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+ --surface:#1a1a19;--plane:#0d0d0d;--ink:#fff;--ink2:#c3c2b7;
+ --muted:#898781;--grid:#2c2c2a;--axis:#383835;--brd:#2c2c2a;
+ --ev-EXPLICIT:#b7d3f6;--ev-PROXY:#5598e7;--ev-WEAK_PROXY:#184f95;
+ --trail:#c3c2b7;--track:#d95926;--clu:#3987e5;--hr:#3987e5;--win:#2c2c2a;}}
+:root[data-theme="dark"]{
+ --surface:#1a1a19;--plane:#0d0d0d;--ink:#fff;--ink2:#c3c2b7;
+ --muted:#898781;--grid:#2c2c2a;--axis:#383835;--brd:#2c2c2a;
+ --ev-EXPLICIT:#b7d3f6;--ev-PROXY:#5598e7;--ev-WEAK_PROXY:#184f95;
+ --trail:#c3c2b7;--track:#d95926;--clu:#3987e5;--hr:#3987e5;--win:#2c2c2a;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--plane);color:var(--ink);
+ font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans KR",sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:28px 20px 64px}
+h1{font-size:26px;margin:0 0 4px}
+h2{font-size:19px;margin:40px 0 6px;padding-top:20px;border-top:1px solid var(--brd)}
+p{margin:8px 0}.sub{color:var(--ink2);margin:0 0 20px}
+.fig{background:var(--surface);border:1px solid var(--brd);border-radius:10px;
+ padding:14px;margin:14px 0;overflow-x:auto}
+.fig svg{display:block;width:100%;height:auto;min-width:520px}
+/* align-items 기본값 stretch 를 쓰면 짧은 그림 상자가 긴 쪽에 맞춰 늘어나
+   아래에 빈 공간이 생긴다. 내용 높이로 둔다. */
+.row{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}
+/* svg 의 min-width 를 상속하면 좁은 상자에서 그림이 잘린다(overflow-x 로
+   숨는다) — 나란히 놓는 그림은 상자 폭에 맞춘다. */
+.row>.fig{flex:1 1 380px;min-width:0}
+.row .fig svg{min-width:0;max-height:480px;margin:0 auto}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0 0;padding:0;list-style:none;
+ font-size:13px;color:var(--ink2)}
+.legend li{display:flex;align-items:center;gap:7px}
+.sw{width:12px;height:12px;border-radius:50%;flex:none}
+.sw.sq{border-radius:2px}
+.note{font-size:13px;color:var(--ink2);margin-top:10px}
+.warn{border-left:3px solid #d03b3b;padding-left:12px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;margin:12px 0}
+th,td{border-bottom:1px solid var(--brd);padding:7px 9px;text-align:left}
+th{color:var(--ink2);font-weight:600}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+code{background:var(--plane);border:1px solid var(--brd);border-radius:4px;padding:1px 5px;
+ font-size:12.5px}
+/* SVG */
+.trail{fill:none;stroke:var(--trail);stroke-width:2;stroke-dasharray:5 4;opacity:.75}
+.track{fill:none;stroke:var(--track);stroke-width:2}
+.poi{stroke:var(--surface);stroke-width:2}
+.ev-EXPLICIT{fill:var(--ev-EXPLICIT)}.ev-PROXY{fill:var(--ev-PROXY)}
+.ev-WEAK_PROXY{fill:var(--ev-WEAK_PROXY)}
+.clu{fill:var(--clu);fill-opacity:.55;stroke:var(--surface);stroke-width:1.2}
+.scale line{stroke:var(--axis);stroke-width:1.5}
+.scale text{fill:var(--muted);font-size:11px}
+.grid{stroke:var(--grid);stroke-width:1}
+.ax{fill:var(--muted);font-size:11px}.ax-t{fill:var(--ink2);font-size:12px}
+.hr{fill:none;stroke:var(--hr);stroke-width:2}
+.hrpt{fill:var(--hr);stroke:var(--surface);stroke-width:2}
+.winbox{fill:var(--win);fill-opacity:.55;stroke:var(--axis);stroke-width:1}
+.band{stroke:var(--surface);stroke-width:1}
+.lin-box{fill:none;stroke:var(--axis);stroke-width:1.5}
+.lin-t{fill:var(--ink);font-size:13.5px;font-weight:600}
+.lin-l{fill:var(--ink2);font-size:12.5px}
+.lin-g{fill:var(--ink);font-size:12.5px;font-family:ui-monospace,monospace}
+.lin-cap{fill:var(--ink2);font-size:12.5px}
+.lin-arrow{stroke:var(--axis);stroke-width:1.5;fill:none;
+ marker-end:url(#a)}
+.empty{color:var(--muted);font-size:13.5px}
+circle:focus,rect:focus{outline:2px solid var(--ink);outline-offset:1px}
+</style>
+<svg width="0" height="0" style="position:absolute"><defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="currentColor" style="fill:var(--axis)"/></marker></defs></svg>
+<div class="wrap">
+<h1>Input 파이프라인 가시화</h1>
+<p class="sub">정박점 세트 <code>data</code> · 그림은 정박점 파일에서 생성된다 — <code>viz_pipeline.py</code></p>
+<p class="note warn">⚠️ <strong>이 그림은 폴백 정박점을 포함한다</strong> — <code>age_risk</code>, <code>descent_ref</code>. 발표에 쓸 그림은 정박점 실파일이 있는 환경에서 다시 생성해야 한다.</p>
+<h2>그림 1 — 정박점은 실좌표 위에 있다</h2>
+<p>왼쪽은 대상 산 프레임(위험 POI·지정로·예시 세션 궤적), 오른쪽은 전국 사고 클러스터다. <strong>축척이 달라 한 장에 겹치지 않는다.</strong></p>
+<div class="row">
+<div class="fig"><svg viewBox="0 0 620 420" role="img" aria-label="정박점 지도 — 위험 POI 55점과 지정로">
+<polyline class="trail" points="171.0,354.2 171.1,353.7 171.3,353.3 171.4,352.8 171.4,352.4 171.4,351.8 171.4,352.3 171.4,351.8 172.3,349.4 171.4,352.3 171.9,352.4 172.4,352.5 172.9,352.6 173.3,352.6 173.7,352.4 171.6,349.1 173.9,352.3 174.3,352.1 174.5,351.1 173.8,343.0 174.3,343.0 174.8,342.9 175.2,342.8 175.6,342.5 175.8,342.0 176.1,341.0 174.5,351.1 176.5,351.1 176.1,341.0 176.6,339.6 176.5,351.1 177.0,351.1 177.8,351.1 178.4,351.1 178.8,351.1 179.3,351.1 179.7,350.9 179.9,350.5 180.0,350.0 176.6,339.6 177.1,338.1 177.9,336.3 178.1,335.8 178.3,335.3 178.3,334.8 178.5,334.4 179.0,334.5 179.4,334.7 179.8,334.9 180.4,335.4 181.0,336.0 179.7,346.1 179.2,346.5 178.8,346.8 178.3,347.1 178.0,347.4 178.3,347.8 178.9,347.9 179.5,348.0 179.9,348.3 180.0,349.5 208.4,391.6 209.0,391.9 209.5,392.1 209.6,392.5 209.7,393.0 209.8,393.4 210.2,393.8 210.6,394.0 211.1,394.0 211.5,393.9 212.0,393.7 212.3,393.5 212.6,393.1 212.9,392.7 213.4,392.4 213.8,392.2 236.2,321.0 236.5,320.5 236.6,320.0 236.7,319.6 236.7,319.1 237.2,318.7 237.6,318.2 237.9,317.9 238.1,317.4 238.2,317.0 238.3,316.5 238.6,316.3 239.2,316.2 239.7,316.2 240.2,316.2 240.6,315.9 240.6,315.2 240.6,314.1 241.0,313.8 241.5,313.7 241.9,313.4 242.1,312.8 242.1,312.2 242.5,311.6 243.0,311.3 243.6,311.2 244.0,310.9 244.3,310.3 244.5,309.8 244.7,309.5 245.0,309.0 245.2,308.6 245.4,308.1 245.4,307.6 245.1,307.2 244.9,306.8 245.4,306.2 245.9,305.9 246.3,305.6 246.7,305.1 246.9,304.6 247.1,304.1 247.2,303.7 247.6,303.4 248.0,303.5 248.5,303.5 249.0,303.4 249.4,303.3 249.8,303.0 250.1,302.5 250.2,302.0 250.3,301.4 250.5,300.8 250.6,300.3 250.7,299.7 250.8,299.3 250.9,298.7 250.9,298.1 250.9,297.6 250.8,297.0 250.8,295.0 250.7,295.7 250.7,296.3 250.8,297.0 171.6,349.1 172.3,349.4 200.0,336.5 200.5,336.2 201.2,335.6 202.3,334.9 235.8,332.2 235.2,331.2 235.0,330.6 234.8,329.9 234.8,329.3 234.9,328.9 235.3,328.5 235.7,328.2 236.1,327.9 236.3,327.5 236.6,327.1 236.7,326.7 236.8,326.1 236.7,325.6 236.8,325.0 235.8,332.2 236.0,332.9 236.2,333.5 236.3,334.6 236.4,335.1 236.5,335.6 236.7,336.0 236.8,336.5 236.2,321.0 236.2,321.6 236.4,322.2 236.6,322.6 236.7,323.1 236.8,323.6 236.9,324.2 236.8,324.7 236.9,336.7 237.1,337.1 237.1,337.6 237.3,338.0 237.5,338.5 237.7,339.1 238.0,339.5 238.2,340.0 238.2,340.5 238.3,340.9 238.5,341.4 238.5,341.9 238.4,342.3 238.5,342.8 238.6,343.3 238.8,343.8 239.0,344.4 238.5,373.4 238.7,373.9 238.8,374.3 239.0,374.7 239.2,375.1 239.2,375.6 238.5,373.4 238.1,372.9 237.9,372.6 237.7,372.0 237.7,371.6 237.6,371.2 237.6,370.7 237.8,370.3 238.0,369.9 238.2,369.5 238.2,369.1 238.3,368.5 238.4,367.9 238.5,367.3 238.6,366.8 238.6,366.3 238.6,365.8 239.0,344.7 239.1,345.2 239.1,345.9 239.2,346.4 239.2,346.8 239.3,347.5 239.3,347.9 239.4,348.6 239.4,349.1 239.5,349.5 239.5,349.9 239.6,350.5 239.9,351.0 240.2,351.5 240.4,351.9 240.6,352.3 240.8,352.7 241.0,353.2 241.2,353.6 241.4,354.2 241.5,354.7 241.7,355.1 241.8,355.6 241.9,356.1 241.9,356.6 241.9,357.1 241.8,357.6 241.6,358.1 241.3,358.5 241.1,358.8 240.9,359.4 240.9,359.9 240.9,360.5 238.6,365.5 238.8,364.9 239.0,364.4 239.4,364.0 239.8,363.5 240.2,362.9 240.4,362.4 240.6,361.9 240.7,361.5 240.8,361.0 179.5,338.0 179.5,338.5 179.4,338.9 179.4,339.4 179.5,339.9 179.5,340.5 179.4,341.0 179.5,341.5 179.6,342.0 179.8,342.7 180.1,343.5 179.5,338.0 179.8,337.5 180.1,337.1 180.4,336.6 180.8,336.3 179.7,346.1 179.9,345.6 180.1,345.2 180.2,344.8 180.1,344.3 180.1,343.9 180.1,343.5 179.7,346.1 180.2,346.5 180.8,346.7 181.2,346.7 181.9,346.7 179.7,346.1 180.2,346.1 180.6,346.1 181.1,345.9 181.6,345.7 182.1,345.5 181.9,346.7 182.3,347.0 182.5,347.4 182.8,347.8 183.1,348.2 183.2,348.6 183.4,349.1 183.4,349.5 183.5,350.0 183.7,350.4 184.3,350.4 184.7,350.4 185.1,350.2 185.6,350.1 186.1,350.1 186.6,350.0 187.1,350.0 187.6,350.1 182.1,345.5 182.5,345.2 182.9,345.0 183.4,344.7 183.8,344.4 184.1,344.1 184.4,343.7 184.6,343.2 184.9,342.8 185.2,342.4 185.5,342.1 186.0,342.1 186.4,342.3 186.8,342.6 187.2,342.9 187.6,343.4 187.9,343.7 188.3,343.9 187.7,350.1 188.1,350.3 188.5,350.6 188.9,350.8 189.3,351.2 189.7,351.4 190.2,351.6 190.9,351.7 191.4,351.9 191.9,352.1 192.2,352.3 192.6,352.6 193.0,352.8 193.5,352.7 193.9,352.5 194.3,352.2 194.6,351.8 188.3,343.9 188.9,343.9 189.3,343.8 189.7,343.7 190.2,343.4 190.7,343.2 191.3,343.1 191.7,343.0 192.2,342.8 192.8,342.4 193.3,342.0 193.7,341.6 194.1,341.3 194.4,341.0 194.8,340.7 195.2,340.3 195.7,339.9 196.0,339.6 196.2,339.2 196.4,338.7 196.7,338.2 196.9,337.8 197.2,337.4 197.6,337.1 198.1,337.0 198.6,336.9 199.1,336.9 199.6,336.7 200.0,336.5 194.9,351.6 195.4,351.6 195.9,351.7 196.3,352.1 196.6,352.6 196.7,353.0 196.8,353.5 196.9,354.0 195.0,361.2 195.1,361.7 195.1,362.1 195.0,361.2 196.4,360.2 195.1,362.4 195.5,362.7 196.0,362.9 196.5,363.0 197.0,363.2 197.6,363.2 196.2,356.3 196.3,355.9 196.4,355.3 196.9,354.2 196.2,356.3 196.5,356.6 196.7,357.1 196.6,357.7 196.4,358.4 196.4,360.2 196.4,358.4 197.6,363.2 198.0,363.2 198.5,363.2 199.0,363.2 199.4,363.0 199.9,363.1 200.4,363.1 200.9,363.1 201.4,363.1 201.9,363.2 202.5,363.4 202.2,380.9 202.2,381.3 202.1,382.0 202.1,382.6 202.2,383.3 202.2,383.8 202.4,384.3 202.6,384.7 202.8,385.2 202.8,385.6 202.8,386.2 202.8,386.6 202.9,387.0 203.1,387.4 203.4,387.9 202.4,364.5 202.8,364.9 203.3,365.3 203.7,365.6 204.0,365.9 204.3,366.2 204.2,366.7 204.0,367.2 203.7,367.6 203.4,368.0 203.2,368.5 203.1,368.9 202.8,369.2 202.5,369.4 202.5,370.0 202.6,370.6 202.5,371.1 202.5,371.3 202.4,371.9 202.4,372.4 202.5,372.9 202.2,380.9 202.1,380.2 201.9,379.7 201.8,379.2 201.7,378.7 201.6,378.1 201.6,377.5 201.7,377.1 202.1,376.7 202.2,376.1 202.3,375.7 202.4,375.2 202.5,374.6 202.6,374.0 202.7,373.5 202.5,372.9 202.3,334.9 203.1,333.9 203.6,333.4 204.0,332.8 204.3,332.3 202.5,363.4 202.7,364.5 202.7,364.0 202.7,363.4 203.4,388.3 203.4,388.8 203.5,389.4 203.8,389.9 204.0,390.4 204.4,390.8 204.7,391.1 205.1,391.5 205.6,391.7 206.1,391.9 204.3,332.3 205.6,332.2 205.6,331.4 205.7,331.0 205.9,330.6 206.3,330.1 207.1,329.2 206.4,391.9 206.8,391.9 207.5,391.9 208.0,391.8 208.4,391.6 213.9,392.1 214.5,392.0 214.9,391.9 215.3,391.6 215.8,391.3 216.1,391.0 216.3,390.6 216.6,390.1 216.9,389.7 217.2,389.4 217.5,389.0 217.9,388.6 218.3,388.2 218.6,387.8 219.0,387.5 219.6,387.3 219.9,386.9 220.0,386.1 220.1,385.6 220.3,385.1 220.4,384.6 220.5,384.2 220.7,383.6 221.0,383.0 221.1,382.6 221.3,382.2 221.4,381.7 221.7,381.2 221.9,380.9 222.2,380.5 222.5,380.2 222.9,379.8 223.2,379.3 223.5,378.8 223.8,378.5 224.3,378.3 224.7,378.3 225.2,378.4 225.7,378.5 226.2,378.6 226.7,378.5 227.1,378.2 227.4,377.9 227.7,377.7 228.2,377.6 228.8,377.7 229.3,377.6 229.7,377.4 230.0,377.1 230.5,376.8 231.1,376.8 231.6,377.1 232.0,377.6 232.3,378.0 232.9,378.5 233.4,378.4 234.0,378.4 234.5,378.3 235.0,378.2 235.5,377.9 235.9,377.6 236.2,377.1 236.6,376.7 236.8,376.4 237.2,376.1 237.8,376.1 238.3,376.0 238.7,375.8 239.2,375.6 207.1,329.2 207.5,328.8 207.8,328.4 208.2,328.1 208.6,328.0 209.0,327.9 209.4,327.8 210.2,327.8 211.7,329.0 212.0,328.4 212.3,327.9 213.0,327.3 213.7,326.9 214.0,326.3 214.3,325.8 214.5,325.2 214.7,324.7 214.8,324.3 214.9,323.7 214.8,323.1 214.8,322.7 214.8,322.2 214.8,321.7 214.8,321.0 214.9,320.4 215.2,320.0 215.5,319.7 216.0,319.4 216.6,319.2 217.0,318.9 217.4,318.6 217.8,318.3 218.3,317.9 218.6,317.6 219.0,317.4 219.4,317.0 219.8,316.4 220.1,316.0 220.3,315.5 220.7,315.1 221.1,314.8 221.5,314.5 221.9,314.3 222.3,314.1 223.0,313.9 223.6,313.7 224.1,313.5 224.5,313.3 224.9,313.1 225.3,312.9 225.9,312.3 226.3,312.0 226.7,311.7 227.2,311.4 227.7,311.2 228.2,311.2 228.7,311.1 229.4,311.1 230.6,311.1 231.2,311.1 231.7,311.1 232.2,311.0 232.6,310.9 233.0,310.7 233.5,310.3 233.9,310.1 234.5,310.0 235.3,310.0 235.9,310.0 236.3,309.9 236.9,309.4 237.8,308.7 238.3,308.4 238.6,308.1 239.1,307.5 239.7,306.9 240.0,306.6 240.3,306.2 240.8,305.6 241.0,305.2 240.9,296.8 240.9,297.3 240.8,297.8 240.8,298.3 240.7,298.9 240.6,299.4 240.5,299.9 240.2,300.3 240.1,300.7 239.9,301.3 239.7,301.8 239.8,302.2 240.2,302.7 240.7,303.2 241.1,303.7 241.2,304.2 241.2,304.6 250.8,295.0 251.3,295.0 251.8,295.1 252.4,295.1 252.8,294.9 253.6,294.7 254.1,294.9 254.6,295.0 255.1,294.9 255.9,294.6 256.3,294.4 256.8,294.2 257.2,294.0 257.8,293.8 258.4,293.5 258.8,293.4 259.2,293.3 259.7,293.2 260.3,293.2 260.9,293.2 261.2,292.9 261.6,292.6 261.9,292.2 262.2,291.9 262.4,291.5 262.6,291.1 262.8,290.6 263.0,290.1 263.3,289.7 263.5,289.3 263.8,288.9 264.4,288.4 264.8,288.2 265.2,288.1 265.9,287.3 266.4,286.7 266.6,286.1 266.9,285.7 267.1,285.4 267.4,284.9 267.7,284.5 268.1,284.3 268.5,284.2 268.9,283.9 269.4,283.5 269.6,283.2 269.9,282.8 270.2,282.4 270.5,282.0 270.9,281.7 271.4,281.6 272.0,281.6 272.5,281.8 273.1,281.9 273.6,281.9 274.1,281.9 274.7,281.8 275.5,281.7 276.2,281.7 276.8,281.6 277.7,281.4 278.5,281.1 278.9,280.8 279.3,280.6 280.1,280.6 280.8,280.5 281.3,280.3 282.1,279.9 240.9,296.8 241.4,296.7 241.8,296.5 242.2,296.2 242.6,295.7 243.0,295.4 243.4,295.3 243.9,295.2 244.4,295.1 244.8,294.9 245.3,294.9 245.8,295.0 246.3,295.0 246.8,295.1 247.4,295.1 247.8,295.1 248.4,295.1 248.9,295.1 249.7,295.1 250.8,295.0"/>
+<polyline class="track" points="217.1,389.3 218.1,388.3 219.3,387.4 220.1,386.0 220.5,384.5 221.0,383.0 221.6,381.7 222.1,380.6 223.0,379.5 224.0,378.4 225.5,378.5 226.7,378.6 227.8,377.7 229.5,377.7 230.3,376.8 231.8,377.4 233.2,378.5 234.9,378.3 235.9,377.4 237.0,376.4 238.2,376.0 208.9,331.7 208.1,328.2 209.1,327.7 211.9,328.6 213.3,327.1 214.4,325.6 214.8,324.2 214.9,322.8 214.8,321.0 215.4,319.7 217.0,319.1 218.1,318.1 219.2,317.2 220.2,315.9 221.0,314.8 222.3,314.1 223.9,313.5 225.1,313.0 226.5,312.0 228.0,311.2 229.6,311.1 231.9,311.1 233.1,310.9 234.4,310.1"/>
+<circle class="poi ev-EXPLICIT" cx="449.0" cy="26.0" r="5.5" tabindex="0"><title>명시 · 미끄러운 암릉구간 (cliff)  37.68370, 127.00835</title></circle>
+<circle class="poi ev-EXPLICIT" cx="309.5" cy="268.7" r="5.5" tabindex="0"><title>명시 · 연화봉(문수봉) 직벽 (cliff)  37.63137, 126.97038</title></circle>
+<circle class="poi ev-EXPLICIT" cx="298.8" cy="272.1" r="5.5" tabindex="0"><title>명시 · 좁은 암릉협곡 지역 (cliff)  37.63065, 126.96748</title></circle>
+<circle class="poi ev-EXPLICIT" cx="211.2" cy="329.4" r="5.5" tabindex="0"><title>명시 · 추락 위험 (cliff)  37.61830, 126.94361</title></circle>
+<circle class="poi ev-EXPLICIT" cx="334.2" cy="127.1" r="5.5" tabindex="0"><title>명시 · 추락 위험 구간 (cliff)  37.66190, 126.97710</title></circle>
+<circle class="poi ev-EXPLICIT" cx="319.0" cy="109.2" r="5.5" tabindex="0"><title>명시 · 추락 주의 (cliff)  37.66576, 126.97296</title></circle>
+<circle class="poi ev-EXPLICIT" cx="321.3" cy="109.1" r="5.5" tabindex="0"><title>명시 · 추락 주의 (cliff)  37.66580, 126.97359</title></circle>
+<circle class="poi ev-EXPLICIT" cx="322.0" cy="108.7" r="5.5" tabindex="0"><title>명시 · 추락 주의 (cliff)  37.66587, 126.97379</title></circle>
+<circle class="poi ev-EXPLICIT" cx="233.5" cy="244.2" r="5.5" tabindex="0"><title>명시 · 추락위험 (cliff)  37.63667, 126.94969</title></circle>
+<circle class="poi ev-EXPLICIT" cx="283.7" cy="144.3" r="5.5" tabindex="0"><title>명시 · 추락위험 (cliff)  37.65819, 126.96336</title></circle>
+<circle class="poi ev-EXPLICIT" cx="304.8" cy="236.9" r="5.5" tabindex="0"><title>명시 · 추락위험 (cliff)  37.63825, 126.96909</title></circle>
+<circle class="poi ev-EXPLICIT" cx="261.5" cy="185.1" r="5.5" tabindex="0"><title>명시 · 추락주의 (cliff)  37.64941, 126.95731</title></circle>
+<circle class="poi ev-EXPLICIT" cx="262.5" cy="260.6" r="5.5" tabindex="0"><title>명시 · 추락주의 (cliff)  37.63313, 126.95757</title></circle>
+<circle class="poi ev-EXPLICIT" cx="264.9" cy="270.1" r="5.5" tabindex="0"><title>명시 · 추락주의 (cliff)  37.63108, 126.95822</title></circle>
+<circle class="poi ev-EXPLICIT" cx="265.1" cy="275.4" r="5.5" tabindex="0"><title>명시 · 추락주의 (cliff)  37.62994, 126.95828</title></circle>
+<circle class="poi ev-EXPLICIT" cx="265.2" cy="275.4" r="5.5" tabindex="0"><title>명시 · 추락주의 (cliff)  37.62993, 126.95832</title></circle>
+<circle class="poi ev-EXPLICIT" cx="268.2" cy="281.0" r="5.5" tabindex="0"><title>명시 · 추락주의 (cliff)  37.62873, 126.95915</title></circle>
+<circle class="poi ev-EXPLICIT" cx="278.2" cy="211.1" r="5.5" tabindex="0"><title>명시 · 추락주의 (cliff)  37.64379, 126.96187</title></circle>
+<circle class="poi ev-EXPLICIT" cx="278.3" cy="211.1" r="5.5" tabindex="0"><title>명시 · 추락주의 (cliff)  37.64380, 126.96188</title></circle>
+<circle class="poi ev-EXPLICIT" cx="285.4" cy="214.0" r="5.5" tabindex="0"><title>명시 · 추락주의 (cliff)  37.64317, 126.96382</title></circle>
+<circle class="poi ev-EXPLICIT" cx="291.6" cy="218.0" r="5.5" tabindex="0"><title>명시 · 추락주의 (cliff)  37.64232, 126.96551</title></circle>
+<circle class="poi ev-EXPLICIT" cx="327.7" cy="111.4" r="5.5" tabindex="0"><title>명시 · 추락주의 (cliff)  37.66529, 126.97532</title></circle>
+<circle class="poi ev-EXPLICIT" cx="243.9" cy="167.9" r="5.5" tabindex="0"><title>명시 · 낙석 주의 (rockfall)  37.65312, 126.95253</title></circle>
+<circle class="poi ev-EXPLICIT" cx="235.3" cy="180.8" r="5.5" tabindex="0"><title>명시 · 낙석 주의 (rockfall)  37.65033, 126.95017</title></circle>
+<circle class="poi ev-EXPLICIT" cx="239.9" cy="234.9" r="5.5" tabindex="0"><title>명시 · 낙석 주의 (rockfall)  37.63866, 126.95143</title></circle>
+<circle class="poi ev-EXPLICIT" cx="240.6" cy="235.5" r="5.5" tabindex="0"><title>명시 · 낙석 주의 (rockfall)  37.63854, 126.95162</title></circle>
+<circle class="poi ev-EXPLICIT" cx="253.6" cy="191.1" r="5.5" tabindex="0"><title>명시 · 낙석 주의 (rockfall)  37.64812, 126.95516</title></circle>
+<circle class="poi ev-EXPLICIT" cx="264.1" cy="164.3" r="5.5" tabindex="0"><title>명시 · 낙석 주의 (rockfall)  37.65389, 126.95802</title></circle>
+<circle class="poi ev-EXPLICIT" cx="264.6" cy="165.2" r="5.5" tabindex="0"><title>명시 · 낙석 주의 (rockfall)  37.65370, 126.95816</title></circle>
+<circle class="poi ev-EXPLICIT" cx="266.8" cy="164.9" r="5.5" tabindex="0"><title>명시 · 낙석 주의 (rockfall)  37.65375, 126.95874</title></circle>
+<circle class="poi ev-EXPLICIT" cx="291.0" cy="177.6" r="5.5" tabindex="0"><title>명시 · 낙석 주의 (rockfall)  37.65102, 126.96535</title></circle>
+<circle class="poi ev-EXPLICIT" cx="301.7" cy="268.5" r="5.5" tabindex="0"><title>명시 · 낙석 주의 (rockfall)  37.63142, 126.96826</title></circle>
+<circle class="poi ev-EXPLICIT" cx="302.6" cy="268.8" r="5.5" tabindex="0"><title>명시 · 낙석 주의 (rockfall)  37.63137, 126.96851</title></circle>
+<circle class="poi ev-EXPLICIT" cx="317.8" cy="110.0" r="5.5" tabindex="0"><title>명시 · 낙석 주의 (rockfall)  37.66560, 126.97265</title></circle>
+<circle class="poi ev-EXPLICIT" cx="313.2" cy="266.3" r="5.5" tabindex="0"><title>명시 · 문수봉 남쪽 마사토구간 (rockfall)  37.63190, 126.97137</title></circle>
+<circle class="poi ev-EXPLICIT" cx="229.3" cy="241.6" r="5.5" tabindex="0"><title>명시 · 계곡 안전사고 주의 (steep)  37.63721, 126.94854</title></circle>
+<circle class="poi ev-EXPLICIT" cx="249.6" cy="182.0" r="5.5" tabindex="0"><title>명시 · 사고위험지구 (steep)  37.65007, 126.95406</title></circle>
+<circle class="poi ev-EXPLICIT" cx="269.6" cy="188.6" r="5.5" tabindex="0"><title>명시 · 사고위험지구 (steep)  37.64866, 126.95950</title></circle>
+<circle class="poi ev-EXPLICIT" cx="339.9" cy="148.9" r="5.5" tabindex="0"><title>명시 · 사고위험지구 (steep)  37.65720, 126.97866</title></circle>
+<circle class="poi ev-EXPLICIT" cx="252.7" cy="267.9" r="5.5" tabindex="0"><title>명시 · 안전 유의 (steep)  37.63155, 126.95490</title></circle>
+<circle class="poi ev-EXPLICIT" cx="205.9" cy="332.1" r="5.5" tabindex="0"><title>명시 · 위험지역 (steep)  37.61771, 126.94217</title></circle>
+<circle class="poi ev-EXPLICIT" cx="234.6" cy="309.9" r="5.5" tabindex="0"><title>명시 · 위험지역 (steep)  37.62250, 126.95000</title></circle>
+<circle class="poi ev-EXPLICIT" cx="235.1" cy="310.0" r="5.5" tabindex="0"><title>명시 · 위험지역 (steep)  37.62248, 126.95013</title></circle>
+<circle class="poi ev-EXPLICIT" cx="240.9" cy="296.8" r="5.5" tabindex="0"><title>명시 · 위험지역 (steep)  37.62532, 126.95169</title></circle>
+<circle class="poi ev-EXPLICIT" cx="254.5" cy="294.7" r="5.5" tabindex="0"><title>명시 · 위험지역 (steep)  37.62577, 126.95540</title></circle>
+<circle class="poi ev-EXPLICIT" cx="256.1" cy="227.0" r="5.5" tabindex="0"><title>명시 · 위험지역 (steep)  37.64038, 126.95584</title></circle>
+<circle class="poi ev-EXPLICIT" cx="282.7" cy="279.7" r="5.5" tabindex="0"><title>명시 · 위험지역 (steep)  37.62902, 126.96308</title></circle>
+<circle class="poi ev-EXPLICIT" cx="290.8" cy="277.6" r="5.5" tabindex="0"><title>명시 · 위험지역 (steep)  37.62946, 126.96529</title></circle>
+<circle class="poi ev-EXPLICIT" cx="316.5" cy="264.6" r="5.5" tabindex="0"><title>명시 · 위험지역 (steep)  37.63227, 126.97227</title></circle>
+<circle class="poi ev-EXPLICIT" cx="331.5" cy="128.3" r="5.5" tabindex="0"><title>명시 · 위험지역 (steep)  37.66164, 126.97636</title></circle>
+<circle class="poi ev-EXPLICIT" cx="335.2" cy="270.2" r="5.5" tabindex="0"><title>명시 · 위험지역 (steep)  37.63105, 126.97736</title></circle>
+<circle class="poi ev-EXPLICIT" cx="351.5" cy="247.3" r="5.5" tabindex="0"><title>명시 · 겨울철 상습결빙구간 (ice)  37.63599, 126.98182</title></circle>
+<circle class="poi ev-EXPLICIT" cx="373.5" cy="256.2" r="5.5" tabindex="0"><title>명시 · 겨울철 상습결빙구간 (ice)  37.63407, 126.98780</title></circle>
+<circle class="poi ev-EXPLICIT" cx="374.9" cy="258.0" r="5.5" tabindex="0"><title>명시 · 겨울철 상습결빙구간 (ice)  37.63369, 126.98817</title></circle>
+<circle class="poi ev-EXPLICIT" cx="403.2" cy="235.9" r="5.5" tabindex="0"><title>명시 · 상습결빙구간 (ice)  37.63845, 126.99588</title></circle>
+<g class="scale"><line x1="16" y1="404" x2="36.8" y2="404"/><line x1="16" y1="400" x2="16" y2="408"/><line x1="36.8" y1="400" x2="36.8" y2="408"/><text x="26.4" y="396" text-anchor="middle">500 m</text></g>
+</svg><ul class="legend"><li><span class="sw" style="background:var(--ev-EXPLICIT)"></span>명시 55점</li><li><span class="sw sq" style="background:var(--trail)"></span>지정로</li><li><span class="sw sq" style="background:var(--track)"></span>세션 궤적</li></ul></div>
+<div class="fig"><svg viewBox="0 0 300 420" role="img" aria-label="전국 사고 클러스터 439개">
+<circle class="clu" cx="93.8" cy="68.1" r="2.2" tabindex="0"><title>북한산 · 밀도 0.00 · 심각도 0.67 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="93.3" cy="68.0" r="2.2" tabindex="0"><title>북한산 · 밀도 0.00 · 심각도 0.78 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="94.6" cy="64.9" r="2.2" tabindex="0"><title>북한산 · 밀도 0.00 · 심각도 0.81 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="199.9" cy="192.3" r="2.2" tabindex="0"><title>팔공산 · 밀도 0.00 · 심각도 0.67 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="97.8" cy="62.0" r="2.2" tabindex="0"><title>북한산 · 밀도 0.00 · 심각도 0.78 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="220.1" cy="106.6" r="2.2" tabindex="0"><title>태백산 · 밀도 0.00 · 심각도 0.64 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="93.7" cy="65.6" r="2.2" tabindex="0"><title>북한산 · 밀도 0.00 · 심각도 0.74 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="98.4" cy="59.7" r="2.2" tabindex="0"><title>북한산 · 밀도 0.00 · 심각도 0.58 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="169.5" cy="209.3" r="2.2" tabindex="0"><title>가야산 · 밀도 0.00 · 심각도 0.54 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="197.4" cy="192.3" r="2.2" tabindex="0"><title>팔공산 · 밀도 0.00 · 심각도 0.66 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="94.9" cy="65.5" r="2.2" tabindex="0"><title>북한산 · 밀도 0.00 · 심각도 0.92 · 실족추락 비 0.60</title></circle>
+<circle class="clu" cx="96.0" cy="65.7" r="2.2" tabindex="0"><title>북한산 · 밀도 0.00 · 심각도 0.62 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="187.9" cy="25.7" r="2.2" tabindex="0"><title>설악산 · 밀도 0.00 · 심각도 0.49 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="219.2" cy="107.8" r="2.2" tabindex="0"><title>태백산 · 밀도 0.00 · 심각도 0.83 · 실족추락 비 0.40</title></circle>
+<circle class="clu" cx="146.1" cy="203.5" r="2.2" tabindex="0"><title>덕유산 · 밀도 0.00 · 심각도 0.59 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="183.7" cy="28.5" r="2.2" tabindex="0"><title>설악산 · 밀도 0.00 · 심각도 0.59 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="191.6" cy="26.2" r="2.2" tabindex="0"><title>설악산 · 밀도 0.00 · 심각도 0.86 · 실족추락 비 0.60</title></circle>
+<circle class="clu" cx="139.5" cy="204.8" r="2.2" tabindex="0"><title>덕유산 · 밀도 0.00 · 심각도 0.66 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="189.5" cy="27.9" r="2.2" tabindex="0"><title>설악산 · 밀도 0.00 · 심각도 0.80 · 실족추락 비 0.30</title></circle>
+<circle class="clu" cx="140.3" cy="240.0" r="2.2" tabindex="0"><title>지리산 · 밀도 0.00 · 심각도 0.56 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="188.9" cy="27.3" r="2.2" tabindex="0"><title>설악산 · 밀도 0.00 · 심각도 0.66 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="190.2" cy="118.2" r="2.2" tabindex="0"><title>소백산 · 밀도 0.00 · 심각도 0.61 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="187.2" cy="27.6" r="2.2" tabindex="0"><title>설악산 · 밀도 0.00 · 심각도 0.69 · 실족추락 비 0.40</title></circle>
+<circle class="clu" cx="148.2" cy="142.5" r="2.2" tabindex="0"><title>속리산 · 밀도 0.00 · 심각도 0.79 · 실족추락 비 0.40</title></circle>
+<circle class="clu" cx="148.9" cy="147.4" r="2.2" tabindex="0"><title>속리산 · 밀도 0.00 · 심각도 0.78 · 실족추락 비 0.40</title></circle>
+<circle class="clu" cx="157.5" cy="141.9" r="2.2" tabindex="0"><title>속리산 · 밀도 0.00 · 심각도 0.69 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="78.7" cy="289.5" r="2.2" tabindex="0"><title>월출산 · 밀도 0.00 · 심각도 0.60 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="166.8" cy="124.3" r="2.2" tabindex="0"><title>월악산 · 밀도 0.00 · 심각도 0.56 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="176.3" cy="121.5" r="2.2" tabindex="0"><title>월악산 · 밀도 0.00 · 심각도 0.55 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="96.6" cy="266.4" r="2.2" tabindex="0"><title>무등산 · 밀도 0.00 · 심각도 0.46 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="138.9" cy="246.7" r="2.2" tabindex="0"><title>지리산 · 밀도 0.00 · 심각도 0.64 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="137.5" cy="244.9" r="2.2" tabindex="0"><title>지리산 · 밀도 0.00 · 심각도 0.45 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="144.1" cy="247.6" r="2.2" tabindex="0"><title>지리산 · 밀도 0.00 · 심각도 0.55 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="110.2" cy="167.2" r="2.2" tabindex="0"><title>계룡산 · 밀도 0.00 · 심각도 0.65 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="109.0" cy="165.4" r="2.2" tabindex="0"><title>계룡산 · 밀도 0.00 · 심각도 0.82 · 실족추락 비 0.40</title></circle>
+<circle class="clu" cx="96.2" cy="67.4" r="2.2" tabindex="0"><title>북한산 · 밀도 0.00 · 심각도 0.83 · 실족추락 비 0.60</title></circle>
+<circle class="clu" cx="187.9" cy="28.4" r="2.2" tabindex="0"><title>설악산 · 밀도 0.00 · 심각도 0.69 · 실족추락 비 0.30</title></circle>
+<circle class="clu" cx="142.1" cy="253.0" r="2.2" tabindex="0"><title>지리산 · 밀도 0.00 · 심각도 0.64 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="140.2" cy="245.2" r="2.2" tabindex="0"><title>지리산 · 밀도 0.00 · 심각도 0.66 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="96.0" cy="65.5" r="2.2" tabindex="0"><title>북한산 · 밀도 0.00 · 심각도 0.76 · 실족추락 비 0.30</title></circle>
+<circle class="clu" cx="164.4" cy="132.5" r="2.2" tabindex="0"><title>월악산 · 밀도 0.00 · 심각도 0.81 · 실족추락 비 0.40</title></circle>
+<circle class="clu" cx="146.1" cy="250.1" r="2.2" tabindex="0"><title>지리산 · 밀도 0.00 · 심각도 0.51 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="183.8" cy="25.8" r="2.2" tabindex="0"><title>설악산 · 밀도 0.00 · 심각도 0.64 · 실족추락 비 0.30</title></circle>
+<circle class="clu" cx="144.8" cy="244.8" r="2.2" tabindex="0"><title>지리산 · 밀도 0.00 · 심각도 0.52 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="189.3" cy="27.6" r="2.2" tabindex="0"><title>설악산 · 밀도 0.00 · 심각도 0.66 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="204.0" cy="192.6" r="2.2" tabindex="0"><title>팔공산 · 밀도 0.00 · 심각도 0.62 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="93.5" cy="68.3" r="2.2" tabindex="0"><title>북한산 · 밀도 0.00 · 심각도 0.88 · 실족추락 비 0.44</title></circle>
+<circle class="clu" cx="188.9" cy="27.4" r="2.2" tabindex="0"><title>설악산 · 밀도 0.00 · 심각도 0.73 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="163.7" cy="87.5" r="2.2" tabindex="0"><title>치악산 · 밀도 0.00 · 심각도 0.62 · 실족추락 비 0.38</title></circle>
+<circle class="clu" cx="163.6" cy="87.5" r="2.2" tabindex="0"><title>치악산 · 밀도 0.00 · 심각도 0.76 · 실족추락 비 0.25</title></circle>
+<circle class="clu" cx="203.9" cy="193.1" r="2.3" tabindex="0"><title>팔공산 · 밀도 0.03 · 심각도 0.65 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="130.4" cy="248.4" r="2.3" tabindex="0"><title>지리산 · 밀도 0.03 · 심각도 0.51 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="94.9" cy="261.6" r="2.3" tabindex="0"><title>무등산 · 밀도 0.03 · 심각도 0.62 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="143.8" cy="247.0" r="2.3" tabindex="0"><title>지리산 · 밀도 0.03 · 심각도 0.60 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="189.3" cy="31.9" r="2.3" tabindex="0"><title>설악산 · 밀도 0.03 · 심각도 0.59 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="208.3" cy="61.9" r="2.3" tabindex="0"><title>오대산 · 밀도 0.03 · 심각도 0.47 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="111.0" cy="166.4" r="2.3" tabindex="0"><title>계룡산 · 밀도 0.03 · 심각도 0.65 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="162.3" cy="90.4" r="2.3" tabindex="0"><title>치악산 · 밀도 0.03 · 심각도 0.65 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="95.9" cy="263.4" r="2.3" tabindex="0"><title>무등산 · 밀도 0.03 · 심각도 0.70 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="97.9" cy="63.3" r="2.3" tabindex="0"><title>북한산 · 밀도 0.03 · 심각도 0.87 · 실족추락 비 0.55</title></circle>
+<circle class="clu" cx="217.5" cy="106.8" r="2.3" tabindex="0"><title>태백산 · 밀도 0.03 · 심각도 0.75 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="165.7" cy="125.9" r="2.3" tabindex="0"><title>월악산 · 밀도 0.03 · 심각도 0.65 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="167.9" cy="208.3" r="2.3" tabindex="0"><title>가야산 · 밀도 0.03 · 심각도 0.59 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="98.6" cy="63.6" r="2.3" tabindex="0"><title>북한산 · 밀도 0.03 · 심각도 0.80 · 실족추락 비 0.55</title></circle>
+<circle class="clu" cx="161.5" cy="89.4" r="2.3" tabindex="0"><title>치악산 · 밀도 0.03 · 심각도 0.74 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="98.9" cy="61.0" r="2.3" tabindex="0"><title>북한산 · 밀도 0.03 · 심각도 0.62 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="162.4" cy="88.1" r="2.3" tabindex="0"><title>치악산 · 밀도 0.03 · 심각도 0.52 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="81.0" cy="289.0" r="2.3" tabindex="0"><title>월출산 · 밀도 0.03 · 심각도 0.59 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="175.3" cy="118.8" r="2.3" tabindex="0"><title>월악산 · 밀도 0.03 · 심각도 0.54 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="79.3" cy="291.9" r="2.3" tabindex="0"><title>월출산 · 밀도 0.03 · 심각도 0.47 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="188.4" cy="26.8" r="2.3" tabindex="0"><title>설악산 · 밀도 0.03 · 심각도 0.58 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="193.1" cy="25.2" r="2.3" tabindex="0"><title>설악산 · 밀도 0.03 · 심각도 0.52 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="189.8" cy="20.8" r="2.3" tabindex="0"><title>설악산 · 밀도 0.03 · 심각도 0.72 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="97.4" cy="60.1" r="2.3" tabindex="0"><title>북한산 · 밀도 0.03 · 심각도 0.72 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="191.4" cy="26.5" r="2.3" tabindex="0"><title>설악산 · 밀도 0.03 · 심각도 0.75 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="166.2" cy="211.5" r="2.3" tabindex="0"><title>가야산 · 밀도 0.03 · 심각도 0.65 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="186.0" cy="30.7" r="2.3" tabindex="0"><title>설악산 · 밀도 0.03 · 심각도 0.60 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="95.7" cy="65.3" r="2.3" tabindex="0"><title>북한산 · 밀도 0.03 · 심각도 0.87 · 실족추락 비 0.64</title></circle>
+<circle class="clu" cx="140.0" cy="243.1" r="2.3" tabindex="0"><title>지리산 · 밀도 0.03 · 심각도 0.44 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="183.4" cy="117.3" r="2.3" tabindex="0"><title>소백산 · 밀도 0.03 · 심각도 0.66 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="204.2" cy="194.5" r="2.3" tabindex="0"><title>팔공산 · 밀도 0.03 · 심각도 0.45 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="96.7" cy="261.5" r="2.3" tabindex="0"><title>무등산 · 밀도 0.03 · 심각도 0.71 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="96.9" cy="66.6" r="2.3" tabindex="0"><title>북한산 · 밀도 0.03 · 심각도 0.71 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="91.6" cy="233.1" r="2.3" tabindex="0"><title>내장산 · 밀도 0.03 · 심각도 0.52 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="187.8" cy="29.6" r="2.3" tabindex="0"><title>설악산 · 밀도 0.03 · 심각도 0.56 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="188.4" cy="32.0" r="2.3" tabindex="0"><title>설악산 · 밀도 0.03 · 심각도 0.59 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="110.9" cy="165.7" r="2.3" tabindex="0"><title>계룡산 · 밀도 0.03 · 심각도 0.70 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="137.4" cy="244.3" r="2.4" tabindex="0"><title>지리산 · 밀도 0.05 · 심각도 0.40 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="187.3" cy="28.1" r="2.4" tabindex="0"><title>설악산 · 밀도 0.05 · 심각도 0.73 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="169.1" cy="209.4" r="2.4" tabindex="0"><title>가야산 · 밀도 0.05 · 심각도 0.57 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="184.3" cy="21.1" r="2.4" tabindex="0"><title>설악산 · 밀도 0.05 · 심각도 0.71 · 실족추락 비 0.25</title></circle>
+<circle class="clu" cx="98.1" cy="59.6" r="2.4" tabindex="0"><title>북한산 · 밀도 0.05 · 심각도 0.66 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="93.2" cy="66.4" r="2.4" tabindex="0"><title>북한산 · 밀도 0.05 · 심각도 0.68 · 실족추락 비 0.25</title></circle>
+<circle class="clu" cx="97.2" cy="66.2" r="2.4" tabindex="0"><title>북한산 · 밀도 0.05 · 심각도 0.65 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="146.1" cy="204.2" r="2.4" tabindex="0"><title>덕유산 · 밀도 0.05 · 심각도 0.82 · 실족추락 비 0.58</title></circle>
+<circle class="clu" cx="140.1" cy="206.2" r="2.4" tabindex="0"><title>덕유산 · 밀도 0.05 · 심각도 0.57 · 실족추락 비 0.25</title></circle>
+<circle class="clu" cx="203.0" cy="193.0" r="2.4" tabindex="0"><title>팔공산 · 밀도 0.05 · 심각도 0.70 · 실족추락 비 0.25</title></circle>
+<circle class="clu" cx="144.8" cy="246.8" r="2.4" tabindex="0"><title>지리산 · 밀도 0.05 · 심각도 0.57 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="218.0" cy="108.6" r="2.4" tabindex="0"><title>태백산 · 밀도 0.05 · 심각도 0.60 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="216.9" cy="104.6" r="2.4" tabindex="0"><title>태백산 · 밀도 0.05 · 심각도 0.56 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="163.5" cy="87.7" r="2.4" tabindex="0"><title>치악산 · 밀도 0.05 · 심각도 0.59 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="94.2" cy="67.9" r="2.4" tabindex="0"><title>북한산 · 밀도 0.05 · 심각도 0.80 · 실족추락 비 0.50</title></circle>
+<circle class="clu" cx="94.9" cy="65.3" r="2.4" tabindex="0"><title>북한산 · 밀도 0.05 · 심각도 0.76 · 실족추락 비 0.42</title></circle>
+<circle class="clu" cx="140.7" cy="194.0" r="2.4" tabindex="0"><title>덕유산 · 밀도 0.05 · 심각도 0.47 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="96.3" cy="260.6" r="2.4" tabindex="0"><title>무등산 · 밀도 0.05 · 심각도 0.61 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="97.9" cy="61.3" r="2.4" tabindex="0"><title>북한산 · 밀도 0.05 · 심각도 0.78 · 실족추락 비 0.50</title></circle>
+<circle class="clu" cx="79.5" cy="289.1" r="2.4" tabindex="0"><title>월출산 · 밀도 0.05 · 심각도 0.62 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="200.6" cy="55.2" r="2.4" tabindex="0"><title>오대산 · 밀도 0.05 · 심각도 0.60 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="134.0" cy="247.6" r="2.4" tabindex="0"><title>지리산 · 밀도 0.05 · 심각도 0.76 · 실족추락 비 0.33</title></circle>
+<circle class="clu" cx="98.6" cy="61.6" r="2.4" tabindex="0"><title>북한산 · 밀도 0.05 · 심각도 0.64 · 실족추락 비 0.25</title></circle>
+<circle class="clu" cx="184.3" cy="118.6" r="2.4" tabindex="0"><title>소백산 · 밀도 0.05 · 심각도 0.65 · 실족추락 비 0.25</title></circle>
+<circle class="clu" cx="146.3" cy="203.2" r="2.5" tabindex="0"><title>덕유산 · 밀도 0.07 · 심각도 0.47 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="109.7" cy="165.6" r="2.5" tabindex="0"><title>계룡산 · 밀도 0.07 · 심각도 0.66 · 실족추락 비 0.23</title></circle>
+<circle class="clu" cx="96.7" cy="262.6" r="2.5" tabindex="0"><title>무등산 · 밀도 0.07 · 심각도 0.62 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="140.0" cy="213.6" r="2.5" tabindex="0"><title>덕유산 · 밀도 0.07 · 심각도 0.69 · 실족추락 비 0.38</title></circle>
+<circle class="clu" cx="142.9" cy="246.5" r="2.5" tabindex="0"><title>지리산 · 밀도 0.07 · 심각도 0.53 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="96.5" cy="262.2" r="2.5" tabindex="0"><title>무등산 · 밀도 0.07 · 심각도 0.82 · 실족추락 비 0.38</title></circle>
+<circle class="clu" cx="143.1" cy="246.8" r="2.5" tabindex="0"><title>지리산 · 밀도 0.07 · 심각도 0.65 · 실족추락 비 0.31</title></circle>
+<circle class="clu" cx="142.5" cy="211.7" r="2.5" tabindex="0"><title>덕유산 · 밀도 0.07 · 심각도 0.60 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="234.8" cy="165.2" r="2.5" tabindex="0"><title>주왕산 · 밀도 0.07 · 심각도 0.45 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="140.0" cy="242.5" r="2.5" tabindex="0"><title>지리산 · 밀도 0.07 · 심각도 0.42 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="204.5" cy="193.6" r="2.5" tabindex="0"><title>팔공산 · 밀도 0.07 · 심각도 0.73 · 실족추락 비 0.31</title></circle>
+<circle class="clu" cx="166.5" cy="211.5" r="2.5" tabindex="0"><title>가야산 · 밀도 0.07 · 심각도 0.70 · 실족추락 비 0.46</title></circle>
+<circle class="clu" cx="163.9" cy="130.9" r="2.5" tabindex="0"><title>월악산 · 밀도 0.07 · 심각도 0.69 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="94.5" cy="68.5" r="2.5" tabindex="0"><title>북한산 · 밀도 0.07 · 심각도 0.78 · 실족추락 비 0.54</title></circle>
+<circle class="clu" cx="93.8" cy="65.4" r="2.5" tabindex="0"><title>북한산 · 밀도 0.07 · 심각도 0.87 · 실족추락 비 0.54</title></circle>
+<circle class="clu" cx="179.7" cy="28.9" r="2.5" tabindex="0"><title>설악산 · 밀도 0.07 · 심각도 0.64 · 실족추락 비 0.23</title></circle>
+<circle class="clu" cx="95.1" cy="67.3" r="2.5" tabindex="0"><title>북한산 · 밀도 0.07 · 심각도 0.58 · 실족추락 비 0.23</title></circle>
+<circle class="clu" cx="94.0" cy="66.8" r="2.5" tabindex="0"><title>북한산 · 밀도 0.07 · 심각도 0.69 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="93.2" cy="65.5" r="2.5" tabindex="0"><title>북한산 · 밀도 0.07 · 심각도 0.81 · 실족추락 비 0.31</title></circle>
+<circle class="clu" cx="96.0" cy="261.0" r="2.5" tabindex="0"><title>무등산 · 밀도 0.07 · 심각도 0.78 · 실족추락 비 0.38</title></circle>
+<circle class="clu" cx="189.0" cy="122.4" r="2.5" tabindex="0"><title>소백산 · 밀도 0.07 · 심각도 0.50 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="97.1" cy="65.8" r="2.5" tabindex="0"><title>북한산 · 밀도 0.07 · 심각도 0.75 · 실족추락 비 0.38</title></circle>
+<circle class="clu" cx="193.7" cy="25.5" r="2.5" tabindex="0"><title>설악산 · 밀도 0.07 · 심각도 0.62 · 실족추락 비 0.23</title></circle>
+<circle class="clu" cx="195.3" cy="54.9" r="2.5" tabindex="0"><title>오대산 · 밀도 0.07 · 심각도 0.63 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="188.5" cy="119.0" r="2.5" tabindex="0"><title>소백산 · 밀도 0.07 · 심각도 0.52 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="98.5" cy="62.4" r="2.5" tabindex="0"><title>북한산 · 밀도 0.07 · 심각도 0.73 · 실족추락 비 0.31</title></circle>
+<circle class="clu" cx="93.4" cy="66.0" r="2.6" tabindex="0"><title>북한산 · 밀도 0.09 · 심각도 0.61 · 실족추락 비 0.14</title></circle>
+<circle class="clu" cx="110.7" cy="166.4" r="2.6" tabindex="0"><title>계룡산 · 밀도 0.09 · 심각도 0.63 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="99.2" cy="63.5" r="2.6" tabindex="0"><title>북한산 · 밀도 0.09 · 심각도 0.75 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="95.4" cy="262.1" r="2.6" tabindex="0"><title>무등산 · 밀도 0.09 · 심각도 0.69 · 실족추락 비 0.07</title></circle>
+<circle class="clu" cx="97.0" cy="262.3" r="2.6" tabindex="0"><title>무등산 · 밀도 0.09 · 심각도 0.74 · 실족추락 비 0.14</title></circle>
+<circle class="clu" cx="188.1" cy="29.6" r="2.6" tabindex="0"><title>설악산 · 밀도 0.09 · 심각도 0.53 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="94.7" cy="68.3" r="2.6" tabindex="0"><title>북한산 · 밀도 0.09 · 심각도 0.74 · 실족추락 비 0.43</title></circle>
+<circle class="clu" cx="110.4" cy="165.7" r="2.6" tabindex="0"><title>계룡산 · 밀도 0.09 · 심각도 0.57 · 실족추락 비 0.07</title></circle>
+<circle class="clu" cx="95.3" cy="64.5" r="2.6" tabindex="0"><title>북한산 · 밀도 0.09 · 심각도 0.89 · 실족추락 비 0.79</title></circle>
+<circle class="clu" cx="143.5" cy="202.2" r="2.6" tabindex="0"><title>덕유산 · 밀도 0.09 · 심각도 0.57 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="153.0" cy="133.1" r="2.6" tabindex="0"><title>속리산 · 밀도 0.09 · 심각도 0.68 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="96.2" cy="66.7" r="2.6" tabindex="0"><title>북한산 · 밀도 0.09 · 심각도 0.74 · 실족추락 비 0.43</title></circle>
+<circle class="clu" cx="203.0" cy="194.9" r="2.6" tabindex="0"><title>팔공산 · 밀도 0.09 · 심각도 0.45 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="142.7" cy="249.6" r="2.6" tabindex="0"><title>지리산 · 밀도 0.09 · 심각도 0.65 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="189.7" cy="23.0" r="2.6" tabindex="0"><title>설악산 · 밀도 0.09 · 심각도 0.71 · 실족추락 비 0.36</title></circle>
+<circle class="clu" cx="95.4" cy="262.3" r="2.7" tabindex="0"><title>무등산 · 밀도 0.11 · 심각도 0.62 · 실족추락 비 0.13</title></circle>
+<circle class="clu" cx="97.0" cy="262.8" r="2.7" tabindex="0"><title>무등산 · 밀도 0.11 · 심각도 0.60 · 실족추락 비 0.07</title></circle>
+<circle class="clu" cx="94.5" cy="66.0" r="2.7" tabindex="0"><title>북한산 · 밀도 0.11 · 심각도 0.83 · 실족추락 비 0.53</title></circle>
+<circle class="clu" cx="149.1" cy="153.9" r="2.7" tabindex="0"><title>속리산 · 밀도 0.11 · 심각도 0.61 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="189.2" cy="121.2" r="2.7" tabindex="0"><title>소백산 · 밀도 0.11 · 심각도 0.69 · 실족추락 비 0.07</title></circle>
+<circle class="clu" cx="189.2" cy="27.5" r="2.7" tabindex="0"><title>설악산 · 밀도 0.11 · 심각도 0.64 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="110.3" cy="166.4" r="2.7" tabindex="0"><title>계룡산 · 밀도 0.11 · 심각도 0.69 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="96.8" cy="62.9" r="2.7" tabindex="0"><title>북한산 · 밀도 0.11 · 심각도 0.72 · 실족추락 비 0.53</title></circle>
+<circle class="clu" cx="221.9" cy="105.2" r="2.7" tabindex="0"><title>태백산 · 밀도 0.11 · 심각도 0.47 · 실족추락 비 0.07</title></circle>
+<circle class="clu" cx="218.1" cy="103.6" r="2.7" tabindex="0"><title>태백산 · 밀도 0.11 · 심각도 0.63 · 실족추락 비 0.07</title></circle>
+<circle class="clu" cx="163.6" cy="92.3" r="2.7" tabindex="0"><title>치악산 · 밀도 0.11 · 심각도 0.66 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="98.7" cy="59.6" r="2.7" tabindex="0"><title>북한산 · 밀도 0.11 · 심각도 0.59 · 실족추락 비 0.13</title></circle>
+<circle class="clu" cx="206.3" cy="195.0" r="2.7" tabindex="0"><title>팔공산 · 밀도 0.11 · 심각도 0.73 · 실족추락 비 0.13</title></circle>
+<circle class="clu" cx="183.9" cy="25.5" r="2.7" tabindex="0"><title>설악산 · 밀도 0.11 · 심각도 0.68 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="204.0" cy="193.0" r="2.7" tabindex="0"><title>팔공산 · 밀도 0.11 · 심각도 0.63 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="187.2" cy="27.3" r="2.7" tabindex="0"><title>설악산 · 밀도 0.11 · 심각도 0.57 · 실족추락 비 0.07</title></circle>
+<circle class="clu" cx="141.6" cy="210.1" r="2.7" tabindex="0"><title>덕유산 · 밀도 0.11 · 심각도 0.71 · 실족추락 비 0.33</title></circle>
+<circle class="clu" cx="188.3" cy="32.3" r="2.7" tabindex="0"><title>설악산 · 밀도 0.11 · 심각도 0.69 · 실족추락 비 0.33</title></circle>
+<circle class="clu" cx="184.2" cy="28.8" r="2.7" tabindex="0"><title>설악산 · 밀도 0.11 · 심각도 0.67 · 실족추락 비 0.13</title></circle>
+<circle class="clu" cx="137.3" cy="241.6" r="2.7" tabindex="0"><title>지리산 · 밀도 0.11 · 심각도 0.42 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="144.1" cy="204.6" r="2.7" tabindex="0"><title>덕유산 · 밀도 0.11 · 심각도 0.69 · 실족추락 비 0.13</title></circle>
+<circle class="clu" cx="204.3" cy="193.0" r="2.8" tabindex="0"><title>팔공산 · 밀도 0.13 · 심각도 0.68 · 실족추락 비 0.12</title></circle>
+<circle class="clu" cx="208.4" cy="195.8" r="2.8" tabindex="0"><title>팔공산 · 밀도 0.13 · 심각도 0.77 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="96.5" cy="66.4" r="2.8" tabindex="0"><title>북한산 · 밀도 0.13 · 심각도 0.74 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="154.5" cy="149.6" r="2.8" tabindex="0"><title>속리산 · 밀도 0.13 · 심각도 0.67 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="96.8" cy="259.9" r="2.8" tabindex="0"><title>무등산 · 밀도 0.13 · 심각도 0.78 · 실족추락 비 0.12</title></circle>
+<circle class="clu" cx="130.0" cy="237.8" r="2.8" tabindex="0"><title>지리산 · 밀도 0.13 · 심각도 0.55 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="129.3" cy="247.8" r="2.8" tabindex="0"><title>지리산 · 밀도 0.13 · 심각도 0.61 · 실족추락 비 0.06</title></circle>
+<circle class="clu" cx="95.5" cy="67.3" r="2.8" tabindex="0"><title>북한산 · 밀도 0.13 · 심각도 0.68 · 실족추락 비 0.25</title></circle>
+<circle class="clu" cx="98.1" cy="62.6" r="2.8" tabindex="0"><title>북한산 · 밀도 0.13 · 심각도 0.77 · 실족추락 비 0.56</title></circle>
+<circle class="clu" cx="95.3" cy="67.2" r="2.8" tabindex="0"><title>북한산 · 밀도 0.13 · 심각도 0.85 · 실족추락 비 0.44</title></circle>
+<circle class="clu" cx="189.3" cy="28.4" r="2.8" tabindex="0"><title>설악산 · 밀도 0.13 · 심각도 0.65 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="65.4" cy="400.0" r="2.8" tabindex="0"><title>한라산 · 밀도 0.13 · 심각도 0.71 · 실족추락 비 0.06</title></circle>
+<circle class="clu" cx="138.3" cy="204.7" r="2.8" tabindex="0"><title>덕유산 · 밀도 0.13 · 심각도 0.60 · 실족추락 비 0.12</title></circle>
+<circle class="clu" cx="140.0" cy="212.0" r="2.9" tabindex="0"><title>덕유산 · 밀도 0.14 · 심각도 0.72 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="144.3" cy="205.4" r="2.9" tabindex="0"><title>덕유산 · 밀도 0.14 · 심각도 0.72 · 실족추락 비 0.29</title></circle>
+<circle class="clu" cx="191.8" cy="22.1" r="2.9" tabindex="0"><title>설악산 · 밀도 0.14 · 심각도 0.71 · 실족추락 비 0.35</title></circle>
+<circle class="clu" cx="96.9" cy="67.3" r="2.9" tabindex="0"><title>북한산 · 밀도 0.14 · 심각도 0.72 · 실족추락 비 0.24</title></circle>
+<circle class="clu" cx="95.6" cy="65.1" r="2.9" tabindex="0"><title>북한산 · 밀도 0.14 · 심각도 0.77 · 실족추락 비 0.29</title></circle>
+<circle class="clu" cx="65.2" cy="396.6" r="2.9" tabindex="0"><title>한라산 · 밀도 0.14 · 심각도 0.65 · 실족추락 비 0.06</title></circle>
+<circle class="clu" cx="94.7" cy="65.4" r="2.9" tabindex="0"><title>북한산 · 밀도 0.14 · 심각도 0.76 · 실족추락 비 0.24</title></circle>
+<circle class="clu" cx="113.0" cy="165.6" r="2.9" tabindex="0"><title>계룡산 · 밀도 0.14 · 심각도 0.59 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="165.7" cy="210.3" r="2.9" tabindex="0"><title>가야산 · 밀도 0.14 · 심각도 0.70 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="97.3" cy="65.6" r="2.9" tabindex="0"><title>북한산 · 밀도 0.14 · 심각도 0.84 · 실족추락 비 0.59</title></circle>
+<circle class="clu" cx="185.3" cy="28.9" r="2.9" tabindex="0"><title>설악산 · 밀도 0.14 · 심각도 0.65 · 실족추락 비 0.12</title></circle>
+<circle class="clu" cx="191.7" cy="120.9" r="2.9" tabindex="0"><title>소백산 · 밀도 0.14 · 심각도 0.60 · 실족추락 비 0.24</title></circle>
+<circle class="clu" cx="97.4" cy="63.8" r="3.0" tabindex="0"><title>북한산 · 밀도 0.16 · 심각도 0.72 · 실족추락 비 0.44</title></circle>
+<circle class="clu" cx="189.7" cy="117.4" r="3.0" tabindex="0"><title>소백산 · 밀도 0.16 · 심각도 0.50 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="186.8" cy="27.3" r="3.0" tabindex="0"><title>설악산 · 밀도 0.16 · 심각도 0.83 · 실족추락 비 0.50</title></circle>
+<circle class="clu" cx="183.7" cy="25.4" r="3.0" tabindex="0"><title>설악산 · 밀도 0.16 · 심각도 0.53 · 실족추락 비 0.11</title></circle>
+<circle class="clu" cx="96.5" cy="259.8" r="3.0" tabindex="0"><title>무등산 · 밀도 0.16 · 심각도 0.88 · 실족추락 비 0.50</title></circle>
+<circle class="clu" cx="190.0" cy="23.3" r="3.0" tabindex="0"><title>설악산 · 밀도 0.16 · 심각도 0.84 · 실족추락 비 0.11</title></circle>
+<circle class="clu" cx="191.7" cy="26.0" r="3.0" tabindex="0"><title>설악산 · 밀도 0.16 · 심각도 0.72 · 실족추락 비 0.33</title></circle>
+<circle class="clu" cx="188.5" cy="31.8" r="3.0" tabindex="0"><title>설악산 · 밀도 0.16 · 심각도 0.68 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="185.3" cy="26.5" r="3.0" tabindex="0"><title>설악산 · 밀도 0.16 · 심각도 0.58 · 실족추락 비 0.11</title></circle>
+<circle class="clu" cx="166.6" cy="132.6" r="3.0" tabindex="0"><title>월악산 · 밀도 0.16 · 심각도 0.64 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="186.1" cy="30.0" r="3.0" tabindex="0"><title>설악산 · 밀도 0.16 · 심각도 0.53 · 실족추락 비 0.11</title></circle>
+<circle class="clu" cx="94.2" cy="67.7" r="3.0" tabindex="0"><title>북한산 · 밀도 0.16 · 심각도 0.84 · 실족추락 비 0.61</title></circle>
+<circle class="clu" cx="204.2" cy="193.3" r="3.0" tabindex="0"><title>팔공산 · 밀도 0.16 · 심각도 0.64 · 실족추락 비 0.22</title></circle>
+<circle class="clu" cx="205.4" cy="60.9" r="3.0" tabindex="0"><title>오대산 · 밀도 0.16 · 심각도 0.62 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="93.8" cy="67.4" r="3.0" tabindex="0"><title>북한산 · 밀도 0.16 · 심각도 0.78 · 실족추락 비 0.28</title></circle>
+<circle class="clu" cx="94.8" cy="65.8" r="3.0" tabindex="0"><title>북한산 · 밀도 0.16 · 심각도 0.75 · 실족추락 비 0.33</title></circle>
+<circle class="clu" cx="232.2" cy="163.2" r="3.0" tabindex="0"><title>주왕산 · 밀도 0.16 · 심각도 0.65 · 실족추락 비 0.11</title></circle>
+<circle class="clu" cx="192.0" cy="22.1" r="3.0" tabindex="0"><title>설악산 · 밀도 0.16 · 심각도 0.51 · 실족추락 비 0.06</title></circle>
+<circle class="clu" cx="144.4" cy="248.0" r="3.0" tabindex="0"><title>지리산 · 밀도 0.16 · 심각도 0.54 · 실족추락 비 0.06</title></circle>
+<circle class="clu" cx="143.4" cy="247.0" r="3.0" tabindex="0"><title>지리산 · 밀도 0.16 · 심각도 0.57 · 실족추락 비 0.11</title></circle>
+<circle class="clu" cx="94.4" cy="261.2" r="3.0" tabindex="0"><title>무등산 · 밀도 0.16 · 심각도 0.58 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="115.3" cy="167.0" r="3.0" tabindex="0"><title>계룡산 · 밀도 0.16 · 심각도 0.68 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="144.3" cy="247.8" r="3.1" tabindex="0"><title>지리산 · 밀도 0.17 · 심각도 0.53 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="190.7" cy="24.7" r="3.1" tabindex="0"><title>설악산 · 밀도 0.17 · 심각도 0.56 · 실족추락 비 0.16</title></circle>
+<circle class="clu" cx="188.3" cy="25.8" r="3.1" tabindex="0"><title>설악산 · 밀도 0.17 · 심각도 0.70 · 실족추락 비 0.11</title></circle>
+<circle class="clu" cx="232.4" cy="163.0" r="3.1" tabindex="0"><title>주왕산 · 밀도 0.17 · 심각도 0.64 · 실족추락 비 0.05</title></circle>
+<circle class="clu" cx="97.2" cy="65.0" r="3.1" tabindex="0"><title>북한산 · 밀도 0.17 · 심각도 0.71 · 실족추락 비 0.26</title></circle>
+<circle class="clu" cx="130.3" cy="248.6" r="3.1" tabindex="0"><title>지리산 · 밀도 0.17 · 심각도 0.58 · 실족추락 비 0.16</title></circle>
+<circle class="clu" cx="162.7" cy="213.7" r="3.1" tabindex="0"><title>가야산 · 밀도 0.17 · 심각도 0.55 · 실족추락 비 0.16</title></circle>
+<circle class="clu" cx="188.0" cy="26.4" r="3.1" tabindex="0"><title>설악산 · 밀도 0.17 · 심각도 0.74 · 실족추락 비 0.37</title></circle>
+<circle class="clu" cx="157.7" cy="141.7" r="3.1" tabindex="0"><title>속리산 · 밀도 0.17 · 심각도 0.65 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="203.7" cy="53.4" r="3.1" tabindex="0"><title>오대산 · 밀도 0.17 · 심각도 0.58 · 실족추락 비 0.05</title></circle>
+<circle class="clu" cx="131.0" cy="237.2" r="3.1" tabindex="0"><title>지리산 · 밀도 0.17 · 심각도 0.53 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="188.2" cy="26.7" r="3.1" tabindex="0"><title>설악산 · 밀도 0.17 · 심각도 0.74 · 실족추락 비 0.26</title></circle>
+<circle class="clu" cx="94.8" cy="67.2" r="3.1" tabindex="0"><title>북한산 · 밀도 0.17 · 심각도 0.91 · 실족추락 비 0.68</title></circle>
+<circle class="clu" cx="112.3" cy="166.4" r="3.1" tabindex="0"><title>계룡산 · 밀도 0.17 · 심각도 0.63 · 실족추락 비 0.05</title></circle>
+<circle class="clu" cx="191.4" cy="26.3" r="3.1" tabindex="0"><title>설악산 · 밀도 0.17 · 심각도 0.73 · 실족추락 비 0.32</title></circle>
+<circle class="clu" cx="93.5" cy="68.5" r="3.1" tabindex="0"><title>북한산 · 밀도 0.17 · 심각도 0.75 · 실족추락 비 0.42</title></circle>
+<circle class="clu" cx="163.7" cy="87.4" r="3.1" tabindex="0"><title>치악산 · 밀도 0.17 · 심각도 0.65 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="220.2" cy="106.8" r="3.1" tabindex="0"><title>태백산 · 밀도 0.19 · 심각도 0.71 · 실족추락 비 0.30</title></circle>
+<circle class="clu" cx="146.1" cy="201.4" r="3.1" tabindex="0"><title>덕유산 · 밀도 0.19 · 심각도 0.61 · 실족추락 비 0.35</title></circle>
+<circle class="clu" cx="145.7" cy="249.5" r="3.1" tabindex="0"><title>지리산 · 밀도 0.19 · 심각도 0.58 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="190.1" cy="25.0" r="3.1" tabindex="0"><title>설악산 · 밀도 0.19 · 심각도 0.64 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="96.7" cy="64.7" r="3.1" tabindex="0"><title>북한산 · 밀도 0.19 · 심각도 0.83 · 실족추락 비 0.60</title></circle>
+<circle class="clu" cx="181.8" cy="29.2" r="3.1" tabindex="0"><title>설악산 · 밀도 0.19 · 심각도 0.49 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="218.3" cy="103.5" r="3.1" tabindex="0"><title>태백산 · 밀도 0.19 · 심각도 0.62 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="94.0" cy="68.2" r="3.1" tabindex="0"><title>북한산 · 밀도 0.19 · 심각도 0.69 · 실족추락 비 0.40</title></circle>
+<circle class="clu" cx="187.3" cy="31.8" r="3.2" tabindex="0"><title>설악산 · 밀도 0.20 · 심각도 0.63 · 실족추락 비 0.29</title></circle>
+<circle class="clu" cx="93.2" cy="67.4" r="3.2" tabindex="0"><title>북한산 · 밀도 0.20 · 심각도 0.78 · 실족추락 비 0.33</title></circle>
+<circle class="clu" cx="188.2" cy="28.4" r="3.2" tabindex="0"><title>설악산 · 밀도 0.20 · 심각도 0.69 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="128.7" cy="241.2" r="3.2" tabindex="0"><title>지리산 · 밀도 0.20 · 심각도 0.64 · 실족추락 비 0.29</title></circle>
+<circle class="clu" cx="202.6" cy="194.2" r="3.2" tabindex="0"><title>팔공산 · 밀도 0.20 · 심각도 0.47 · 실족추락 비 0.05</title></circle>
+<circle class="clu" cx="231.6" cy="164.2" r="3.2" tabindex="0"><title>주왕산 · 밀도 0.20 · 심각도 0.62 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="97.0" cy="262.1" r="3.2" tabindex="0"><title>무등산 · 밀도 0.20 · 심각도 0.81 · 실족추락 비 0.05</title></circle>
+<circle class="clu" cx="98.8" cy="60.1" r="3.2" tabindex="0"><title>북한산 · 밀도 0.20 · 심각도 0.65 · 실족추락 비 0.33</title></circle>
+<circle class="clu" cx="190.0" cy="27.9" r="3.2" tabindex="0"><title>설악산 · 밀도 0.20 · 심각도 0.81 · 실족추락 비 0.52</title></circle>
+<circle class="clu" cx="94.2" cy="68.1" r="3.2" tabindex="0"><title>북한산 · 밀도 0.20 · 심각도 0.75 · 실족추락 비 0.38</title></circle>
+<circle class="clu" cx="187.9" cy="32.4" r="3.2" tabindex="0"><title>설악산 · 밀도 0.20 · 심각도 0.70 · 실족추락 비 0.29</title></circle>
+<circle class="clu" cx="93.8" cy="64.9" r="3.2" tabindex="0"><title>북한산 · 밀도 0.20 · 심각도 0.66 · 실족추락 비 0.14</title></circle>
+<circle class="clu" cx="134.3" cy="252.7" r="3.2" tabindex="0"><title>지리산 · 밀도 0.20 · 심각도 0.44 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="184.7" cy="26.4" r="3.3" tabindex="0"><title>설악산 · 밀도 0.21 · 심각도 0.75 · 실족추락 비 0.32</title></circle>
+<circle class="clu" cx="189.4" cy="29.3" r="3.3" tabindex="0"><title>설악산 · 밀도 0.21 · 심각도 0.78 · 실족추락 비 0.23</title></circle>
+<circle class="clu" cx="144.0" cy="204.3" r="3.3" tabindex="0"><title>덕유산 · 밀도 0.21 · 심각도 0.64 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="98.3" cy="61.7" r="3.3" tabindex="0"><title>북한산 · 밀도 0.21 · 심각도 0.73 · 실족추락 비 0.23</title></circle>
+<circle class="clu" cx="73.4" cy="397.4" r="3.3" tabindex="0"><title>한라산 · 밀도 0.21 · 심각도 0.55 · 실족추락 비 0.05</title></circle>
+<circle class="clu" cx="112.1" cy="166.1" r="3.3" tabindex="0"><title>계룡산 · 밀도 0.21 · 심각도 0.62 · 실족추락 비 0.14</title></circle>
+<circle class="clu" cx="95.7" cy="64.7" r="3.3" tabindex="0"><title>북한산 · 밀도 0.21 · 심각도 0.75 · 실족추락 비 0.32</title></circle>
+<circle class="clu" cx="203.3" cy="193.0" r="3.3" tabindex="0"><title>팔공산 · 밀도 0.21 · 심각도 0.78 · 실족추락 비 0.41</title></circle>
+<circle class="clu" cx="150.9" cy="151.2" r="3.3" tabindex="0"><title>속리산 · 밀도 0.23 · 심각도 0.49 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="188.2" cy="120.3" r="3.3" tabindex="0"><title>소백산 · 밀도 0.23 · 심각도 0.54 · 실족추락 비 0.04</title></circle>
+<circle class="clu" cx="151.5" cy="149.8" r="3.3" tabindex="0"><title>속리산 · 밀도 0.23 · 심각도 0.54 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="135.8" cy="245.8" r="3.3" tabindex="0"><title>지리산 · 밀도 0.23 · 심각도 0.65 · 실족추락 비 0.22</title></circle>
+<circle class="clu" cx="93.0" cy="68.4" r="3.3" tabindex="0"><title>북한산 · 밀도 0.23 · 심각도 0.72 · 실족추락 비 0.26</title></circle>
+<circle class="clu" cx="169.2" cy="209.2" r="3.3" tabindex="0"><title>가야산 · 밀도 0.23 · 심각도 0.65 · 실족추락 비 0.26</title></circle>
+<circle class="clu" cx="220.1" cy="107.1" r="3.3" tabindex="0"><title>태백산 · 밀도 0.23 · 심각도 0.70 · 실족추락 비 0.39</title></circle>
+<circle class="clu" cx="181.3" cy="28.7" r="3.3" tabindex="0"><title>설악산 · 밀도 0.23 · 심각도 0.85 · 실족추락 비 0.43</title></circle>
+<circle class="clu" cx="94.0" cy="66.7" r="3.3" tabindex="0"><title>북한산 · 밀도 0.23 · 심각도 0.80 · 실족추락 비 0.35</title></circle>
+<circle class="clu" cx="183.8" cy="25.4" r="3.3" tabindex="0"><title>설악산 · 밀도 0.23 · 심각도 0.68 · 실족추락 비 0.26</title></circle>
+<circle class="clu" cx="98.9" cy="61.8" r="3.3" tabindex="0"><title>북한산 · 밀도 0.23 · 심각도 0.80 · 실족추락 비 0.43</title></circle>
+<circle class="clu" cx="143.6" cy="247.0" r="3.3" tabindex="0"><title>지리산 · 밀도 0.23 · 심각도 0.60 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="97.3" cy="262.2" r="3.4" tabindex="0"><title>무등산 · 밀도 0.24 · 심각도 0.77 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="183.0" cy="23.8" r="3.4" tabindex="0"><title>설악산 · 밀도 0.24 · 심각도 0.63 · 실족추락 비 0.29</title></circle>
+<circle class="clu" cx="189.7" cy="27.9" r="3.4" tabindex="0"><title>설악산 · 밀도 0.24 · 심각도 0.73 · 실족추락 비 0.04</title></circle>
+<circle class="clu" cx="203.2" cy="194.1" r="3.4" tabindex="0"><title>팔공산 · 밀도 0.24 · 심각도 0.50 · 실족추락 비 0.12</title></circle>
+<circle class="clu" cx="143.9" cy="246.1" r="3.4" tabindex="0"><title>지리산 · 밀도 0.24 · 심각도 0.68 · 실족추락 비 0.29</title></circle>
+<circle class="clu" cx="141.3" cy="206.5" r="3.4" tabindex="0"><title>덕유산 · 밀도 0.24 · 심각도 0.68 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="188.8" cy="32.4" r="3.4" tabindex="0"><title>설악산 · 밀도 0.25 · 심각도 0.56 · 실족추락 비 0.16</title></circle>
+<circle class="clu" cx="127.8" cy="253.0" r="3.4" tabindex="0"><title>지리산 · 밀도 0.25 · 심각도 0.65 · 실족추락 비 0.16</title></circle>
+<circle class="clu" cx="193.4" cy="120.5" r="3.4" tabindex="0"><title>소백산 · 밀도 0.25 · 심각도 0.53 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="138.4" cy="241.1" r="3.4" tabindex="0"><title>지리산 · 밀도 0.25 · 심각도 0.48 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="149.4" cy="150.1" r="3.4" tabindex="0"><title>속리산 · 밀도 0.25 · 심각도 0.53 · 실족추락 비 0.04</title></circle>
+<circle class="clu" cx="163.9" cy="87.2" r="3.5" tabindex="0"><title>치악산 · 밀도 0.26 · 심각도 0.62 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="140.7" cy="244.1" r="3.5" tabindex="0"><title>지리산 · 밀도 0.26 · 심각도 0.57 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="204.5" cy="50.2" r="3.5" tabindex="0"><title>오대산 · 밀도 0.26 · 심각도 0.55 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="191.8" cy="32.4" r="3.5" tabindex="0"><title>설악산 · 밀도 0.26 · 심각도 0.56 · 실족추락 비 0.12</title></circle>
+<circle class="clu" cx="133.7" cy="250.7" r="3.5" tabindex="0"><title>지리산 · 밀도 0.26 · 심각도 0.52 · 실족추락 비 0.08</title></circle>
+<circle class="clu" cx="73.1" cy="397.2" r="3.5" tabindex="0"><title>한라산 · 밀도 0.26 · 심각도 0.69 · 실족추락 비 0.04</title></circle>
+<circle class="clu" cx="94.9" cy="261.4" r="3.5" tabindex="0"><title>무등산 · 밀도 0.26 · 심각도 0.68 · 실족추락 비 0.31</title></circle>
+<circle class="clu" cx="96.5" cy="67.6" r="3.5" tabindex="0"><title>북한산 · 밀도 0.26 · 심각도 0.63 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="96.2" cy="66.3" r="3.5" tabindex="0"><title>북한산 · 밀도 0.26 · 심각도 0.69 · 실족추락 비 0.27</title></circle>
+<circle class="clu" cx="78.5" cy="289.7" r="3.5" tabindex="0"><title>월출산 · 밀도 0.27 · 심각도 0.58 · 실족추락 비 0.11</title></circle>
+<circle class="clu" cx="110.6" cy="165.7" r="3.5" tabindex="0"><title>계룡산 · 밀도 0.27 · 심각도 0.61 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="189.6" cy="29.1" r="3.5" tabindex="0"><title>설악산 · 밀도 0.27 · 심각도 0.69 · 실족추락 비 0.22</title></circle>
+<circle class="clu" cx="192.9" cy="25.3" r="3.5" tabindex="0"><title>설악산 · 밀도 0.27 · 심각도 0.54 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="189.0" cy="28.6" r="3.6" tabindex="0"><title>설악산 · 밀도 0.28 · 심각도 0.71 · 실족추락 비 0.25</title></circle>
+<circle class="clu" cx="138.3" cy="241.1" r="3.6" tabindex="0"><title>지리산 · 밀도 0.28 · 심각도 0.47 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="144.7" cy="201.0" r="3.6" tabindex="0"><title>덕유산 · 밀도 0.28 · 심각도 0.60 · 실족추락 비 0.14</title></circle>
+<circle class="clu" cx="139.5" cy="239.8" r="3.6" tabindex="0"><title>지리산 · 밀도 0.28 · 심각도 0.51 · 실족추락 비 0.11</title></circle>
+<circle class="clu" cx="163.9" cy="86.7" r="3.6" tabindex="0"><title>치악산 · 밀도 0.29 · 심각도 0.67 · 실족추락 비 0.24</title></circle>
+<circle class="clu" cx="95.5" cy="64.3" r="3.6" tabindex="0"><title>북한산 · 밀도 0.29 · 심각도 0.82 · 실족추락 비 0.28</title></circle>
+<circle class="clu" cx="144.3" cy="247.4" r="3.6" tabindex="0"><title>지리산 · 밀도 0.29 · 심각도 0.55 · 실족추락 비 0.03</title></circle>
+<circle class="clu" cx="95.4" cy="65.7" r="3.6" tabindex="0"><title>북한산 · 밀도 0.29 · 심각도 0.87 · 실족추락 비 0.59</title></circle>
+<circle class="clu" cx="95.2" cy="261.6" r="3.6" tabindex="0"><title>무등산 · 밀도 0.29 · 심각도 0.72 · 실족추락 비 0.31</title></circle>
+<circle class="clu" cx="169.9" cy="209.1" r="3.6" tabindex="0"><title>가야산 · 밀도 0.29 · 심각도 0.62 · 실족추락 비 0.14</title></circle>
+<circle class="clu" cx="169.1" cy="209.1" r="3.6" tabindex="0"><title>가야산 · 밀도 0.29 · 심각도 0.64 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="186.5" cy="29.8" r="3.7" tabindex="0"><title>설악산 · 밀도 0.30 · 심각도 0.62 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="155.0" cy="137.4" r="3.7" tabindex="0"><title>속리산 · 밀도 0.30 · 심각도 0.72 · 실족추락 비 0.40</title></circle>
+<circle class="clu" cx="185.8" cy="30.8" r="3.7" tabindex="0"><title>설악산 · 밀도 0.30 · 심각도 0.62 · 실족추락 비 0.07</title></circle>
+<circle class="clu" cx="143.2" cy="245.4" r="3.7" tabindex="0"><title>지리산 · 밀도 0.30 · 심각도 0.69 · 실족추락 비 0.23</title></circle>
+<circle class="clu" cx="206.0" cy="196.1" r="3.7" tabindex="0"><title>팔공산 · 밀도 0.30 · 심각도 0.54 · 실족추락 비 0.03</title></circle>
+<circle class="clu" cx="167.8" cy="207.6" r="3.7" tabindex="0"><title>가야산 · 밀도 0.30 · 심각도 0.67 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="200.6" cy="193.7" r="3.7" tabindex="0"><title>팔공산 · 밀도 0.30 · 심각도 0.50 · 실족추락 비 0.07</title></circle>
+<circle class="clu" cx="163.7" cy="87.7" r="3.7" tabindex="0"><title>치악산 · 밀도 0.30 · 심각도 0.62 · 실족추락 비 0.03</title></circle>
+<circle class="clu" cx="141.0" cy="244.5" r="3.7" tabindex="0"><title>지리산 · 밀도 0.30 · 심각도 0.54 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="95.1" cy="261.8" r="3.7" tabindex="0"><title>무등산 · 밀도 0.30 · 심각도 0.80 · 실족추락 비 0.37</title></circle>
+<circle class="clu" cx="94.5" cy="66.4" r="3.7" tabindex="0"><title>북한산 · 밀도 0.30 · 심각도 0.74 · 실족추락 비 0.30</title></circle>
+<circle class="clu" cx="96.7" cy="261.7" r="3.7" tabindex="0"><title>무등산 · 밀도 0.30 · 심각도 0.71 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="143.2" cy="245.6" r="3.7" tabindex="0"><title>지리산 · 밀도 0.31 · 심각도 0.69 · 실족추락 비 0.16</title></circle>
+<circle class="clu" cx="79.1" cy="289.4" r="3.7" tabindex="0"><title>월출산 · 밀도 0.31 · 심각도 0.61 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="204.7" cy="52.8" r="3.7" tabindex="0"><title>오대산 · 밀도 0.31 · 심각도 0.51 · 실족추락 비 0.03</title></circle>
+<circle class="clu" cx="150.0" cy="250.0" r="3.8" tabindex="0"><title>지리산 · 밀도 0.32 · 심각도 0.55 · 실족추락 비 0.16</title></circle>
+<circle class="clu" cx="203.2" cy="194.4" r="3.8" tabindex="0"><title>팔공산 · 밀도 0.32 · 심각도 0.48 · 실족추락 비 0.06</title></circle>
+<circle class="clu" cx="221.0" cy="106.2" r="3.8" tabindex="0"><title>태백산 · 밀도 0.32 · 심각도 0.53 · 실족추락 비 0.03</title></circle>
+<circle class="clu" cx="143.6" cy="246.3" r="3.8" tabindex="0"><title>지리산 · 밀도 0.32 · 심각도 0.59 · 실족추락 비 0.16</title></circle>
+<circle class="clu" cx="150.1" cy="151.3" r="3.8" tabindex="0"><title>속리산 · 밀도 0.32 · 심각도 0.51 · 실족추락 비 0.06</title></circle>
+<circle class="clu" cx="183.6" cy="20.0" r="3.8" tabindex="0"><title>설악산 · 밀도 0.32 · 심각도 0.51 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="96.4" cy="64.8" r="3.8" tabindex="0"><title>북한산 · 밀도 0.33 · 심각도 0.78 · 실족추락 비 0.30</title></circle>
+<circle class="clu" cx="207.2" cy="60.0" r="3.8" tabindex="0"><title>오대산 · 밀도 0.33 · 심각도 0.64 · 실족추락 비 0.06</title></circle>
+<circle class="clu" cx="188.8" cy="28.5" r="3.8" tabindex="0"><title>설악산 · 밀도 0.33 · 심각도 0.61 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="95.6" cy="65.9" r="3.8" tabindex="0"><title>북한산 · 밀도 0.33 · 심각도 0.71 · 실족추락 비 0.30</title></circle>
+<circle class="clu" cx="190.8" cy="119.4" r="3.9" tabindex="0"><title>소백산 · 밀도 0.33 · 심각도 0.59 · 실족추락 비 0.03</title></circle>
+<circle class="clu" cx="183.2" cy="23.7" r="3.9" tabindex="0"><title>설악산 · 밀도 0.33 · 심각도 0.58 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="191.8" cy="25.7" r="3.9" tabindex="0"><title>설악산 · 밀도 0.33 · 심각도 0.79 · 실족추락 비 0.24</title></circle>
+<circle class="clu" cx="188.0" cy="121.7" r="3.9" tabindex="0"><title>소백산 · 밀도 0.33 · 심각도 0.51 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="94.2" cy="68.3" r="3.9" tabindex="0"><title>북한산 · 밀도 0.34 · 심각도 0.76 · 실족추락 비 0.37</title></circle>
+<circle class="clu" cx="191.8" cy="25.4" r="3.9" tabindex="0"><title>설악산 · 밀도 0.34 · 심각도 0.73 · 실족추락 비 0.26</title></circle>
+<circle class="clu" cx="191.3" cy="24.9" r="4.0" tabindex="0"><title>설악산 · 밀도 0.35 · 심각도 0.57 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="190.0" cy="26.9" r="4.0" tabindex="0"><title>설악산 · 밀도 0.35 · 심각도 0.57 · 실족추락 비 0.03</title></circle>
+<circle class="clu" cx="203.4" cy="53.8" r="4.0" tabindex="0"><title>오대산 · 밀도 0.35 · 심각도 0.70 · 실족추락 비 0.33</title></circle>
+<circle class="clu" cx="109.8" cy="166.5" r="4.0" tabindex="0"><title>계룡산 · 밀도 0.35 · 심각도 0.66 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="143.4" cy="245.6" r="4.0" tabindex="0"><title>지리산 · 밀도 0.35 · 심각도 0.53 · 실족추락 비 0.11</title></circle>
+<circle class="clu" cx="216.8" cy="106.5" r="4.0" tabindex="0"><title>태백산 · 밀도 0.36 · 심각도 0.62 · 실족추락 비 0.11</title></circle>
+<circle class="clu" cx="145.4" cy="204.7" r="4.0" tabindex="0"><title>덕유산 · 밀도 0.36 · 심각도 0.63 · 실족추락 비 0.22</title></circle>
+<circle class="clu" cx="138.8" cy="240.9" r="4.0" tabindex="0"><title>지리산 · 밀도 0.36 · 심각도 0.44 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="204.0" cy="193.8" r="4.0" tabindex="0"><title>팔공산 · 밀도 0.36 · 심각도 0.62 · 실족추락 비 0.16</title></circle>
+<circle class="clu" cx="217.6" cy="107.7" r="4.0" tabindex="0"><title>태백산 · 밀도 0.36 · 심각도 0.71 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="146.2" cy="203.1" r="4.0" tabindex="0"><title>덕유산 · 밀도 0.37 · 심각도 0.54 · 실족추락 비 0.16</title></circle>
+<circle class="clu" cx="163.9" cy="86.3" r="4.0" tabindex="0"><title>치악산 · 밀도 0.37 · 심각도 0.64 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="206.8" cy="194.9" r="4.0" tabindex="0"><title>팔공산 · 밀도 0.37 · 심각도 0.59 · 실족추락 비 0.13</title></circle>
+<circle class="clu" cx="186.7" cy="21.6" r="4.1" tabindex="0"><title>설악산 · 밀도 0.37 · 심각도 0.55 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="189.0" cy="30.4" r="4.1" tabindex="0"><title>설악산 · 밀도 0.37 · 심각도 0.68 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="186.8" cy="29.8" r="4.1" tabindex="0"><title>설악산 · 밀도 0.37 · 심각도 0.68 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="96.7" cy="262.1" r="4.1" tabindex="0"><title>무등산 · 밀도 0.37 · 심각도 0.82 · 실족추락 비 0.26</title></circle>
+<circle class="clu" cx="193.9" cy="23.4" r="4.1" tabindex="0"><title>설악산 · 밀도 0.39 · 심각도 0.73 · 실족추락 비 0.34</title></circle>
+<circle class="clu" cx="188.8" cy="25.6" r="4.1" tabindex="0"><title>설악산 · 밀도 0.39 · 심각도 0.75 · 실족추락 비 0.34</title></circle>
+<circle class="clu" cx="204.1" cy="192.8" r="4.1" tabindex="0"><title>팔공산 · 밀도 0.39 · 심각도 0.64 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="144.2" cy="204.8" r="4.2" tabindex="0"><title>덕유산 · 밀도 0.39 · 심각도 0.69 · 실족추락 비 0.07</title></circle>
+<circle class="clu" cx="188.5" cy="32.3" r="4.2" tabindex="0"><title>설악산 · 밀도 0.39 · 심각도 0.57 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="96.2" cy="65.0" r="4.2" tabindex="0"><title>북한산 · 밀도 0.40 · 심각도 0.75 · 실족추락 비 0.30</title></circle>
+<circle class="clu" cx="188.3" cy="29.6" r="4.2" tabindex="0"><title>설악산 · 밀도 0.41 · 심각도 0.51 · 실족추락 비 0.05</title></circle>
+<circle class="clu" cx="79.0" cy="289.7" r="4.2" tabindex="0"><title>월출산 · 밀도 0.41 · 심각도 0.71 · 실족추락 비 0.36</title></circle>
+<circle class="clu" cx="95.7" cy="260.8" r="4.3" tabindex="0"><title>무등산 · 밀도 0.41 · 심각도 0.77 · 실족추락 비 0.29</title></circle>
+<circle class="clu" cx="97.7" cy="261.9" r="4.3" tabindex="0"><title>무등산 · 밀도 0.42 · 심각도 0.75 · 실족추락 비 0.13</title></circle>
+<circle class="clu" cx="93.9" cy="67.7" r="4.3" tabindex="0"><title>북한산 · 밀도 0.42 · 심각도 0.76 · 실족추락 비 0.43</title></circle>
+<circle class="clu" cx="146.0" cy="201.8" r="4.3" tabindex="0"><title>덕유산 · 밀도 0.42 · 심각도 0.47 · 실족추락 비 0.07</title></circle>
+<circle class="clu" cx="96.5" cy="261.2" r="4.3" tabindex="0"><title>무등산 · 밀도 0.43 · 심각도 0.80 · 실족추락 비 0.17</title></circle>
+<circle class="clu" cx="190.4" cy="24.3" r="4.4" tabindex="0"><title>설악산 · 밀도 0.43 · 심각도 0.54 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="186.1" cy="29.7" r="4.4" tabindex="0"><title>설악산 · 밀도 0.44 · 심각도 0.65 · 실족추락 비 0.14</title></circle>
+<circle class="clu" cx="217.9" cy="108.4" r="4.4" tabindex="0"><title>태백산 · 밀도 0.44 · 심각도 0.71 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="94.4" cy="65.7" r="4.4" tabindex="0"><title>북한산 · 밀도 0.44 · 심각도 0.81 · 실족추락 비 0.40</title></circle>
+<circle class="clu" cx="187.3" cy="29.9" r="4.4" tabindex="0"><title>설악산 · 밀도 0.44 · 심각도 0.70 · 실족추락 비 0.30</title></circle>
+<circle class="clu" cx="142.2" cy="245.9" r="4.4" tabindex="0"><title>지리산 · 밀도 0.45 · 심각도 0.64 · 실족추락 비 0.14</title></circle>
+<circle class="clu" cx="130.5" cy="248.8" r="4.4" tabindex="0"><title>지리산 · 밀도 0.45 · 심각도 0.53 · 실족추락 비 0.12</title></circle>
+<circle class="clu" cx="187.8" cy="26.1" r="4.5" tabindex="0"><title>설악산 · 밀도 0.45 · 심각도 0.63 · 실족추락 비 0.12</title></circle>
+<circle class="clu" cx="140.0" cy="243.7" r="4.5" tabindex="0"><title>지리산 · 밀도 0.45 · 심각도 0.50 · 실족추락 비 0.02</title></circle>
+<circle class="clu" cx="187.5" cy="32.0" r="4.6" tabindex="0"><title>설악산 · 밀도 0.47 · 심각도 0.78 · 실족추락 비 0.45</title></circle>
+<circle class="clu" cx="93.1" cy="67.7" r="4.6" tabindex="0"><title>북한산 · 밀도 0.48 · 심각도 0.79 · 실족추락 비 0.45</title></circle>
+<circle class="clu" cx="92.6" cy="233.3" r="4.6" tabindex="0"><title>내장산 · 밀도 0.48 · 심각도 0.55 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="98.5" cy="61.3" r="4.6" tabindex="0"><title>북한산 · 밀도 0.48 · 심각도 0.63 · 실족추락 비 0.26</title></circle>
+<circle class="clu" cx="186.1" cy="30.3" r="4.6" tabindex="0"><title>설악산 · 밀도 0.49 · 심각도 0.62 · 실족추락 비 0.10</title></circle>
+<circle class="clu" cx="93.5" cy="68.1" r="4.7" tabindex="0"><title>북한산 · 밀도 0.49 · 심각도 0.83 · 실족추락 비 0.52</title></circle>
+<circle class="clu" cx="96.8" cy="67.9" r="4.7" tabindex="0"><title>북한산 · 밀도 0.50 · 심각도 0.67 · 실족추락 비 0.25</title></circle>
+<circle class="clu" cx="96.0" cy="260.5" r="4.7" tabindex="0"><title>무등산 · 밀도 0.50 · 심각도 0.73 · 실족추락 비 0.23</title></circle>
+<circle class="clu" cx="95.2" cy="65.1" r="4.8" tabindex="0"><title>북한산 · 밀도 0.52 · 심각도 0.77 · 실족추락 비 0.46</title></circle>
+<circle class="clu" cx="218.1" cy="108.4" r="4.9" tabindex="0"><title>태백산 · 밀도 0.53 · 심각도 0.74 · 실족추락 비 0.26</title></circle>
+<circle class="clu" cx="191.4" cy="25.9" r="4.9" tabindex="0"><title>설악산 · 밀도 0.53 · 심각도 0.66 · 실족추락 비 0.34</title></circle>
+<circle class="clu" cx="187.6" cy="28.2" r="4.9" tabindex="0"><title>설악산 · 밀도 0.53 · 심각도 0.72 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="133.6" cy="242.8" r="5.0" tabindex="0"><title>지리산 · 밀도 0.55 · 심각도 0.61 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="94.1" cy="66.2" r="5.0" tabindex="0"><title>북한산 · 밀도 0.55 · 심각도 0.80 · 실족추락 비 0.49</title></circle>
+<circle class="clu" cx="186.9" cy="27.9" r="5.0" tabindex="0"><title>설악산 · 밀도 0.57 · 심각도 0.69 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="95.3" cy="66.6" r="5.0" tabindex="0"><title>북한산 · 밀도 0.57 · 심각도 0.77 · 실족추락 비 0.49</title></circle>
+<circle class="clu" cx="142.3" cy="245.7" r="5.0" tabindex="0"><title>지리산 · 밀도 0.57 · 심각도 0.66 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="95.5" cy="67.0" r="5.1" tabindex="0"><title>북한산 · 밀도 0.57 · 심각도 0.78 · 실족추락 비 0.43</title></circle>
+<circle class="clu" cx="218.8" cy="107.8" r="5.1" tabindex="0"><title>태백산 · 밀도 0.58 · 심각도 0.72 · 실족추락 비 0.33</title></circle>
+<circle class="clu" cx="94.1" cy="67.5" r="5.1" tabindex="0"><title>북한산 · 밀도 0.58 · 심각도 0.81 · 실족추락 비 0.51</title></circle>
+<circle class="clu" cx="95.4" cy="261.9" r="5.1" tabindex="0"><title>무등산 · 밀도 0.58 · 심각도 0.71 · 실족추락 비 0.21</title></circle>
+<circle class="clu" cx="146.5" cy="203.2" r="5.1" tabindex="0"><title>덕유산 · 밀도 0.59 · 심각도 0.43 · 실족추락 비 0.00</title></circle>
+<circle class="clu" cx="140.9" cy="246.9" r="5.1" tabindex="0"><title>지리산 · 밀도 0.59 · 심각도 0.58 · 실족추락 비 0.06</title></circle>
+<circle class="clu" cx="93.9" cy="65.2" r="5.1" tabindex="0"><title>북한산 · 밀도 0.59 · 심각도 0.80 · 실족추락 비 0.51</title></circle>
+<circle class="clu" cx="97.7" cy="62.9" r="5.2" tabindex="0"><title>북한산 · 밀도 0.59 · 심각도 0.78 · 실족추락 비 0.43</title></circle>
+<circle class="clu" cx="187.1" cy="26.7" r="5.2" tabindex="0"><title>설악산 · 밀도 0.60 · 심각도 0.68 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="143.9" cy="247.3" r="5.3" tabindex="0"><title>지리산 · 밀도 0.61 · 심각도 0.55 · 실족추락 비 0.03</title></circle>
+<circle class="clu" cx="188.9" cy="30.7" r="5.3" tabindex="0"><title>설악산 · 밀도 0.62 · 심각도 0.61 · 실족추락 비 0.02</title></circle>
+<circle class="clu" cx="190.2" cy="23.8" r="5.3" tabindex="0"><title>설악산 · 밀도 0.63 · 심각도 0.72 · 실족추락 비 0.25</title></circle>
+<circle class="clu" cx="185.8" cy="26.5" r="5.4" tabindex="0"><title>설악산 · 밀도 0.65 · 심각도 0.66 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="95.7" cy="261.4" r="5.5" tabindex="0"><title>무등산 · 밀도 0.65 · 심각도 0.69 · 실족추락 비 0.19</title></circle>
+<circle class="clu" cx="189.5" cy="28.0" r="5.5" tabindex="0"><title>설악산 · 밀도 0.66 · 심각도 0.65 · 실족추락 비 0.23</title></circle>
+<circle class="clu" cx="190.8" cy="25.7" r="5.6" tabindex="0"><title>설악산 · 밀도 0.68 · 심각도 0.58 · 실족추락 비 0.12</title></circle>
+<circle class="clu" cx="218.2" cy="103.7" r="5.6" tabindex="0"><title>태백산 · 밀도 0.68 · 심각도 0.65 · 실족추락 비 0.26</title></circle>
+<circle class="clu" cx="96.1" cy="262.4" r="5.6" tabindex="0"><title>무등산 · 밀도 0.68 · 심각도 0.75 · 실족추락 비 0.16</title></circle>
+<circle class="clu" cx="189.2" cy="29.9" r="5.7" tabindex="0"><title>설악산 · 밀도 0.71 · 심각도 0.67 · 실족추락 비 0.09</title></circle>
+<circle class="clu" cx="145.0" cy="248.9" r="5.8" tabindex="0"><title>지리산 · 밀도 0.71 · 심각도 0.54 · 실족추락 비 0.04</title></circle>
+<circle class="clu" cx="94.3" cy="65.3" r="5.8" tabindex="0"><title>북한산 · 밀도 0.73 · 심각도 0.77 · 실족추락 비 0.36</title></circle>
+<circle class="clu" cx="188.6" cy="31.2" r="5.9" tabindex="0"><title>설악산 · 밀도 0.73 · 심각도 0.69 · 실족추락 비 0.12</title></circle>
+<circle class="clu" cx="186.3" cy="27.0" r="6.0" tabindex="0"><title>설악산 · 밀도 0.75 · 심각도 0.66 · 실족추락 비 0.22</title></circle>
+<circle class="clu" cx="190.1" cy="27.4" r="6.0" tabindex="0"><title>설악산 · 밀도 0.77 · 심각도 0.68 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="188.4" cy="28.4" r="6.4" tabindex="0"><title>설악산 · 밀도 0.83 · 심각도 0.70 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="95.9" cy="65.0" r="6.4" tabindex="0"><title>북한산 · 밀도 0.84 · 심각도 0.78 · 실족추락 비 0.44</title></circle>
+<circle class="clu" cx="206.6" cy="195.4" r="6.5" tabindex="0"><title>팔공산 · 밀도 0.85 · 심각도 0.68 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="189.2" cy="29.0" r="6.5" tabindex="0"><title>설악산 · 밀도 0.86 · 심각도 0.66 · 실족추락 비 0.16</title></circle>
+<circle class="clu" cx="96.5" cy="65.1" r="6.5" tabindex="0"><title>북한산 · 밀도 0.86 · 심각도 0.76 · 실족추락 비 0.37</title></circle>
+<circle class="clu" cx="94.5" cy="67.4" r="6.6" tabindex="0"><title>북한산 · 밀도 0.87 · 심각도 0.78 · 실족추락 비 0.46</title></circle>
+<circle class="clu" cx="137.6" cy="246.3" r="6.6" tabindex="0"><title>지리산 · 밀도 0.88 · 심각도 0.48 · 실족추락 비 0.07</title></circle>
+<circle class="clu" cx="143.6" cy="246.1" r="6.6" tabindex="0"><title>지리산 · 밀도 0.88 · 심각도 0.65 · 실족추락 비 0.18</title></circle>
+<circle class="clu" cx="93.7" cy="66.4" r="6.7" tabindex="0"><title>북한산 · 밀도 0.90 · 심각도 0.72 · 실족추락 비 0.35</title></circle>
+<circle class="clu" cx="97.0" cy="262.6" r="7.1" tabindex="0"><title>무등산 · 밀도 0.98 · 심각도 0.74 · 실족추락 비 0.20</title></circle>
+<circle class="clu" cx="99.0" cy="62.6" r="7.2" tabindex="0"><title>북한산 · 밀도 1.00 · 심각도 0.72 · 실족추락 비 0.38</title></circle>
+<circle class="clu" cx="189.7" cy="25.8" r="7.2" tabindex="0"><title>설악산 · 밀도 1.00 · 심각도 0.66 · 실족추락 비 0.15</title></circle>
+<circle class="clu" cx="190.9" cy="24.9" r="7.2" tabindex="0"><title>설악산 · 밀도 1.00 · 심각도 0.54 · 실족추락 비 0.14</title></circle>
+<circle class="clu" cx="98.2" cy="62.0" r="7.2" tabindex="0"><title>북한산 · 밀도 1.00 · 심각도 0.76 · 실족추락 비 0.36</title></circle>
+<circle class="clu" cx="96.4" cy="260.3" r="7.2" tabindex="0"><title>무등산 · 밀도 1.00 · 심각도 0.75 · 실족추락 비 0.28</title></circle>
+</svg><ul class="legend"><li><span class="sw" style="background:var(--clu)"></span>사고 클러스터 439개 · 원 크기 = 밀도</li></ul></div>
+</div>
+<table><thead><tr><th>정박점</th><th>등급</th><th>내용</th></tr></thead><tbody>
+<tr><td><code>accident</code></td><td>MEASURED — 실측</td><td>MEASURED:accident_points.json</td></tr>
+<tr><td><code>accident_cluster</code></td><td>MEASURED — 실측</td><td>MEASURED:소방청 산악사고 31,526행 → DBSCAN 439 클러스터 (density·severity·center_lat/lon·elev·slope 결합)</td></tr>
+<tr><td><code>age_risk</code></td><td>PLACEHOLDER — 근거없음(임시)</td><td>PLACEHOLDER:shape_from_meeting_note (사고데이터 연령대 비율 유도 대기)</td></tr>
+<tr><td><code>descent_ref</code></td><td>PLACEHOLDER — 근거없음(임시)</td><td>PLACEHOLDER:폴리라인 index 0 을 들머리로 가정 (trail_network.json 에 exit_dist_m 이 없다)</td></tr>
+<tr><td><code>hazard_poi</code></td><td>MEASURED — 실측</td><td>MEASURED:hazard_poi.json (55점 전량 EXPLICIT — cate_cd 실측 코드)</td></tr>
+<tr><td><code>trail</code></td><td>MEASURED — 실측</td><td>MEASURED:공식 GPX 북한산 최장 코스 #4 (10.00 km · 점 755)</td></tr>
+</tbody></table>
+<p class="note">증거 등급은 <strong>순서가 있다</strong>(명시 &gt; 추정 &gt; 약한추정)—그래서 색을 하나의 색조로 진하기만 바꿔 표현한다. 약한추정은 철조망·경계석처럼 <strong>위험 시설이 아닐 수도 있는</strong> 점이다.</p>
+<h2>그림 2 — 원천 테이블에서 시나리오 라벨까지</h2>
+<p>각 단계의 <strong>실제 행·컬럼 수</strong>를 붙였다. 맨 아래가 이 파이프라인의 핵심 장치다 — 근거가 없으면 그 컬럼을 내보내지 않는다.</p>
+<div class="fig"><svg viewBox="0 0 900 440" role="img" aria-label="원천 테이블에서 시나리오 라벨까지의 데이터 계보">
+<text class="lin-cap" x="20" y="26">외부 정박점 21건 (적재 9 · 기각 3) 이 ②~④ 의 기준값을 준다</text>
+<rect class="lin-box" x="20" y="96" width="190" height="168" rx="8"/>
+<text class="lin-t" x="34" y="122">① 원천 테이블</text>
+<text class="lin-l" x="34" y="146">safe_db 10종</text>
+<text class="lin-l" x="34" y="168">heart_rate_intervals</text>
+<text class="lin-l" x="34" y="190">spo2_intervals</text>
+<text class="lin-l" x="34" y="212">step_intervals</text>
+<text class="lin-l" x="34" y="234">activity_samples</text>
+<text class="lin-l" x="34" y="256">users · pois · trail_links</text>
+<path class="lin-arrow" d="M216 180.0 L246 180.0"/>
+<rect class="lin-box" x="256" y="96" width="190" height="168" rx="8"/>
+<text class="lin-t" x="270" y="122">② 1분 feature</text>
+<text class="lin-l" x="270" y="146">F1 규격 20컬럼</text>
+<text class="lin-l" x="270" y="168">hr_mean · hr_ratio_maxhr</text>
+<text class="lin-l" x="270" y="190">hr_z_personal · spo2_min</text>
+<text class="lin-l" x="270" y="212">steps · speed · 누적</text>
+<text class="lin-l" x="270" y="234">세션 21,417행 · 57컬럼</text>
+<path class="lin-arrow" d="M452 180.0 L482 180.0"/>
+<rect class="lin-box" x="492" y="96" width="190" height="168" rx="8"/>
+<text class="lin-t" x="506" y="122">③ 윈도우 집계</text>
+<text class="lin-l" x="506" y="146">1 · 3 · 5 · 10 · 13분</text>
+<text class="lin-l" x="506" y="168">mean/max/min/std/slope</text>
+<text class="lin-l" x="506" y="190">context 는 last</text>
+<text class="lin-l" x="506" y="212">대표값 = 윈도우 max</text>
+<path class="lin-arrow" d="M688 180.0 L718 180.0"/>
+<rect class="lin-box" x="728" y="96" width="190" height="168" rx="8"/>
+<text class="lin-t" x="742" y="122">④ 시나리오 라벨</text>
+<text class="lin-l" x="742" y="146">9종 시나리오</text>
+<text class="lin-l" x="742" y="168">학습 투입 9/9</text>
+<text class="lin-l" x="742" y="190">X 152 + y 51 = 203컬럼</text>
+<text class="lin-l" x="742" y="212">94,017행</text>
+<text class="lin-t" x="20" y="310">정박점 게이팅 — 근거가 없으면 그 컬럼을 내보내지 않는다</text>
+<text class="lin-g" x="20" y="336">trail_route</text>
+<text class="lin-l" x="170" y="336">remaining_dist_m · trail_difficulty · expected_descent_min · min_to_sunset …</text>
+<text class="lin-g" x="20" y="356">accident_cluster</text>
+<text class="lin-l" x="170" y="356">dist_to_accident_cluster_m · accident_cluster_density · accident_severity</text>
+<text class="lin-g" x="20" y="376">hazard_poi</text>
+<text class="lin-l" x="170" y="376">dist_to_hazard_m · approaching_flag</text>
+<text class="lin-g" x="20" y="396">elevation</text>
+<text class="lin-l" x="170" y="396">slope_deg · altitude_m</text>
+<text class="lin-g" x="20" y="416">user_fitness</text>
+<text class="lin-l" x="170" y="416">fitness_level · past_load</text>
+<text class="lin-g" x="20" y="436">trail</text>
+<text class="lin-l" x="170" y="436">off_trail_dist_m</text>
+</svg></div>
+<p class="note">학습셋 94,017행 × 203컬럼 (X 152 + y 51) · 학습 투입 9/9종</p>
+<h2>그림 3 — 윈도우 피처가 무엇인가</h2>
+<p>한 시점의 심박만 보면 위험이 안 보인다. <strong>구간</strong>을 봐야 보인다. 그래서 분 단위 신호 위를 윈도우가 지나가고, 윈도우마다 mean·max·min·std·기울기를 낸다. 대표값은 윈도우 안의 <strong>최댓값</strong>이다.</p>
+<p class="note">예시 세션 <code>175</code> · 아키타입 <code>on_trail</code> · 72세 F · 45분 · <strong>고른 기준: on_trail 중 등급 변화 최다</strong> — 등급이 변하지 않는 세션을 그리면 그림의 논지를 보여 줄 수 없어서 기준을 두고 골랐고, 그 기준을 여기 적는다</p>
+<div class="fig"><svg viewBox="0 0 900 440" role="img" aria-label="한 세션의 분 단위 심박과 그 위를 지나가는 윈도우">
+<line class="grid" x1="56" y1="234.0" x2="882" y2="234.0"/>
+<text class="ax" x="48" y="238.0" text-anchor="end">118</text>
+<line class="grid" x1="56" y1="181.5" x2="882" y2="181.5"/>
+<text class="ax" x="48" y="185.5" text-anchor="end">128</text>
+<line class="grid" x1="56" y1="129.0" x2="882" y2="129.0"/>
+<text class="ax" x="48" y="133.0" text-anchor="end">139</text>
+<line class="grid" x1="56" y1="76.5" x2="882" y2="76.5"/>
+<text class="ax" x="48" y="80.5" text-anchor="end">149</text>
+<line class="grid" x1="56" y1="24.0" x2="882" y2="24.0"/>
+<text class="ax" x="48" y="28.0" text-anchor="end">159</text>
+<text class="ax-t" x="48" y="16" text-anchor="end">bpm</text>
+<rect class="winbox" x="56.0" y="24" width="225.3" height="210"/>
+<rect class="winbox" x="187.4" y="24" width="225.3" height="210"/>
+<rect class="winbox" x="318.8" y="24" width="225.3" height="210"/>
+<rect class="winbox" x="450.2" y="24" width="225.3" height="210"/>
+<rect class="winbox" x="581.6" y="24" width="225.3" height="210"/>
+<text class="ax-t" x="882" y="16" text-anchor="end">윈도우 13분 (예시로 겹쳐 표시)</text>
+<polyline class="hr" points="56.0,192.7 74.8,203.0 93.5,213.5 112.3,203.2 131.1,187.2 149.9,186.5 168.6,187.5 187.4,198.2 206.2,188.1 225.0,201.9 243.7,186.5 262.5,209.9 281.3,192.8 300.0,208.9 318.8,207.3 337.6,173.5 356.4,187.0 375.1,181.8 393.9,183.0 412.7,195.4 431.5,203.1 450.2,95.2 469.0,136.6 487.8,128.4 506.5,91.5 525.3,139.3 544.1,144.0 562.9,165.5 581.6,203.3 600.4,186.2 619.2,195.8 638.0,192.4 656.7,183.4 675.5,175.8 694.3,191.2 713.0,185.6 731.8,193.1 750.6,170.1 769.4,211.8 788.1,177.8 806.9,181.8 825.7,148.8 844.5,115.7 863.2,91.1 882.0,44.5"/>
+<circle class="hrpt" cx="56.0" cy="192.7" r="4" tabindex="0"><title>0분 · 126.1 bpm · %HRmax 0.800 · hr_z 4.37</title></circle>
+<circle class="hrpt" cx="74.8" cy="203.0" r="4" tabindex="0"><title>1분 · 124.1 bpm · %HRmax 0.787 · hr_z 4.35</title></circle>
+<circle class="hrpt" cx="93.5" cy="213.5" r="4" tabindex="0"><title>2분 · 122.0 bpm · %HRmax 0.774 · hr_z 4.34</title></circle>
+<circle class="hrpt" cx="112.3" cy="203.2" r="4" tabindex="0"><title>3분 · 124.0 bpm · %HRmax 0.787 · hr_z 4.39</title></circle>
+<circle class="hrpt" cx="131.1" cy="187.2" r="4" tabindex="0"><title>4분 · 127.2 bpm · %HRmax 0.807 · hr_z 4.35</title></circle>
+<circle class="hrpt" cx="149.9" cy="186.5" r="4" tabindex="0"><title>5분 · 127.3 bpm · %HRmax 0.808 · hr_z 4.34</title></circle>
+<circle class="hrpt" cx="168.6" cy="187.5" r="4" tabindex="0"><title>6분 · 127.1 bpm · %HRmax 0.806 · hr_z 4.43</title></circle>
+<circle class="hrpt" cx="187.4" cy="198.2" r="4" tabindex="0"><title>7분 · 125.0 bpm · %HRmax 0.793 · hr_z 4.37</title></circle>
+<circle class="hrpt" cx="206.2" cy="188.1" r="4" tabindex="0"><title>8분 · 127.0 bpm · %HRmax 0.806 · hr_z 4.40</title></circle>
+<circle class="hrpt" cx="225.0" cy="201.9" r="4" tabindex="0"><title>9분 · 124.3 bpm · %HRmax 0.788 · hr_z 4.37</title></circle>
+<circle class="hrpt" cx="243.7" cy="186.5" r="4" tabindex="0"><title>10분 · 127.3 bpm · %HRmax 0.808 · hr_z 4.42</title></circle>
+<circle class="hrpt" cx="262.5" cy="209.9" r="4" tabindex="0"><title>11분 · 122.7 bpm · %HRmax 0.779 · hr_z 4.41</title></circle>
+<circle class="hrpt" cx="281.3" cy="192.8" r="4" tabindex="0"><title>12분 · 126.1 bpm · %HRmax 0.800 · hr_z 4.43</title></circle>
+<circle class="hrpt" cx="300.0" cy="208.9" r="4" tabindex="0"><title>13분 · 122.9 bpm · %HRmax 0.780 · hr_z 4.48</title></circle>
+<circle class="hrpt" cx="318.8" cy="207.3" r="4" tabindex="0"><title>14분 · 123.2 bpm · %HRmax 0.782 · hr_z 4.43</title></circle>
+<circle class="hrpt" cx="337.6" cy="173.5" r="4" tabindex="0"><title>15분 · 129.8 bpm · %HRmax 0.824 · hr_z 4.44</title></circle>
+<circle class="hrpt" cx="356.4" cy="187.0" r="4" tabindex="0"><title>16분 · 127.2 bpm · %HRmax 0.807 · hr_z 4.44</title></circle>
+<circle class="hrpt" cx="375.1" cy="181.8" r="4" tabindex="0"><title>17분 · 128.2 bpm · %HRmax 0.813 · hr_z 4.46</title></circle>
+<circle class="hrpt" cx="393.9" cy="183.0" r="4" tabindex="0"><title>18분 · 128.0 bpm · %HRmax 0.812 · hr_z 4.48</title></circle>
+<circle class="hrpt" cx="412.7" cy="195.4" r="4" tabindex="0"><title>19분 · 125.5 bpm · %HRmax 0.797 · hr_z 4.49</title></circle>
+<circle class="hrpt" cx="431.5" cy="203.1" r="4" tabindex="0"><title>20분 · 124.0 bpm · %HRmax 0.787 · hr_z 4.45</title></circle>
+<circle class="hrpt" cx="450.2" cy="95.2" r="4" tabindex="0"><title>21분 · 145.1 bpm · %HRmax 0.921 · hr_z 5.34</title></circle>
+<circle class="hrpt" cx="469.0" cy="136.6" r="4" tabindex="0"><title>22분 · 137.0 bpm · %HRmax 0.869 · hr_z 5.26</title></circle>
+<circle class="hrpt" cx="487.8" cy="128.4" r="4" tabindex="0"><title>23분 · 138.6 bpm · %HRmax 0.879 · hr_z 5.50</title></circle>
+<circle class="hrpt" cx="506.5" cy="91.5" r="4" tabindex="0"><title>24분 · 145.8 bpm · %HRmax 0.925 · hr_z 5.89</title></circle>
+<circle class="hrpt" cx="525.3" cy="139.3" r="4" tabindex="0"><title>25분 · 136.5 bpm · %HRmax 0.866 · hr_z 5.33</title></circle>
+<circle class="hrpt" cx="544.1" cy="144.0" r="4" tabindex="0"><title>26분 · 135.6 bpm · %HRmax 0.860 · hr_z 4.90</title></circle>
+<circle class="hrpt" cx="562.9" cy="165.5" r="4" tabindex="0"><title>27분 · 131.4 bpm · %HRmax 0.834 · hr_z 4.66</title></circle>
+<circle class="hrpt" cx="581.6" cy="203.3" r="4" tabindex="0"><title>28분 · 124.0 bpm · %HRmax 0.787 · hr_z 4.58</title></circle>
+<circle class="hrpt" cx="600.4" cy="186.2" r="4" tabindex="0"><title>29분 · 127.3 bpm · %HRmax 0.808 · hr_z 4.53</title></circle>
+<circle class="hrpt" cx="619.2" cy="195.8" r="4" tabindex="0"><title>30분 · 125.5 bpm · %HRmax 0.796 · hr_z 4.51</title></circle>
+<circle class="hrpt" cx="638.0" cy="192.4" r="4" tabindex="0"><title>31분 · 126.1 bpm · %HRmax 0.800 · hr_z 4.57</title></circle>
+<circle class="hrpt" cx="656.7" cy="183.4" r="4" tabindex="0"><title>32분 · 127.9 bpm · %HRmax 0.811 · hr_z 4.55</title></circle>
+<circle class="hrpt" cx="675.5" cy="175.8" r="4" tabindex="0"><title>33분 · 129.4 bpm · %HRmax 0.821 · hr_z 4.52</title></circle>
+<circle class="hrpt" cx="694.3" cy="191.2" r="4" tabindex="0"><title>34분 · 126.4 bpm · %HRmax 0.802 · hr_z 4.55</title></circle>
+<circle class="hrpt" cx="713.0" cy="185.6" r="4" tabindex="0"><title>35분 · 127.5 bpm · %HRmax 0.809 · hr_z 4.55</title></circle>
+<circle class="hrpt" cx="731.8" cy="193.1" r="4" tabindex="0"><title>36분 · 126.0 bpm · %HRmax 0.799 · hr_z 4.56</title></circle>
+<circle class="hrpt" cx="750.6" cy="170.1" r="4" tabindex="0"><title>37분 · 130.5 bpm · %HRmax 0.828 · hr_z 4.58</title></circle>
+<circle class="hrpt" cx="769.4" cy="211.8" r="4" tabindex="0"><title>38분 · 122.3 bpm · %HRmax 0.776 · hr_z 4.55</title></circle>
+<circle class="hrpt" cx="788.1" cy="177.8" r="4" tabindex="0"><title>39분 · 129.0 bpm · %HRmax 0.818 · hr_z 4.61</title></circle>
+<circle class="hrpt" cx="806.9" cy="181.8" r="4" tabindex="0"><title>40분 · 128.2 bpm · %HRmax 0.813 · hr_z 4.70</title></circle>
+<circle class="hrpt" cx="825.7" cy="148.8" r="4" tabindex="0"><title>41분 · 134.6 bpm · %HRmax 0.854 · hr_z 4.97</title></circle>
+<circle class="hrpt" cx="844.5" cy="115.7" r="4" tabindex="0"><title>42분 · 141.1 bpm · %HRmax 0.895 · hr_z 5.44</title></circle>
+<circle class="hrpt" cx="863.2" cy="91.1" r="4" tabindex="0"><title>43분 · 145.9 bpm · %HRmax 0.926 · hr_z 5.87</title></circle>
+<circle class="hrpt" cx="882.0" cy="44.5" r="4" tabindex="0"><title>44분 · 155.0 bpm · %HRmax 0.984 · hr_z 6.27</title></circle>
+<text class="lin-t" x="56" y="258">윈도우 크기별 F1 등급 띠 — 같은 분이 크기마다 다르게 읽힌다</text>
+<text class="ax" x="48" y="281" text-anchor="end">1분</text>
+<rect class="band" x="56.0" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #0 · 정상</title></rect>
+<rect class="band" x="74.4" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #1 · 정상</title></rect>
+<rect class="band" x="92.7" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #2 · 정상</title></rect>
+<rect class="band" x="111.1" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #3 · 정상</title></rect>
+<rect class="band" x="129.4" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #4 · 정상</title></rect>
+<rect class="band" x="147.8" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #5 · 정상</title></rect>
+<rect class="band" x="166.1" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #6 · 정상</title></rect>
+<rect class="band" x="184.5" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #7 · 정상</title></rect>
+<rect class="band" x="202.8" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #8 · 정상</title></rect>
+<rect class="band" x="221.2" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #9 · 정상</title></rect>
+<rect class="band" x="239.6" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #10 · 정상</title></rect>
+<rect class="band" x="257.9" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #11 · 정상</title></rect>
+<rect class="band" x="276.3" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #12 · 정상</title></rect>
+<rect class="band" x="294.6" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #13 · 정상</title></rect>
+<rect class="band" x="313.0" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #14 · 정상</title></rect>
+<rect class="band" x="331.3" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #15 · 정상</title></rect>
+<rect class="band" x="349.7" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #16 · 정상</title></rect>
+<rect class="band" x="368.0" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #17 · 정상</title></rect>
+<rect class="band" x="386.4" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #18 · 정상</title></rect>
+<rect class="band" x="404.8" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #19 · 정상</title></rect>
+<rect class="band" x="423.1" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #20 · 정상</title></rect>
+<rect class="band" x="441.5" y="268" width="16.9" height="18" fill="#fab219" tabindex="0"><title>1분 윈도우 #21 · 주의</title></rect>
+<rect class="band" x="459.8" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #22 · 정상</title></rect>
+<rect class="band" x="478.2" y="268" width="16.9" height="18" fill="#fab219" tabindex="0"><title>1분 윈도우 #23 · 주의</title></rect>
+<rect class="band" x="496.5" y="268" width="16.9" height="18" fill="#fab219" tabindex="0"><title>1분 윈도우 #24 · 주의</title></rect>
+<rect class="band" x="514.9" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #25 · 정상</title></rect>
+<rect class="band" x="533.2" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #26 · 정상</title></rect>
+<rect class="band" x="551.6" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #27 · 정상</title></rect>
+<rect class="band" x="570.0" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #28 · 정상</title></rect>
+<rect class="band" x="588.3" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #29 · 정상</title></rect>
+<rect class="band" x="606.7" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #30 · 정상</title></rect>
+<rect class="band" x="625.0" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #31 · 정상</title></rect>
+<rect class="band" x="643.4" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #32 · 정상</title></rect>
+<rect class="band" x="661.7" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #33 · 정상</title></rect>
+<rect class="band" x="680.1" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #34 · 정상</title></rect>
+<rect class="band" x="698.4" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #35 · 정상</title></rect>
+<rect class="band" x="716.8" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #36 · 정상</title></rect>
+<rect class="band" x="735.2" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #37 · 정상</title></rect>
+<rect class="band" x="753.5" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #38 · 정상</title></rect>
+<rect class="band" x="771.9" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #39 · 정상</title></rect>
+<rect class="band" x="790.2" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #40 · 정상</title></rect>
+<rect class="band" x="808.6" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #41 · 정상</title></rect>
+<rect class="band" x="826.9" y="268" width="16.9" height="18" fill="#0ca30c" tabindex="0"><title>1분 윈도우 #42 · 정상</title></rect>
+<rect class="band" x="845.3" y="268" width="16.9" height="18" fill="#fab219" tabindex="0"><title>1분 윈도우 #43 · 주의</title></rect>
+<rect class="band" x="863.6" y="268" width="16.9" height="18" fill="#ec835a" tabindex="0"><title>1분 윈도우 #44 · 경고</title></rect>
+<text class="ax" x="48" y="307" text-anchor="end">3분</text>
+<rect class="band" x="56.0" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #0 · 정상</title></rect>
+<rect class="band" x="75.2" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #1 · 정상</title></rect>
+<rect class="band" x="94.4" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #2 · 정상</title></rect>
+<rect class="band" x="113.6" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #3 · 정상</title></rect>
+<rect class="band" x="132.8" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #4 · 정상</title></rect>
+<rect class="band" x="152.0" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #5 · 정상</title></rect>
+<rect class="band" x="171.3" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #6 · 정상</title></rect>
+<rect class="band" x="190.5" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #7 · 정상</title></rect>
+<rect class="band" x="209.7" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #8 · 정상</title></rect>
+<rect class="band" x="228.9" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #9 · 정상</title></rect>
+<rect class="band" x="248.1" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #10 · 정상</title></rect>
+<rect class="band" x="267.3" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #11 · 정상</title></rect>
+<rect class="band" x="286.5" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #12 · 정상</title></rect>
+<rect class="band" x="305.7" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #13 · 정상</title></rect>
+<rect class="band" x="324.9" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #14 · 정상</title></rect>
+<rect class="band" x="344.1" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #15 · 정상</title></rect>
+<rect class="band" x="363.3" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #16 · 정상</title></rect>
+<rect class="band" x="382.6" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #17 · 정상</title></rect>
+<rect class="band" x="401.8" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #18 · 정상</title></rect>
+<rect class="band" x="421.0" y="294" width="17.7" height="18" fill="#fab219" tabindex="0"><title>3분 윈도우 #19 · 주의</title></rect>
+<rect class="band" x="440.2" y="294" width="17.7" height="18" fill="#fab219" tabindex="0"><title>3분 윈도우 #20 · 주의</title></rect>
+<rect class="band" x="459.4" y="294" width="17.7" height="18" fill="#fab219" tabindex="0"><title>3분 윈도우 #21 · 주의</title></rect>
+<rect class="band" x="478.6" y="294" width="17.7" height="18" fill="#fab219" tabindex="0"><title>3분 윈도우 #22 · 주의</title></rect>
+<rect class="band" x="497.8" y="294" width="17.7" height="18" fill="#fab219" tabindex="0"><title>3분 윈도우 #23 · 주의</title></rect>
+<rect class="band" x="517.0" y="294" width="17.7" height="18" fill="#fab219" tabindex="0"><title>3분 윈도우 #24 · 주의</title></rect>
+<rect class="band" x="536.2" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #25 · 정상</title></rect>
+<rect class="band" x="555.4" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #26 · 정상</title></rect>
+<rect class="band" x="574.7" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #27 · 정상</title></rect>
+<rect class="band" x="593.9" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #28 · 정상</title></rect>
+<rect class="band" x="613.1" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #29 · 정상</title></rect>
+<rect class="band" x="632.3" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #30 · 정상</title></rect>
+<rect class="band" x="651.5" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #31 · 정상</title></rect>
+<rect class="band" x="670.7" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #32 · 정상</title></rect>
+<rect class="band" x="689.9" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #33 · 정상</title></rect>
+<rect class="band" x="709.1" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #34 · 정상</title></rect>
+<rect class="band" x="728.3" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #35 · 정상</title></rect>
+<rect class="band" x="747.5" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #36 · 정상</title></rect>
+<rect class="band" x="766.7" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #37 · 정상</title></rect>
+<rect class="band" x="786.0" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #38 · 정상</title></rect>
+<rect class="band" x="805.2" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #39 · 정상</title></rect>
+<rect class="band" x="824.4" y="294" width="17.7" height="18" fill="#0ca30c" tabindex="0"><title>3분 윈도우 #40 · 정상</title></rect>
+<rect class="band" x="843.6" y="294" width="17.7" height="18" fill="#fab219" tabindex="0"><title>3분 윈도우 #41 · 주의</title></rect>
+<rect class="band" x="862.8" y="294" width="17.7" height="18" fill="#ec835a" tabindex="0"><title>3분 윈도우 #42 · 경고</title></rect>
+<text class="ax" x="48" y="333" text-anchor="end">5분</text>
+<rect class="band" x="56.0" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #0 · 정상</title></rect>
+<rect class="band" x="76.1" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #1 · 정상</title></rect>
+<rect class="band" x="96.3" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #2 · 정상</title></rect>
+<rect class="band" x="116.4" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #3 · 정상</title></rect>
+<rect class="band" x="136.6" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #4 · 정상</title></rect>
+<rect class="band" x="156.7" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #5 · 정상</title></rect>
+<rect class="band" x="176.9" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #6 · 정상</title></rect>
+<rect class="band" x="197.0" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #7 · 정상</title></rect>
+<rect class="band" x="217.2" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #8 · 정상</title></rect>
+<rect class="band" x="237.3" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #9 · 정상</title></rect>
+<rect class="band" x="257.5" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #10 · 정상</title></rect>
+<rect class="band" x="277.6" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #11 · 정상</title></rect>
+<rect class="band" x="297.8" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #12 · 정상</title></rect>
+<rect class="band" x="317.9" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #13 · 정상</title></rect>
+<rect class="band" x="338.0" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #14 · 정상</title></rect>
+<rect class="band" x="358.2" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #15 · 정상</title></rect>
+<rect class="band" x="378.3" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #16 · 정상</title></rect>
+<rect class="band" x="398.5" y="320" width="18.6" height="18" fill="#fab219" tabindex="0"><title>5분 윈도우 #17 · 주의</title></rect>
+<rect class="band" x="418.6" y="320" width="18.6" height="18" fill="#fab219" tabindex="0"><title>5분 윈도우 #18 · 주의</title></rect>
+<rect class="band" x="438.8" y="320" width="18.6" height="18" fill="#fab219" tabindex="0"><title>5분 윈도우 #19 · 주의</title></rect>
+<rect class="band" x="458.9" y="320" width="18.6" height="18" fill="#fab219" tabindex="0"><title>5분 윈도우 #20 · 주의</title></rect>
+<rect class="band" x="479.1" y="320" width="18.6" height="18" fill="#fab219" tabindex="0"><title>5분 윈도우 #21 · 주의</title></rect>
+<rect class="band" x="499.2" y="320" width="18.6" height="18" fill="#fab219" tabindex="0"><title>5분 윈도우 #22 · 주의</title></rect>
+<rect class="band" x="519.4" y="320" width="18.6" height="18" fill="#fab219" tabindex="0"><title>5분 윈도우 #23 · 주의</title></rect>
+<rect class="band" x="539.5" y="320" width="18.6" height="18" fill="#fab219" tabindex="0"><title>5분 윈도우 #24 · 주의</title></rect>
+<rect class="band" x="559.7" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #25 · 정상</title></rect>
+<rect class="band" x="579.8" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #26 · 정상</title></rect>
+<rect class="band" x="600.0" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #27 · 정상</title></rect>
+<rect class="band" x="620.1" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #28 · 정상</title></rect>
+<rect class="band" x="640.2" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #29 · 정상</title></rect>
+<rect class="band" x="660.4" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #30 · 정상</title></rect>
+<rect class="band" x="680.5" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #31 · 정상</title></rect>
+<rect class="band" x="700.7" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #32 · 정상</title></rect>
+<rect class="band" x="720.8" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #33 · 정상</title></rect>
+<rect class="band" x="741.0" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #34 · 정상</title></rect>
+<rect class="band" x="761.1" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #35 · 정상</title></rect>
+<rect class="band" x="781.3" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #36 · 정상</title></rect>
+<rect class="band" x="801.4" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #37 · 정상</title></rect>
+<rect class="band" x="821.6" y="320" width="18.6" height="18" fill="#0ca30c" tabindex="0"><title>5분 윈도우 #38 · 정상</title></rect>
+<rect class="band" x="841.7" y="320" width="18.6" height="18" fill="#fab219" tabindex="0"><title>5분 윈도우 #39 · 주의</title></rect>
+<rect class="band" x="861.9" y="320" width="18.6" height="18" fill="#ec835a" tabindex="0"><title>5분 윈도우 #40 · 경고</title></rect>
+<text class="ax" x="48" y="359" text-anchor="end">10분</text>
+<rect class="band" x="56.0" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #0 · 정상</title></rect>
+<rect class="band" x="78.9" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #1 · 정상</title></rect>
+<rect class="band" x="101.9" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #2 · 정상</title></rect>
+<rect class="band" x="124.8" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #3 · 정상</title></rect>
+<rect class="band" x="147.8" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #4 · 정상</title></rect>
+<rect class="band" x="170.7" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #5 · 정상</title></rect>
+<rect class="band" x="193.7" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #6 · 정상</title></rect>
+<rect class="band" x="216.6" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #7 · 정상</title></rect>
+<rect class="band" x="239.6" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #8 · 정상</title></rect>
+<rect class="band" x="262.5" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #9 · 정상</title></rect>
+<rect class="band" x="285.4" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #10 · 정상</title></rect>
+<rect class="band" x="308.4" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #11 · 정상</title></rect>
+<rect class="band" x="331.3" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #12 · 주의</title></rect>
+<rect class="band" x="354.3" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #13 · 주의</title></rect>
+<rect class="band" x="377.2" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #14 · 주의</title></rect>
+<rect class="band" x="400.2" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #15 · 주의</title></rect>
+<rect class="band" x="423.1" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #16 · 주의</title></rect>
+<rect class="band" x="446.1" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #17 · 주의</title></rect>
+<rect class="band" x="469.0" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #18 · 주의</title></rect>
+<rect class="band" x="491.9" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #19 · 주의</title></rect>
+<rect class="band" x="514.9" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #20 · 주의</title></rect>
+<rect class="band" x="537.8" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #21 · 주의</title></rect>
+<rect class="band" x="560.8" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #22 · 주의</title></rect>
+<rect class="band" x="583.7" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #23 · 주의</title></rect>
+<rect class="band" x="606.7" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #24 · 주의</title></rect>
+<rect class="band" x="629.6" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #25 · 정상</title></rect>
+<rect class="band" x="652.6" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #26 · 정상</title></rect>
+<rect class="band" x="675.5" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #27 · 정상</title></rect>
+<rect class="band" x="698.4" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #28 · 정상</title></rect>
+<rect class="band" x="721.4" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #29 · 정상</title></rect>
+<rect class="band" x="744.3" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #30 · 정상</title></rect>
+<rect class="band" x="767.3" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #31 · 정상</title></rect>
+<rect class="band" x="790.2" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #32 · 정상</title></rect>
+<rect class="band" x="813.2" y="346" width="21.4" height="18" fill="#0ca30c" tabindex="0"><title>10분 윈도우 #33 · 정상</title></rect>
+<rect class="band" x="836.1" y="346" width="21.4" height="18" fill="#fab219" tabindex="0"><title>10분 윈도우 #34 · 주의</title></rect>
+<rect class="band" x="859.1" y="346" width="21.4" height="18" fill="#ec835a" tabindex="0"><title>10분 윈도우 #35 · 경고</title></rect>
+<text class="ax" x="48" y="385" text-anchor="end">13분</text>
+<rect class="band" x="56.0" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #0 · 정상</title></rect>
+<rect class="band" x="81.0" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #1 · 정상</title></rect>
+<rect class="band" x="106.1" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #2 · 정상</title></rect>
+<rect class="band" x="131.1" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #3 · 정상</title></rect>
+<rect class="band" x="156.1" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #4 · 정상</title></rect>
+<rect class="band" x="181.2" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #5 · 정상</title></rect>
+<rect class="band" x="206.2" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #6 · 정상</title></rect>
+<rect class="band" x="231.2" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #7 · 정상</title></rect>
+<rect class="band" x="256.2" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #8 · 정상</title></rect>
+<rect class="band" x="281.3" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #9 · 주의</title></rect>
+<rect class="band" x="306.3" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #10 · 주의</title></rect>
+<rect class="band" x="331.3" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #11 · 주의</title></rect>
+<rect class="band" x="356.4" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #12 · 주의</title></rect>
+<rect class="band" x="381.4" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #13 · 주의</title></rect>
+<rect class="band" x="406.4" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #14 · 주의</title></rect>
+<rect class="band" x="431.5" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #15 · 주의</title></rect>
+<rect class="band" x="456.5" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #16 · 주의</title></rect>
+<rect class="band" x="481.5" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #17 · 주의</title></rect>
+<rect class="band" x="506.5" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #18 · 주의</title></rect>
+<rect class="band" x="531.6" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #19 · 주의</title></rect>
+<rect class="band" x="556.6" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #20 · 주의</title></rect>
+<rect class="band" x="581.6" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #21 · 주의</title></rect>
+<rect class="band" x="606.7" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #22 · 주의</title></rect>
+<rect class="band" x="631.7" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #23 · 주의</title></rect>
+<rect class="band" x="656.7" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #24 · 주의</title></rect>
+<rect class="band" x="681.8" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #25 · 정상</title></rect>
+<rect class="band" x="706.8" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #26 · 정상</title></rect>
+<rect class="band" x="731.8" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #27 · 정상</title></rect>
+<rect class="band" x="756.8" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #28 · 정상</title></rect>
+<rect class="band" x="781.9" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #29 · 정상</title></rect>
+<rect class="band" x="806.9" y="372" width="23.5" height="18" fill="#0ca30c" tabindex="0"><title>13분 윈도우 #30 · 정상</title></rect>
+<rect class="band" x="831.9" y="372" width="23.5" height="18" fill="#fab219" tabindex="0"><title>13분 윈도우 #31 · 주의</title></rect>
+<rect class="band" x="857.0" y="372" width="23.5" height="18" fill="#ec835a" tabindex="0"><title>13분 윈도우 #32 · 경고</title></rect>
+</svg><ul class="legend"><li><span class="sw sq" style="background:#0ca30c"></span>정상</li><li><span class="sw sq" style="background:#fab219"></span>주의</li><li><span class="sw sq" style="background:#ec835a"></span>경고</li><li><span class="sw sq" style="background:#d03b3b"></span>위험</li></ul></div>
+<p class="note">아래 띠에서 <strong>같은 분이 윈도우 크기마다 다르게 읽히는 것</strong>을 볼 수 있다. 대표값이 최댓값이라 큰 윈도우는 그 안에 1분이라도 높은 값이 있으면 전체가 그 등급이 된다. 오경보율을 말할 때 <strong>어느 윈도우인지 함께 말해야 하는 이유</strong>가 이것이다 — <strong>이 환경 실측: 1분 2.061% → 13분 13.554% · 6.6배</strong></p>
+</div>

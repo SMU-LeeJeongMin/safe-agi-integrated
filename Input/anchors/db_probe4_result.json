@@ -1,0 +1,118 @@
+{
+ "A_type": [
+  {
+   "exercise_type": 21,
+   "n_sess": 16195,
+   "dist_p50": "5450",
+   "ascent_p50": "26",
+   "with_mtn": 0
+  },
+  {
+   "exercise_type": null,
+   "n_sess": 14719,
+   "dist_p50": "1979",
+   "ascent_p50": null,
+   "with_mtn": 0
+  },
+  {
+   "exercise_type": 20,
+   "n_sess": 10726,
+   "dist_p50": "4416",
+   "ascent_p50": "0",
+   "with_mtn": 0
+  },
+  {
+   "exercise_type": 22,
+   "n_sess": 4632,
+   "dist_p50": "5366",
+   "ascent_p50": "93",
+   "with_mtn": 0
+  }
+ ],
+ "A_hr": [
+  {
+   "exercise_type": null,
+   "n_hr": 64192,
+   "hr_p50": "122.0",
+   "hr_p95": "165.0"
+  }
+ ],
+ "B_monotonic": [
+  {
+   "n_pairs": 19606,
+   "n_up": 16741,
+   "pct_up": "85.4"
+  }
+ ],
+ "B_interval": [
+  {
+   "sec": "60.0",
+   "n": 13209,
+   "steps_p50": "52.0",
+   "steps_max": 161
+  },
+  {
+   "sec": "594.0",
+   "n": 193,
+   "steps_p50": "990.0",
+   "steps_max": 1777
+  },
+  {
+   "sec": "593.0",
+   "n": 120,
+   "steps_p50": "836.5",
+   "steps_max": 1135
+  },
+  {
+   "sec": "599.0",
+   "n": 77,
+   "steps_p50": "708.0",
+   "steps_max": 1581
+  },
+  {
+   "sec": "595.0",
+   "n": 53,
+   "steps_p50": "808.0",
+   "steps_max": 1668
+  },
+  {
+   "sec": "53.8",
+   "n": 33,
+   "steps_p50": "29.0",
+   "steps_max": 93
+  },
+  {
+   "sec": "54.9",
+   "n": 30,
+   "steps_p50": "20.0",
+   "steps_max": 69
+  },
+  {
+   "sec": "53.6",
+   "n": 29,
+   "steps_p50": "19.0",
+   "steps_max": 58
+  },
+  {
+   "sec": "43.3",
+   "n": 27,
+   "steps_p50": "26.0",
+   "steps_max": 79
+  },
+  {
+   "sec": "34.9",
+   "n": 27,
+   "steps_p50": "22.0",
+   "steps_max": 36
+  }
+ ],
+ "C_ascent": [
+  {
+   "n": 46272,
+   "with_ascent": 31553,
+   "p50": "18",
+   "p95": "768",
+   "max": 12840
+  }
+ ]
+}

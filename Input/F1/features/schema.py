@@ -26,8 +26,9 @@ Phase 2에서 입력원만 삼성헬스 zip → 실 DB read로 교체(접점·�
 - age_group 문자열 ("60s"), age int 제거
 - SpO2 3단계 판정 재료 (95/90~94/90미만), 미측정(null) 분기 포함
 - 심박 과부하: MaxHR×0.6~0.8, 5분 지속 판정용 이력 필요
-- ts 시간대: 실 DB는 timestamp without time zone(UTC/KST 미확정).
-  현재 엔진은 naive→KST 가정 후 UTC 변환. raw_payload 원본 표기 확인 후 확정 필요
+- ts 시간대: 실 DB는 timestamp without time zone. **원천은 UTC로 확정**
+  (env='real' 시(hour) 분포 역판정 — 심박 00~08시 81.5%. features/test_ts_timezone.py).
+  naive는 재해석하지 않는다. 롤백은 SAFE_TS_TZ=kst
   (Phase 2 open item — 구조 검증엔 무영향, heat_index·일몰 판정에만 영향).
 """
 
@@ -50,8 +51,11 @@ FEATURE_SCHEMA = [
     ("rest_due_90min",    "bool",     False, "90분 주기 휴식 도래 여부"),
     ("heat_index",        "float",    True,  "기상 API/통계가상 주입 체감온도"),
     ("accident_prior",    "float",    False, "accident_history 계절·유형 0~1"),
-    ("age_group",         "str",      False, "users.age_group(null이면 PERSONA '60s')"),
-    ("gender",            "str",      False, "users.gender(null이면 PERSONA 'M')"),
+    ("age_group",         "str",      True,  "users.age_group(null 유지)"),
+    ("gender",            "str",      True,  "users.gender(null 유지)"),
+    ("ref_resting_hr",      "float",  False, "적용된 기준 안정심박(국건영 연령대별/실측/fallback)"),
+    ("ref_max_hr",          "float",  False, "적용된 기준 최대심박(Fox 연령대별/fallback)"),
+    ("baseline_is_fallback","bool",   False, "프로필 null로 전체통계 fallback 사용 여부"),
     ("missing_flags",     "str",      False, "결측/보간 컬럼명 콤마구분"),
 ]
 

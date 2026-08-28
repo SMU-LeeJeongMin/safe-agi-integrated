@@ -1,0 +1,1000 @@
+{
+ "meta": {
+  "source": "국립공원공단 국립공원 탐방로 공간데이터 (공공데이터포털, 기준 2017-09-28)",
+  "grading": "공단 탐방로 등급제 (경사도 0.286, 거리 0.196, 암릉 0.193, 노면 0.169, 소요시간 0.154 가중 합산, 2018-10-01 문서)",
+  "method": "코스 폴리라인 25m 표본점의 50m 이내 최근접 공단 구간 매칭. 커버리지 70% 이상이고 평가 구간(점수 0 초과)이 50% 이상일 때 매칭 성립",
+  "official_cuts": [
+   1.1,
+   1.6,
+   2.6,
+   3.1
+  ],
+  "matched_count": 53,
+  "touched_count": 77,
+  "spearman_score_vs_hard4": 0.497,
+  "spearman_grade_vs_grade": 0.319
+ },
+ "courses": {
+  "3503-1": {
+   "coverage": 0.913,
+   "rated_frac": 0.913,
+   "matched": true,
+   "official_score": 2.66,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "만물상코스",
+    "가야산2코스"
+   ],
+   "our_grade": 4
+  },
+  "3503-2": {
+   "coverage": 0.969,
+   "rated_frac": 0.969,
+   "matched": true,
+   "official_score": 2.03,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "가야산1코스",
+    "가야산3코스"
+   ],
+   "our_grade": 2
+  },
+  "3357-1": {
+   "coverage": 0.804,
+   "rated_frac": 0.804,
+   "matched": true,
+   "official_score": 1.95,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "설잠교 ~ 백운재",
+    "삼릉 코스"
+   ],
+   "our_grade": 1
+  },
+  "3357-2": {
+   "coverage": 0.6,
+   "rated_frac": 0.6,
+   "matched": false,
+   "official_score": 2.28,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "틈수골 ~ 새갓골",
+    "관음사 코스"
+   ],
+   "our_grade": 2
+  },
+  "3357-3": {
+   "coverage": 0.71,
+   "rated_frac": 0.71,
+   "matched": true,
+   "official_score": 1.91,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "설잠교 ~ 백운재",
+    "삼릉 코스"
+   ],
+   "our_grade": 1
+  },
+  "3357-4": {
+   "coverage": 0.869,
+   "rated_frac": 0.869,
+   "matched": true,
+   "official_score": 1.81,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "",
+    "설잠교 ~ 백운재"
+   ],
+   "our_grade": 1
+  },
+  "3357-5": {
+   "coverage": 0.71,
+   "rated_frac": 0.71,
+   "matched": true,
+   "official_score": 1.91,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "설잠교 ~ 백운재",
+    "삼릉 코스"
+   ],
+   "our_grade": 1
+  },
+  "3501-3": {
+   "coverage": 0.84,
+   "rated_frac": 0.84,
+   "matched": true,
+   "official_score": 2.56,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "계룡산 탐방로 2",
+    "계룡산 탐방로 6"
+   ],
+   "our_grade": 2
+  },
+  "3501-5": {
+   "coverage": 0.65,
+   "rated_frac": 0.65,
+   "matched": false,
+   "official_score": 2.18,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "갑사 2코스",
+    "계룡산 탐방로 11"
+   ],
+   "our_grade": 1
+  },
+  "768-1": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.17,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "운두령 ~ 계방산 ~ 노동계곡"
+   ],
+   "our_grade": 3
+  },
+  "768-2": {
+   "coverage": 0.47,
+   "rated_frac": 0.47,
+   "matched": false,
+   "official_score": 1.95,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "계방산 ~ 삼거리",
+    "운두령 ~ 계방산 ~ 노동계곡"
+   ],
+   "our_grade": 3
+  },
+  "3256-1": {
+   "coverage": 0.283,
+   "rated_frac": 0.283,
+   "matched": false,
+   "official_score": 3.0,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "두모계곡~부소암~화엄봉~이태조기단 코스",
+    "복곡제2주차장~상사암~쌍홍문 코스"
+   ],
+   "our_grade": 4
+  },
+  "3256-2": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 3.0,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "복곡제2주차장~상사암~쌍홍문 코스",
+    "금산1코스"
+   ],
+   "our_grade": 1
+  },
+  "3256-3": {
+   "coverage": 0.974,
+   "rated_frac": 0.974,
+   "matched": true,
+   "official_score": 3.0,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "금산1코스"
+   ],
+   "our_grade": 5
+  },
+  "3256-5": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 3.0,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "복곡제2주차장~상사암~쌍홍문 코스",
+    "금산1코스"
+   ],
+   "our_grade": 1
+  },
+  "2240-1": {
+   "coverage": 0.827,
+   "rated_frac": 0.827,
+   "matched": true,
+   "official_score": 2.83,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "금수산코스",
+    ""
+   ],
+   "our_grade": 3
+  },
+  "2240-2": {
+   "coverage": 0.167,
+   "rated_frac": 0.167,
+   "matched": false,
+   "official_score": 2.84,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "금수산코스"
+   ],
+   "our_grade": 2
+  },
+  "2240-3": {
+   "coverage": 0.51,
+   "rated_frac": 0.51,
+   "matched": false,
+   "official_score": 2.39,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "가은산코스",
+    "금수산코스"
+   ],
+   "our_grade": 2
+  },
+  "2240-4": {
+   "coverage": 0.039,
+   "rated_frac": 0.039,
+   "matched": false,
+   "official_score": 2.67,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "금수산코스"
+   ],
+   "our_grade": 1
+  },
+  "2240-5": {
+   "coverage": 0.046,
+   "rated_frac": 0.046,
+   "matched": false,
+   "official_score": 2.68,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "금수산코스"
+   ],
+   "our_grade": 2
+  },
+  "316-2": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.63,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "대가~신선봉"
+   ],
+   "our_grade": 5
+  },
+  "316-3": {
+   "coverage": 0.889,
+   "rated_frac": 0.889,
+   "matched": true,
+   "official_score": 2.29,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "내장사~연자봉",
+    "능선일주코스"
+   ],
+   "our_grade": 3
+  },
+  "316-4": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.0,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "백양사~내장사종주코스",
+    "장성새재코스"
+   ],
+   "our_grade": 1
+  },
+  "316-1": {
+   "coverage": 0.987,
+   "rated_frac": 0.987,
+   "matched": true,
+   "official_score": 2.13,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "백양사~내장사종주코스",
+    "백양사종주코스"
+   ],
+   "our_grade": 2
+  },
+  "316-5": {
+   "coverage": 0.958,
+   "rated_frac": 0.958,
+   "matched": true,
+   "official_score": 2.01,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "백양사~내장사종주코스",
+    "몽계폭포~백양사코스"
+   ],
+   "our_grade": 1
+  },
+  "3480-1": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.14,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "인월담~향적봉"
+   ],
+   "our_grade": 1
+  },
+  "3480-2": {
+   "coverage": 0.881,
+   "rated_frac": 0.881,
+   "matched": true,
+   "official_score": 2.13,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "인월담~향적봉",
+    "종주코스"
+   ],
+   "our_grade": 1
+  },
+  "3480-3": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.21,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "종주코스",
+    "동엽령코스"
+   ],
+   "our_grade": 2
+  },
+  "2362-1": {
+   "coverage": 0.924,
+   "rated_frac": 0.924,
+   "matched": true,
+   "official_score": 2.55,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "도락산코스",
+    ""
+   ],
+   "our_grade": 5
+  },
+  "2362-2": {
+   "coverage": 0.968,
+   "rated_frac": 0.968,
+   "matched": true,
+   "official_score": 2.39,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "도락산코스"
+   ],
+   "our_grade": 5
+  },
+  "2362-3": {
+   "coverage": 0.061,
+   "rated_frac": 0.061,
+   "matched": false,
+   "official_score": 2.71,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "도락산코스"
+   ],
+   "our_grade": 5
+  },
+  "3512-1": {
+   "coverage": 0.864,
+   "rated_frac": 0.744,
+   "matched": true,
+   "official_score": 1.89,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "통일교 ~ 도봉대피소 ~ 다락능선",
+    "석굴삼거리 ~ 신선대"
+   ],
+   "our_grade": 2
+  },
+  "3512-2": {
+   "coverage": 0.571,
+   "rated_frac": 0.5,
+   "matched": false,
+   "official_score": 2.24,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "사패산 ~ 사패능선 ~ 포대능선",
+    "포대입구 ~ 도봉주능선 ~ 우이암"
+   ],
+   "our_grade": 2
+  },
+  "3512-3": {
+   "coverage": 0.571,
+   "rated_frac": 0.5,
+   "matched": false,
+   "official_score": 2.24,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "사패산 ~ 사패능선 ~ 포대능선",
+    "포대입구 ~ 도봉주능선 ~ 우이암"
+   ],
+   "our_grade": 2
+  },
+  "3512-4": {
+   "coverage": 0.685,
+   "rated_frac": 0.594,
+   "matched": false,
+   "official_score": 2.47,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "사패산 ~ 사패능선 ~ 포대능선",
+    "시청IC ~ 원도봉입구"
+   ],
+   "our_grade": 4
+  },
+  "3512-5": {
+   "coverage": 0.685,
+   "rated_frac": 0.594,
+   "matched": false,
+   "official_score": 2.47,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "사패산 ~ 사패능선 ~ 포대능선",
+    "시청IC ~ 원도봉입구"
+   ],
+   "our_grade": 4
+  },
+  "313-1": {
+   "coverage": 0.922,
+   "rated_frac": 0.922,
+   "matched": true,
+   "official_score": 2.0,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "내변산남여치코스"
+   ],
+   "our_grade": 2
+  },
+  "313-2": {
+   "coverage": 0.907,
+   "rated_frac": 0.907,
+   "matched": true,
+   "official_score": 1.97,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "내변산남여치코스",
+    "내변산내소사코스"
+   ],
+   "our_grade": 2
+  },
+  "313-3": {
+   "coverage": 0.925,
+   "rated_frac": 0.925,
+   "matched": true,
+   "official_score": 2.15,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "내변산남여치코스"
+   ],
+   "our_grade": 5
+  },
+  "313-5": {
+   "coverage": 0.983,
+   "rated_frac": 0.983,
+   "matched": true,
+   "official_score": 1.97,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "내변산남여치코스",
+    "내변산내소사코스"
+   ],
+   "our_grade": 1
+  },
+  "1787-1": {
+   "coverage": 1.0,
+   "rated_frac": 0.741,
+   "matched": true,
+   "official_score": 2.52,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "백운대매표소 ~ 하루재 ~ 위문 ~ 백운대",
+    "백운매표소 ~ 깔닥고개"
+   ],
+   "our_grade": 5
+  },
+  "1787-2": {
+   "coverage": 0.349,
+   "rated_frac": 0.278,
+   "matched": false,
+   "official_score": 2.21,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "비매칭코스",
+    "효자원 ~ 원효봉 ~ 대동사입구"
+   ],
+   "our_grade": 5
+  },
+  "1787-3": {
+   "coverage": 0.56,
+   "rated_frac": 0.434,
+   "matched": false,
+   "official_score": 2.41,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "우이암 ~ 우이깔딱고개",
+    "백운대매표소 ~ 하루재 ~ 위문 ~ 백운대"
+   ],
+   "our_grade": 3
+  },
+  "1787-4": {
+   "coverage": 0.724,
+   "rated_frac": 0.724,
+   "matched": true,
+   "official_score": 2.46,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "비봉매표소 ~ 비봉능선 ~ 문수봉 ~ 대남문",
+    "대호아파트 뒤 ~ 족두리봉"
+   ],
+   "our_grade": 3
+  },
+  "1787-5": {
+   "coverage": 1.0,
+   "rated_frac": 0.311,
+   "matched": false,
+   "official_score": 3.02,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "사기막골입구 ~ 백운대",
+    "밤골입구 ~ 밤골계곡"
+   ],
+   "our_grade": 2
+  },
+  "929-1": {
+   "coverage": 0.935,
+   "rated_frac": 0.935,
+   "matched": true,
+   "official_score": 3.05,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "대청봉코스",
+    "대청봉코스(백담)"
+   ],
+   "our_grade": 5
+  },
+  "929-2": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.75,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "마등령~한계령",
+    "대청봉코스(백담)"
+   ],
+   "our_grade": 2
+  },
+  "929-5": {
+   "coverage": 0.395,
+   "rated_frac": 0.395,
+   "matched": false,
+   "official_score": 2.7,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "마등령~한계령",
+    "대청봉코스(백담)"
+   ],
+   "our_grade": 1
+  },
+  "3495-1": {
+   "coverage": 0.868,
+   "rated_frac": 0.868,
+   "matched": true,
+   "official_score": 2.28,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "어의곡 ~ 어의곡삼거리",
+    "비로봉 ~ 국망봉"
+   ],
+   "our_grade": 3
+  },
+  "3495-3": {
+   "coverage": 0.863,
+   "rated_frac": 0.863,
+   "matched": true,
+   "official_score": 2.58,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "천동 ~ 천동삼거리",
+    "연화봉 ~ 비로봉"
+   ],
+   "our_grade": 2
+  },
+  "3495-4": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.25,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "삼가 ~ 비로봉"
+   ],
+   "our_grade": 2
+  },
+  "3495-5": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.36,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "연화봉 ~ 비로봉",
+    "희방주차장 ~ 연화봉"
+   ],
+   "our_grade": 3
+  },
+  "2380-1": {
+   "coverage": 0.649,
+   "rated_frac": 0.572,
+   "matched": false,
+   "official_score": 1.93,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "장각동 ~ 천왕봉 ~ 문장대",
+    "오송지구 ~ 문장대 ~ 북가치 ~ 묘봉"
+   ],
+   "our_grade": 2
+  },
+  "2380-2": {
+   "coverage": 0.037,
+   "rated_frac": 0.037,
+   "matched": false,
+   "official_score": 3.11,
+   "official_grade": 5,
+   "official_label": "매우어려움",
+   "knps_course_names": [
+    "세심정 ~ 도화리"
+   ],
+   "our_grade": 3
+  },
+  "2380-3": {
+   "coverage": 0.809,
+   "rated_frac": 0.696,
+   "matched": true,
+   "official_score": 2.35,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "오송지구 ~ 문장대 ~ 북가치 ~ 묘봉",
+    "장각동 ~ 천왕봉 ~ 문장대"
+   ],
+   "our_grade": 2
+  },
+  "2380-4": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.49,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "세심정 ~ 도화리"
+   ],
+   "our_grade": 4
+  },
+  "3500-1": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.18,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "상원사 ~ 두로령",
+    "상원사 ~ 내면 명계리"
+   ],
+   "our_grade": 3
+  },
+  "3500-2": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.36,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "상원사 ~ 두로령"
+   ],
+   "our_grade": 5
+  },
+  "3493-1": {
+   "coverage": 0.302,
+   "rated_frac": 0.302,
+   "matched": false,
+   "official_score": 2.49,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "영봉코스",
+    "포암산코스"
+   ],
+   "our_grade": 2
+  },
+  "3493-3": {
+   "coverage": 0.165,
+   "rated_frac": 0.165,
+   "matched": false,
+   "official_score": 2.21,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "포암산코스",
+    "영봉코스"
+   ],
+   "our_grade": 1
+  },
+  "3486-2": {
+   "coverage": 0.367,
+   "rated_frac": 0.367,
+   "matched": false,
+   "official_score": 2.5,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "치목코스",
+    "서창코스"
+   ],
+   "our_grade": 4
+  },
+  "3486-3": {
+   "coverage": 0.913,
+   "rated_frac": 0.913,
+   "matched": true,
+   "official_score": 2.39,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "서창코스"
+   ],
+   "our_grade": 5
+  },
+  "1308-1": {
+   "coverage": 0.893,
+   "rated_frac": 0.721,
+   "matched": true,
+   "official_score": 2.02,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "칼등고개 ~ 가메봉",
+    "대전사 ~ 주봉 ~ 후리메기삼거리"
+   ],
+   "our_grade": 1
+  },
+  "3499-1": {
+   "coverage": 1.0,
+   "rated_frac": 0.936,
+   "matched": true,
+   "official_score": 2.72,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "중산리 ~ 천왕봉",
+    "중산리탐방안내소 ~ 자연관찰로"
+   ],
+   "our_grade": 5
+  },
+  "3499-3": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.74,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "백무동 ~ 장터목",
+    "백무동 ~ 세석평전"
+   ],
+   "our_grade": 4
+  },
+  "3499-4": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.75,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "법계교 ~ 순두류 ~ 법계사",
+    "중산리 ~ 천왕봉"
+   ],
+   "our_grade": 5
+  },
+  "3499-5": {
+   "coverage": 0.848,
+   "rated_frac": 0.77,
+   "matched": true,
+   "official_score": 2.71,
+   "official_grade": 4,
+   "official_label": "어려움",
+   "knps_course_names": [
+    "중산리 ~ 천왕봉",
+    "중산리탐방안내소 ~ 자연관찰로"
+   ],
+   "our_grade": 4
+  },
+  "3180-1": {
+   "coverage": 0.993,
+   "rated_frac": 0.993,
+   "matched": true,
+   "official_score": 2.12,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "황골탐방지원센터~비로봉코스",
+    "구룡탐방지원센터~성남탐방지원센터코스"
+   ],
+   "our_grade": 4
+  },
+  "3180-2": {
+   "coverage": 1.0,
+   "rated_frac": 0.097,
+   "matched": false,
+   "official_score": 1.3,
+   "official_grade": 2,
+   "official_label": "쉬움",
+   "knps_course_names": [
+    "부곡 큰무레골~비로봉",
+    "부곡탐방지원센터~비로봉코스"
+   ],
+   "our_grade": 3
+  },
+  "3180-3": {
+   "coverage": 0.989,
+   "rated_frac": 0.989,
+   "matched": true,
+   "official_score": 2.11,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "구룡탐방지원센터~성남탐방지원센터코스"
+   ],
+   "our_grade": 3
+  },
+  "3180-4": {
+   "coverage": 0.981,
+   "rated_frac": 0.981,
+   "matched": true,
+   "official_score": 1.93,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "구룡탐방지원센터~성남탐방지원센터코스"
+   ],
+   "our_grade": 3
+  },
+  "3180-5": {
+   "coverage": 0.982,
+   "rated_frac": 0.982,
+   "matched": true,
+   "official_score": 2.33,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "구룡탐방지원센터~성남탐방지원센터코스",
+    "부곡탐방지원센터~비로봉코스"
+   ],
+   "our_grade": 1
+  },
+  "2956-1": {
+   "coverage": 0.89,
+   "rated_frac": 0.89,
+   "matched": true,
+   "official_score": 2.22,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "절말 ~ 쌍곡폭포 ~ 장성봉",
+    "떡바위 ~ 칠보산 ~ 쌍곡폭포"
+   ],
+   "our_grade": 2
+  },
+  "2956-2": {
+   "coverage": 1.0,
+   "rated_frac": 1.0,
+   "matched": true,
+   "official_score": 2.35,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "절말 ~ 쌍곡폭포 ~ 장성봉"
+   ],
+   "our_grade": 2
+  },
+  "2956-3": {
+   "coverage": 0.98,
+   "rated_frac": 0.98,
+   "matched": true,
+   "official_score": 2.11,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "절말 ~ 쌍곡폭포 ~ 장성봉",
+    "떡바위 ~ 칠보산 ~ 쌍곡폭포"
+   ],
+   "our_grade": 1
+  },
+  "2956-4": {
+   "coverage": 0.89,
+   "rated_frac": 0.89,
+   "matched": true,
+   "official_score": 2.22,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "절말 ~ 쌍곡폭포 ~ 장성봉",
+    "떡바위 ~ 칠보산 ~ 쌍곡폭포"
+   ],
+   "our_grade": 2
+  },
+  "2956-5": {
+   "coverage": 0.149,
+   "rated_frac": 0.149,
+   "matched": false,
+   "official_score": 1.95,
+   "official_grade": 3,
+   "official_label": "보통",
+   "knps_course_names": [
+    "절말 ~ 쌍곡폭포 ~ 장성봉"
+   ],
+   "our_grade": 1
+  }
+ }
+}
