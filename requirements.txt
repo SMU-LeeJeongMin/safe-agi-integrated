@@ -1,17 +1,21 @@
-# 대시보드 실행 의존성 (버전 고정)
+# Dashboard runtime dependencies (versions pinned)
 #
-# 고정 이유
-#   지도를 실제로 그리는 deck.gl 번들은 pydeck이 아니라 streamlit 프론트엔드에
-#   들어 있음. 그래서 streamlit 버전이 다르면 같은 레이어 JSON을 넘겨도
-#   마커 크기 제한(sizeMaxPixels, radiusMaxPixels) 처리가 달라져
-#   PC마다 지도가 다르게 보이는 현상이 생김
-#   Dashboard/requirements.txt는 streamlit==1.45.1로 고정되어 있었는데
-#   이 파일만 고정이 없어 설치 시점에 따라 두 PC가 어긋날 수 있었음
+# NOTE: keep this file ASCII-only. Non-ASCII bytes make pip fail with
+#   UnicodeDecodeError('cp949') on Korean-locale Windows.
 #
-#   pillow는 components/panel_kit._triangle_icon이 PNG 세모 마커를 만들 때
-#   import하는데 선언이 빠져 있었음. 없으면 지도 전체가 st.map 폴백으로 떨어짐
+# Why pinned
+#   The deck.gl bundle that actually draws the map ships inside the
+#   streamlit frontend, not pydeck. A different streamlit version handles
+#   marker size caps (sizeMaxPixels, radiusMaxPixels) differently for the
+#   same layer JSON, so the map looks different per PC.
+#   Dashboard/requirements.txt was pinned to streamlit==1.45.1 already,
+#   but this file had no pin, so two PCs could drift by install date.
 #
-# 환경 대조는 python Dashboard/tools/env_check.py 로 확인할 것
+#   pillow is imported by components/panel_kit._triangle_icon to build the
+#   PNG triangle marker; it was missing from the list. Without it the whole
+#   map falls back to st.map.
+#
+# Compare environments with: python Dashboard/tools/env_check.py
 
 streamlit==1.45.1
 pandas==2.3.3
@@ -20,9 +24,14 @@ pydeck==0.9.3
 pillow==11.3.0
 pyshp==2.3.1
 
-# 사고 다발 구역 앵커 생성 (Input/scenario_pipeline/accident_cluster.py)
+# Accident cluster anchor generation (Input/scenario_pipeline/accident_cluster.py)
 scikit-learn==1.8.0
 
-# safe_db 읽기 전용 조회
+# safe_db read-only queries
 SQLAlchemy==2.0.52
 psycopg2-binary==2.9.12
+
+# DNN serving engines (Model/engines) -- CPU build baseline.
+# The PyPI Windows wheel is the CPU build; verified against torch==2.13.0+cpu.
+# Without torch the monitor silently serves rule_fallback instead of dnn_v1.
+torch==2.13.0
