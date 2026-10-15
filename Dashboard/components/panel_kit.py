@@ -1325,7 +1325,11 @@ function tick() {
   }
   // DNN 위험 게이트 발동 순간만 로그 (매 분 반복 기록 방지)
   if (d.do && !prevOv) {
-    addLog("[" + d.m + "분] 확정 공식 점수가 0.85를 넘어 모델 판정을 <b>위험</b>으로 올림", "alert");
+    if (d.rep != null && d.rep >= 0.85) {
+      addLog("[" + d.m + "분] 모델(DNN) 점수 " + fmtv(d.rep, 4) + "로 <b>위험</b>, 확정 공식 점수도 0.85 초과로 이중 안전장치와 같은 결론", "alert");
+    } else {
+      addLog("[" + d.m + "분] 확정 공식 점수가 0.85를 넘어 모델 판정을 <b>위험</b>으로 올림", "alert");
+    }
   }
   prevOv = !!d.do;
   prevLb = d.lb;

@@ -306,10 +306,21 @@ def render_model_explanation_panel(
     chip_bg, _chip_border = GRADE_CHIP_TONES.get(risk_label, ("#eef1e8", "#dfe6d6"))
     reason_lines: list[str] = []
     if override:
-        reason_lines.append(
-            '<div class="story-item"><span>확정 공식으로 계산한 위험 점수가 0.85를 넘어, '
-            '모델 판정 대신 위험 등급을 적용했습니다</span></div>'
-        )
+        # 이중 안전장치 발동 분이라도 DNN 점수 자체가 이미 위험 구간이면 모델 판정과 같은 결론임.
+        #   종전 문구("모델 판정 대신")는 이 경우에도 규칙이 판정을 대신한 것처럼 읽혀 정정함.
+        #   학습셋 실측: 안전장치 발동 112분 전부 DNN 점수가 이미 0.85 이상
+        from Model.dto5 import risk_level as _v15_level
+
+        if _v15_level(rep)[0] >= 3:
+            reason_lines.append(
+                f'<div class="story-item"><span>모델(DNN) 위험 점수는 {rep:.4f}로 위험 구간(0.85 이상)이며, '
+                '확정 공식 점수도 0.85를 넘어 이중 안전장치와 같은 결론입니다</span></div>'
+            )
+        else:
+            reason_lines.append(
+                '<div class="story-item"><span>확정 공식으로 계산한 위험 점수가 0.85를 넘어, '
+                '모델 판정 대신 위험 등급을 적용했습니다</span></div>'
+            )
     for item in build_feature_importance(row, dto5):
         hint = item.get("hint")
         # hint 내 개행은 툴팁 줄바꿈으로 변환 (괄호 보충 설명을 다음 줄에 배치)
