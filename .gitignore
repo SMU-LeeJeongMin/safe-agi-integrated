@@ -35,3 +35,9 @@ Input/anchors/out/
 # 원본 재배포 방지로 data_*/ 를 막아 둔 것과 같은 이유다.
 Input/scenario_pipeline/handoff_*/
 Input/scenario_pipeline/handoff_*.zip
+
+# -- Dashboard deploy snapshot of the canonical trainset (Dashboard/tools/snapshot_trainset.py)
+#    Streamlit Cloud reads this when Input/scenario_pipeline/out_bukhan is absent.
+#    Raw anchor files (accident coordinates) are NOT included.
+!Dashboard/assets/trainset_bukhan/
+!Dashboard/assets/trainset_bukhan/*

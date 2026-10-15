@@ -26,6 +26,35 @@ from scenarios.f1.inferenceresult_panel import render_inferenceresult_panel
 from utils.explanation import make_reason_text
 
 
+# 피로 상태 → 알림 레벨 (core.trainset.ALERT_LEVEL_BY_STATE 와 같은 규약)
+_ALERT_LEVEL_BY_STATE = {"휴식 권고": 1, "즉시 중단": 2}
+
+
+def _active_alert(sequence: list | None, index: int) -> dict | None:
+    """선택 시점에 유지 중인 가장 최근 알림과 그 발송 분
+
+    알림은 피로 상태가 올라가는 분에만 alerts[] 에 기록됨 (알림 트래픽 억제 규약).
+    그래서 위험도가 가장 높은 분(기본 선택 시점)에는 alerts[] 가 비어 있어
+    DTO-5 패널이 "현재 알림 없음"으로 보이는 문제가 있었음.
+    상태가 내려가지 않은 동안은 직전 발송 알림이 유효하므로 그것을 찾아 반환함.
+    DTO-5 원본(JSON)은 바꾸지 않고 화면 표시에만 씀
+    """
+    if not sequence or index is None:
+        return None
+    last = None
+    for minute_index, item in enumerate(sequence[: int(index) + 1]):
+        if not isinstance(item, dict):
+            continue
+        state = (item.get("fatigue") or {}).get("state")
+        state_level = _ALERT_LEVEL_BY_STATE.get(str(state), 0)
+        fired = item.get("alerts") or []
+        if fired:
+            last = {"alert": fired[0], "index": minute_index, "minute": item.get("minute")}
+        elif last is not None and state_level < int(last["alert"].get("level") or 0):
+            last = None  # 상태가 알림 레벨 아래로 내려가면 알림 해제
+    return last
+
+
 def render(payload: ScenarioPayload, definition: ScenarioDefinition) -> None:
     del definition
 
@@ -80,7 +109,8 @@ def render(payload: ScenarioPayload, definition: ScenarioDefinition) -> None:
 
     render_anchor("dto5-output-panel")
     st.markdown('<div style="height:96px;"></div>', unsafe_allow_html=True)
-    render_dto5_panel(row, dto5, reason_text)
+    render_dto5_panel(row, dto5, reason_text,
+                      active_alert=_active_alert(payload.dto5_sequence, selected_idx))
 
     render_anchor("inferenceresult-save-panel")
     st.markdown('<div style="height:96px;"></div>', unsafe_allow_html=True)

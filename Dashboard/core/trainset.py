@@ -30,18 +30,35 @@ from core.source_loader import _fingerprint
 _PIPELINE_ROOT = REPO_ROOT / "Input" / "scenario_pipeline"
 PIPELINE_OUT_CANDIDATES = ("out_bukhan", "out")
 
+# 배포판용 정본 스냅샷 (Dashboard/tools/snapshot_trainset.py 산출, 저장소에 커밋됨)
+#   out_bukhan 은 .gitignore 대상이라 배포판(Streamlit Cloud)에 없음. 종전에는
+#   배포판이 정박점 없이 학습셋을 자동 생성해 PC판과 수치가 달랐음
+#   (A5 미감지, F4 하산 권고 소실 등). 정본이 없을 때 이 스냅샷을 먼저 읽어
+#   PC판과 같은 세션, 같은 라벨을 보게 함. 우선순위: out_bukhan > 스냅샷 > out
+SNAPSHOT_DIR = REPO_ROOT / "Dashboard" / "assets" / "trainset_bukhan"
+
+
+def _out_dir_candidates() -> tuple[Path, ...]:
+    """산출 폴더 후보 (우선순위 순)"""
+    return (_PIPELINE_ROOT / PIPELINE_OUT_CANDIDATES[0], SNAPSHOT_DIR,
+            *(_PIPELINE_ROOT / name for name in PIPELINE_OUT_CANDIDATES[1:]))
+
 
 def pipeline_out_dir() -> Path:
     """통합 산출물 폴더. 정본을 먼저 찾고, 없으면 마지막 후보를 그대로 반환"""
-    for name in PIPELINE_OUT_CANDIDATES:
-        path = _PIPELINE_ROOT / name
+    candidates = _out_dir_candidates()
+    for path in candidates:
         if path.is_dir() and any(path.glob("all_sessions*.csv")):
             return path
-    for name in PIPELINE_OUT_CANDIDATES:
-        path = _PIPELINE_ROOT / name
+    for path in candidates:
         if path.is_dir():
             return path
-    return _PIPELINE_ROOT / PIPELINE_OUT_CANDIDATES[-1]
+    return candidates[-1]
+
+
+def using_snapshot() -> bool:
+    """정본 스냅샷을 읽는 중인지 (배포판 기본 경로)"""
+    return pipeline_out_dir() == SNAPSHOT_DIR
 
 
 def pipeline_set_name() -> str:
@@ -612,6 +629,11 @@ def _pipeline_outputs_fresh() -> bool:
         return False
     if not all(column in label_header for column in _required_label_columns()):
         return False
+    # 스냅샷은 정본을 고정 복사한 것이라 재생성 대상이 아님. clone 직후에는
+    #   파일 시각이 모두 checkout 시각이 되어 시각 비교가 무의미하고, 재생성이
+    #   돌면 기동마다 수 분이 걸리므로 시각 검사를 건너뜀
+    if using_snapshot():
+        return True
     return not _pipeline_outputs_stale_by_time()
 
 

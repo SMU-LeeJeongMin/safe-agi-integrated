@@ -1,0 +1,409 @@
+{
+  "manifest_version": 1,
+  "note": "정박점 파일(data/*.json)은 .gitignore 대상이라 환경마다 다르다. anchors.synth_md5 가 다르면 행 수·등급 분포 비교는 무효다.",
+  "anchors": {
+    "synth": {
+      "trail_network.json": {
+        "present": true,
+        "md5": "e631c1cad7afab95eb3e6bf4033cfd8d",
+        "content_md5": "736068d2545a6a9f37b2eccd11680c67",
+        "bytes": 8694,
+        "n": 14,
+        "origin": null
+      },
+      "hazard_poi.json": {
+        "present": true,
+        "md5": "7c836a06c56e1cb8c549ec5c14666860",
+        "content_md5": "f94f96da747f3b05a6d12f7b9bf4bba4",
+        "bytes": 15878,
+        "n": 55,
+        "origin": "MEASURED:safe_db pois.cate_cd 실측 코드 (북한산) — 이름 대리 없이 코드가 유형을 정함"
+      },
+      "accident_points.json": {
+        "present": true,
+        "md5": "5158007c5fa11b694d8269390b76b6f0",
+        "content_md5": "7038ed1a330183a7dc497fb7d6541bc4",
+        "bytes": 821185,
+        "n": 6664,
+        "origin": "MEASURED:소방청 산악사고 북한산 6,664건 실좌표 (x_4326/y_4326 · 전국 31,526건에서 이 산만)"
+      },
+      "accident_cluster_anchor.json": {
+        "present": true,
+        "md5": "28dd36b7b179023c32d88e4aaa571395",
+        "content_md5": "76c2286366113c17d1d8b1005178ee48",
+        "bytes": 123108,
+        "n": 6,
+        "origin": null
+      },
+      "age_risk_table.json": {
+        "present": true,
+        "md5": "ae2968bfe8e0140364a1a5ff61824a6d",
+        "content_md5": "ae95c2066b068306bcb22ddbdf91fb24",
+        "bytes": 2304,
+        "n": 7,
+        "origin": null
+      },
+      "relief_wave.json": {
+        "present": true,
+        "md5": "75ca6c44c206a64245783b6104c7c59d",
+        "content_md5": "63da49e9617a8017e3179f7fd2f345a9",
+        "bytes": 1108,
+        "n": 6,
+        "origin": null
+      },
+      "descent_ratio.json": {
+        "present": true,
+        "md5": "7b99b1ca2701dcd19c24bcb2c191e881",
+        "content_md5": "495571496939eab37c21a224aeb07351",
+        "bytes": 1121,
+        "n": 9,
+        "origin": null
+      }
+    },
+    "synth_md5": "82bb76bd8b12ba4b0203d1c1b6a031d3",
+    "synth_content_md5": "9d0f2aa74bd094f15025fdabf2de4001",
+    "db": {
+      "hazard_poi_all.json": {
+        "present": false,
+        "md5": null,
+        "bytes": 0,
+        "n": null,
+        "origin": null
+      },
+      "trail_grid_all.json": {
+        "present": false,
+        "md5": null,
+        "bytes": 0,
+        "n": null,
+        "origin": null
+      },
+      "trail_gpx_all.json": {
+        "present": false,
+        "md5": null,
+        "bytes": 0,
+        "n": null,
+        "origin": null
+      }
+    },
+    "db_groups": {
+      "trail_grid_*.json": {
+        "n_files": 0,
+        "group_md5": null,
+        "per_file": {}
+      },
+      "trail_gpx_*.json": {
+        "n_files": 0,
+        "group_md5": null,
+        "per_file": {}
+      }
+    },
+    "raw": {
+      "Input/F1/data_raw/dist_summary_knhanes.csv": {
+        "present": true,
+        "source_id": "knhanes",
+        "content_md5": "ed54ddc7b5fcfa5bc3e1bb021a05a405",
+        "md5": "b1d22ae94c88da34eee1d1616e555ee5",
+        "bytes": 21271
+      },
+      "Input/F1/data_raw/baseline_hr_reference.csv": {
+        "present": true,
+        "source_id": "knhanes",
+        "content_md5": "a9ff9c929454b0b268a197b1a2180773",
+        "md5": "1adce43b6fcec8d49517de1a1721dacc",
+        "bytes": 1163
+      },
+      "Input/F1/data_raw/dist_summary_pamap2.csv": {
+        "present": true,
+        "source_id": "pamap2",
+        "content_md5": "6dc0d55036686510d11ff315637f96e6",
+        "md5": "054913490c66222f958689e4abe02973",
+        "bytes": 946
+      },
+      "Input/F1/data_raw/dist_summary_noneeg.csv": {
+        "present": true,
+        "source_id": "noneeg",
+        "content_md5": "73863b6fd79388afe72c82547cafd8db",
+        "md5": "8755e1195a3c2f1fe66a911e7c58526d",
+        "bytes": 838
+      },
+      "Input/F1/data_raw/dist_summary_wristppg.csv": {
+        "present": true,
+        "source_id": "wristppg",
+        "content_md5": "3e7cf49b4025bff01e91eb41e1d818ba",
+        "md5": "8f351f14e526149d9c7265c5234ca8ba",
+        "bytes": 416
+      },
+      "Input/F1/data_raw/interp_validation_wristppg.csv": {
+        "present": true,
+        "source_id": "wristppg",
+        "content_md5": "2aa75d8a2626f33eacefc74d95890d2a",
+        "md5": "f76eaed08455d89de44c2d206335a35e",
+        "bytes": 702
+      },
+      "Input/F1/data_raw/현황데이터_필수선택_정제.csv": {
+        "present": true,
+        "source_id": "fire_accident",
+        "content_md5": "4b7f5c61aa48e6f8eb010187e8717b0b",
+        "md5": "867d9ed418715b16ebd350a1699d7e98",
+        "bytes": 15964967
+      },
+      "Input/F1/data_raw/dist_summary_weather.csv": {
+        "present": true,
+        "source_id": "fire_accident",
+        "content_md5": "ee4c1e35c4505186f6351d0e1aa26bf6",
+        "md5": "96c80241d249e61d6d6eb5134ac230ea",
+        "bytes": 3329
+      },
+      "Input/F1/data_raw/poi_1961.shp": {
+        "present": true,
+        "source_id": "hazard_poi_shp",
+        "content_md5": null,
+        "md5": "545481b5907d8135161857720766fe4d",
+        "bytes": 15192
+      },
+      "Input/F1/data_raw/poi_1961.dbf": {
+        "present": true,
+        "source_id": "hazard_poi_shp",
+        "content_md5": null,
+        "md5": "a4079d3ce93f896e9ceb1510f19b1388",
+        "bytes": 151209
+      },
+      "Input/A1/data_raw/dist_summary_dem_slope.csv": {
+        "present": true,
+        "source_id": "dem_copernicus",
+        "content_md5": "46734792ed073e90636a90f5c500fd44",
+        "md5": "7c816df39bb3facd4cda894284846387",
+        "bytes": 240
+      },
+      "Input/A1/data_raw/steep_zone_stats.csv": {
+        "present": true,
+        "source_id": "dem_copernicus",
+        "content_md5": "80fe1467f71d3e8c02456717179c3a8d",
+        "md5": "af870b253c5a7b2f84d1600769455cd5",
+        "bytes": 257
+      },
+      "Input/F1/data_raw/weather_anchor.json": {
+        "present": true,
+        "source_id": "kma_advisory",
+        "content_md5": "87456a2656455b8ad1c6150d7b7249b7",
+        "md5": "7acf6428b3158410951c3deb277fb0e2",
+        "bytes": 3584
+      },
+      "Input/scenario_pipeline/build_age_risk_table.py": {
+        "present": true,
+        "source_id": "mois_population",
+        "content_md5": null,
+        "md5": "47bdb9689379659236bcb1844458cf6d",
+        "bytes": 12187
+      },
+      "Input/scenario_pipeline/build_descent_ratio.py": {
+        "present": true,
+        "source_id": "forest_trail_std",
+        "content_md5": null,
+        "md5": "98f8a04a91b8379679379a0278024914",
+        "bytes": 7826
+      }
+    },
+    "raw_content_md5": "5427ea24a8b51c15f78c99a77e37b519"
+  },
+  "outputs": {
+    "all_sessions.csv": {
+      "present": true,
+      "rows": 21443,
+      "cols": 57,
+      "x_cols": 57,
+      "y_cols": 0,
+      "md5": "edcdf39faa2cef1944addd5873061429"
+    },
+    "train_ready.csv": {
+      "present": true,
+      "rows": 94147,
+      "cols": 205,
+      "x_cols": 154,
+      "y_cols": 51,
+      "md5": "7ef13ea1c9ef7659e4862cac85802539",
+      "label_dists": {
+        "y_risk_level": {
+          "정상": 71452,
+          "주의": 13961,
+          "경고": 7762,
+          "위험": 972
+        },
+        "y_a1_label": {
+          "정상": 59967,
+          "경고": 18256,
+          "주의": 12976,
+          "위험": 2948
+        },
+        "y_f2_label": {
+          "정상": 53702,
+          "경고": 16810,
+          "주의": 13433,
+          "위험": 10202
+        },
+        "y_f3_action": {
+          "정상": 89675,
+          "하산 준비": 2350,
+          "지금 하산": 1482,
+          "즉시 하산": 640
+        }
+      },
+      "label_dist": {
+        "정상": 71452,
+        "주의": 13961,
+        "경고": 7762,
+        "위험": 972
+      }
+    }
+  },
+  "build": {
+    "n_sessions": 484,
+    "n_min": 45,
+    "seed": 20260804,
+    "session_date": "2026-08-23",
+    "label_evidence": {
+      "F1": {
+        "grade": "OUTCOME_PROXY",
+        "static": {
+          "F1_fatigue": "OUTCOME_PROXY"
+        },
+        "runtime": {},
+        "superseded": {},
+        "ungrounded": []
+      },
+      "A1": {
+        "grade": "EXTERNAL_ANCHORED",
+        "static": {},
+        "runtime": {
+          "accident": "MEASURED",
+          "age_risk": "EXTERNAL_ANCHORED",
+          "hazard_poi": "MEASURED",
+          "trail": "MEASURED"
+        },
+        "superseded": {
+          "A1_hazard_poi": "hazard_poi",
+          "A1_accident": "accident",
+          "A1_age_risk": "age_risk"
+        },
+        "ungrounded": []
+      },
+      "F4": {
+        "grade": "PROJECT_DERIVED",
+        "static": {
+          "F4_slope": "MEASURED",
+          "F4_fitness_level": "MEASURED",
+          "F4_trail_difficulty": "PROJECT_DERIVED"
+        },
+        "runtime": {
+          "descent_ref": "MEASURED"
+        },
+        "superseded": {},
+        "ungrounded": []
+      },
+      "A2": {
+        "grade": "MODELED",
+        "static": {
+          "A2_sighting_grade": "MODELED"
+        },
+        "runtime": {},
+        "superseded": {},
+        "ungrounded": []
+      },
+      "E1": {
+        "grade": "PROJECT_DERIVED",
+        "static": {
+          "E1_impact": "EXTERNAL_ANCHORED",
+          "E1_no_response": "PROJECT_DERIVED"
+        },
+        "runtime": {},
+        "superseded": {},
+        "ungrounded": []
+      },
+      "F2": {
+        "grade": "MODELED",
+        "static": {
+          "F2_stress": "MODELED"
+        },
+        "runtime": {
+          "relief_wave": "MEASURED"
+        },
+        "superseded": {},
+        "ungrounded": []
+      },
+      "F3": {
+        "grade": "PROJECT_DERIVED",
+        "static": {
+          "F3_terrain_shade": "PROJECT_DERIVED"
+        },
+        "runtime": {
+          "descent_ratio": "OFFICIAL_DERIVED",
+          "descent_ref": "MEASURED",
+          "sunset": "OFFICIAL_DERIVED"
+        },
+        "superseded": {
+          "F3_sunset": "sunset",
+          "F3_civil_twilight": "sunset",
+          "F3_descent_speed": "descent_ratio",
+          "F3_descent_dist": "descent_ref"
+        },
+        "ungrounded": []
+      },
+      "A5": {
+        "grade": "MEASURED",
+        "static": {},
+        "runtime": {
+          "accident_cluster": "MEASURED",
+          "relief_wave": "MEASURED"
+        },
+        "superseded": {
+          "A5_cluster_attr": "accident_cluster",
+          "A5_cluster_coord": "accident_cluster",
+          "A5_cluster_radius": "accident_cluster",
+          "A5_terrain": "relief_wave"
+        },
+        "ungrounded": []
+      },
+      "E2": {
+        "grade": "PROJECT_DERIVED",
+        "static": {
+          "E2_weather": "OFFICIAL_DERIVED",
+          "E2_lightning": "PROJECT_DERIVED"
+        },
+        "runtime": {},
+        "superseded": {},
+        "ungrounded": []
+      }
+    },
+    "evidence_grounded": [
+      "F1",
+      "A1",
+      "F4",
+      "A2",
+      "E1",
+      "F2",
+      "F3",
+      "A5",
+      "E2"
+    ],
+    "evidence_caveated": [],
+    "param_versions": "a1-v1.0-timeline-calibrated-CONFIRMED-20260810|f4-v1-cutoff-backderived-20260820|a2-v0-structural-20260804|e1-v0-structural-20260804|f3-v0.2-proposal-20260811|f2-v0.4-proposal-20260812|a5-v1-cutoff-backderived-20260820",
+    "ready_for_training": [
+      "F1",
+      "A1",
+      "F4",
+      "A2",
+      "E1",
+      "F2",
+      "F3",
+      "A5",
+      "E2"
+    ],
+    "structural_only": [],
+    "anchor_fallback": []
+  },
+  "stale": {
+    "comparable": true,
+    "stale": false,
+    "anchor_synth_md5_at_build": "82bb76bd8b12ba4b0203d1c1b6a031d3"
+  }
+}

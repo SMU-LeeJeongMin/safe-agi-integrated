@@ -55,7 +55,8 @@ def _quad_bubble(index: int, title: str, blocks_html: str, horizontal: bool = Tr
     )
 
 
-def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str) -> None:
+def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str,
+                      active_alert: dict | None = None) -> None:
     del reason_text
     render_panel_banner(6, "DTO-5 Output Panel", "모델 판단 결과가 앱과 서버로 전달될 DTO-5 핵심 필드로 정리되는 과정을 보여주는 panel")
 
@@ -64,6 +65,11 @@ def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str) -> None:
     nearest_shelter = fatigue.get("nearest_shelter")
     alerts = dto5.get("alerts") or []
     first_alert = alerts[0] if alerts else {}
+    # 이 분에 새로 발송된 알림이 없으면, 상태가 유지되는 동안 유효한 직전 알림을 표시
+    carried = None
+    if not first_alert and isinstance(active_alert, dict) and active_alert.get("alert"):
+        first_alert = active_alert["alert"]
+        carried = active_alert
 
     render_subsection("DTO-5 핵심 필드", first=True)
 
@@ -133,6 +139,17 @@ def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str) -> None:
         + _bubble_block("제목", alert_title)
         + _bubble_block("메시지", alert_message)
     )
+    if carried is not None:
+        sent_minute = carried.get("minute")
+        sent_text = (f"{int(sent_minute)}분차 발송" if isinstance(sent_minute, (int, float))
+                     else f"{int(carried.get('index', 0))}분차 발송")
+        alert_html += _bubble_block(
+            "발송 시점",
+            f"{sent_text}, 현재 유지 중",
+            "알림은 피로 상태가 올라간 분에 한 번 발송되고<br />"
+            "상태가 내려갈 때까지 유효함 (같은 알림을 매분 다시 보내지 않음)",
+            wide=True,
+        )
 
     # 나비형 4분할 + 중앙 서버 아이콘
     st.markdown(

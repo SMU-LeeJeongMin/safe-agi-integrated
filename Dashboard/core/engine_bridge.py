@@ -248,7 +248,10 @@ def dto5_sequence_from_windows(scenario: str, windows: pd.DataFrame,
                 head = pred.get("risk_level")
                 level = int(head.item() if hasattr(head, "item") else head)
                 label = _F4_ACTION_LABELS.get(level, str(level))
-            elif sid in ("F2", "A1"):
+            elif sid in ("F2", "A1", "A5"):
+                # A5도 등급 컷오프가 v1.5 임계가 아닌 고유값(0.25/0.47/0.64)이라
+                #   rep 임계 매핑을 쓰면 경고 이상이 나오지 않음(핵심부 진입 22세션 중 0).
+                #   분류 헤드 출력을 등급으로 쓰면 22세션 전부 경고 이상, 정상 세션 오경보 0
                 # F2·A1: 등급 사다리가 v1.5 임계가 아니라 시나리오 고유 컷오프 +
                 # 하드룰(HANDOFF §4)이라 rep 임계 매핑의 구조적 상한이 66%/81%에
                 # 그친다(14차 실측). 분류 헤드는 그 사다리를 라벨로 직접 학습했으므로
@@ -285,7 +288,7 @@ def dto5_sequence_from_windows(scenario: str, windows: pd.DataFrame,
             risk["label"] = label
             risk["source"] = "dnn_v1"
             # 분류 헤드 vs 임계 매핑 대조 (F4/F2/A1은 헤드가 곧 등급이라 대조 무의미)
-            if sid not in ("F4", "F2", "A1") and not pred.get("rule_override"):
+            if sid not in ("F4", "F2", "A1", "A5") and not pred.get("rule_override"):
                 head = pred.get("risk_level")
                 head_level = (_RISK_LABEL_TO_LEVEL.get(head) if isinstance(head, str)
                               else (int(head) if head is not None else None))

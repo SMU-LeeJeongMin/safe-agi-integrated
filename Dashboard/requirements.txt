@@ -1,4 +1,37 @@
+# Dashboard runtime dependencies (versions pinned)
+#
+# NOTE: keep this file ASCII-only. Non-ASCII bytes make pip fail with
+#   UnicodeDecodeError('cp949') on Korean-locale Windows.
+#
+# Why pinned
+#   The deck.gl bundle that actually draws the map ships inside the
+#   streamlit frontend, not pydeck. A different streamlit version handles
+#   marker size caps (sizeMaxPixels, radiusMaxPixels) differently for the
+#   same layer JSON, so the map looks different per PC.
+#   Dashboard/requirements.txt was pinned to streamlit==1.45.1 already,
+#   but this file had no pin, so two PCs could drift by install date.
+#
+#   pillow is imported by components/panel_kit._triangle_icon to build the
+#   PNG triangle marker; it was missing from the list. Without it the whole
+#   map falls back to st.map.
+#
+# Compare environments with: python Dashboard/tools/env_check.py
+
 streamlit==1.45.1
-pandas
-plotly
-pydeck
+pandas==2.3.3
+plotly==6.9.0
+pydeck==0.9.3
+pillow==11.3.0
+pyshp==2.3.1
+
+# Accident cluster anchor generation (Input/scenario_pipeline/accident_cluster.py)
+scikit-learn==1.8.0
+
+# safe_db read-only queries
+SQLAlchemy==2.0.52
+psycopg2-binary==2.9.12
+
+# DNN serving engines (Model/engines) -- CPU build baseline.
+# The PyPI Windows wheel is the CPU build; verified against torch==2.13.0+cpu.
+# Without torch the monitor silently serves rule_fallback instead of dnn_v1.
+torch==2.13.0

@@ -1727,19 +1727,30 @@ window.addEventListener("load", fitFrame);
 """
 
 
-def _broadcast_rows(features, dto5_sequence) -> list[dict]:
+def _broadcast_rows(features, dto5_sequence, scenario_id: str = "F1") -> list[dict]:
     """현재 세션의 분 단위 실데이터를 중계용 행 목록으로 변환 (열 부재 시 None)
 
     DNN 엔진(Model/engines)이 사용 가능하면 분마다 DNN 판정도 함께 실음
     (dl = DNN 등급, dc = 모델 신뢰도, do = 위험 게이트 발동). 엔진이 없으면
     해당 키가 빠지고 위젯은 규칙 판정만 중계함 (기존 동작과 동일)
+
+    시나리오 구분
+      F1      분 단위 신호로 F1 엔진을 직접 호출 (기존 동작)
+      그 외   F1 엔진을 부르지 않음. 종전에는 모든 시나리오 화면에서 F1 엔진을
+              불러, torch 가 있는 환경에서는 F3, E2 같은 규칙 시나리오에도
+              F1 모델 값이 "학습한 모델(DNN)"로 표시되는 문제가 있었음.
+              DTO-5 시퀀스의 risk.source 가 dnn_v1 이면(그 시나리오 엔진이
+              이미 추론한 값) DNN 판정으로 표기하고, 아니면 규칙 판정으로 표기
     """
+    sid = str(scenario_id or "F1").upper()
     # 세션 전체 DNN 판정 (엔진 미설치, 실패 시 None — 중계는 그대로 진행)
-    try:
-        from core import engine_bridge
-        dnn_results = engine_bridge.predict_session(features, "F1")
-    except Exception:
-        dnn_results = None
+    dnn_results = None
+    if sid == "F1":
+        try:
+            from core import engine_bridge
+            dnn_results = engine_bridge.predict_session(features, "F1")
+        except Exception:
+            dnn_results = None
 
     rows: list[dict] = []
 
@@ -1818,6 +1829,9 @@ def _broadcast_rows(features, dto5_sequence) -> list[dict]:
             "dc": None,
             "do": 0,
         }
+        if dnn is None and sid != "F1" and risk.get("source") == "dnn_v1":
+            # 시나리오 엔진이 DTO-5 생성 단계에서 이미 추론한 값 (점수, 등급 그대로)
+            item["eng"] = "dnn"
         if dnn is not None:
             # [3]은 DNN 출력이 정본 — 점수 e1, e2와 등급을 DNN 값으로 교체.
             # 알림(al)과 피로 상태(fs)는 파이프라인 발행 기록이라 유지
@@ -1839,7 +1853,7 @@ def _broadcast_rows(features, dto5_sequence) -> list[dict]:
 def render_training_progress_mockup(scenario_id: str) -> None:
     """[3] 하단: 모델 계산 과정 라이브 중계 — 선택한 세션의 실데이터가 분 단위로
     모델을 통과하는 전 과정(수신, 변환, 계산, 판정, 전송)을 끊김 없이 재생"""
-    del scenario_id
+    sid = str(scenario_id or "F1").upper()
     # 페이지 렌더러가 담아 둔 현재 세션 데이터 (세션 변경 시 함께 갱신)
     feed = st.session_state.get("_broadcast_feed")
     data_json = None
@@ -1847,7 +1861,7 @@ def render_training_progress_mockup(scenario_id: str) -> None:
     if feed is not None:
         features, dto5_sequence = feed
         if features is not None and len(features) > 0:
-            rows = _broadcast_rows(features, dto5_sequence)
+            rows = _broadcast_rows(features, dto5_sequence, sid)
             has_dnn = any(r.get("eng") == "dnn" for r in rows)
             data_json = json.dumps(rows, ensure_ascii=False)
 
@@ -1859,17 +1873,32 @@ def render_training_progress_mockup(scenario_id: str) -> None:
 
     st.markdown('<div class="model-section-gap"></div>', unsafe_allow_html=True)
     render_subsection("모델 계산 과정")
-    _dnn_note = (
-        ' 3번 계산과 4번 판정 칸의 값은 학습한 모델(DNN)이 낸 것입니다. '
-        '모델이 그 등급이라고 확신하는 정도는 아래 중계 로그에 모델 신뢰도로 적습니다 '
-        '(100%면 다른 등급일 가능성을 거의 안 본다는 뜻입니다). '
-        '다만 가장 높은 위험 등급만은 모델에 맡기지 않습니다. '
-        '확정 공식으로 계산한 위험 점수가 0.85를 넘으면 모델 판정을 덮고 위험으로 올립니다 '
-        '(학습 자료에 위험 사례가 없어 모델이 그 등급을 배우지 못했기 때문입니다). '
-        '5번 알림은 모델이 그때그때 내는 것이 아니라 파이프라인이 이미 발행한 기록입니다.'
-        if has_dnn
-        else (" (DNN 엔진 미연결 — 규칙 공식 값으로 중계 중)" if data_json else "")
-    )
+    # 안내 문구: 시나리오의 판정 경로(F1 엔진, 시나리오 엔진, 확정 규칙)에 맞춰 구분
+    try:
+        from core.engine_bridge import dnn_serving_enabled
+        dnn_expected = dnn_serving_enabled(sid)
+    except Exception:
+        dnn_expected = False
+    if has_dnn and sid == "F1":
+        _dnn_note = (
+            ' 3번 계산과 4번 판정 칸의 값은 학습한 모델(DNN)이 낸 것입니다. '
+            '모델이 그 등급이라고 확신하는 정도는 아래 중계 로그에 모델 신뢰도로 적습니다 '
+            '(100%면 다른 등급일 가능성을 거의 안 본다는 뜻입니다). '
+            '이중 안전장치로, 확정 공식으로 계산한 위험 점수가 0.85를 넘으면 '
+            '모델 판정과 관계없이 위험으로 올립니다. '
+            '5번 알림은 모델이 그때그때 내는 것이 아니라 파이프라인이 이미 발행한 기록입니다.'
+        )
+    elif has_dnn:
+        _dnn_note = (
+            f' 3번 계산과 4번 판정 칸의 값은 {sid} 시나리오의 학습한 모델(DNN)이 낸 것입니다. '
+            '5번 알림은 모델이 그때그때 내는 것이 아니라 파이프라인이 이미 발행한 기록입니다.'
+        )
+    elif data_json and dnn_expected:
+        _dnn_note = " (DNN 엔진 미연결 — 규칙 공식 값으로 중계 중)"
+    elif data_json:
+        _dnn_note = f" {sid} 시나리오는 확정 규칙 공식으로 판정하며, 3번과 4번 칸은 그 공식의 계산 값입니다."
+    else:
+        _dnn_note = ""
     st.markdown(
         (
             '<div class="panel-description">'
