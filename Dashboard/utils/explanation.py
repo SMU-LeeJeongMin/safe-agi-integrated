@@ -112,7 +112,22 @@ def ref_hr_baseline(row: pd.Series) -> dict[str, Any]:
     Input 산출물(23컬럼)에 기준값이 없으면 기존 상수로 폴백한다.
     개인 변동폭(std)은 산출물에 컬럼이 없어 hr_z 역산으로 유도하고, 불가하면 상수 사용.
     """
-    max_hr = to_float(row.get("ref_max_hr"), default=0.0) or MAX_HR_60S
+    max_hr = to_float(row.get("ref_max_hr"), default=0.0)
+    if not max_hr:
+        # 통합 학습셋에는 ref_max_hr 컬럼이 없음. 같은 행의 심박 ÷ 심박 부담도로 역산하면
+        #   파이프라인이 실제로 쓴 기준(Tanaka 208 − 0.7 × 실제 나이)이 그대로 나옴.
+        #   종전처럼 60대 대표값(163)으로 폴백하면 30대 사용자 화면에
+        #   "179.4 ÷ 163 = 0.959" 같은 맞지 않는 계산식이 표시되는 문제 발생
+        hr_now = to_float(row.get("hr_mean_bpm"), default=0.0)
+        ratio_now = to_float(row.get("hr_ratio_maxhr"), default=0.0)
+        if hr_now > 0 and ratio_now > 0:
+            derived_max = hr_now / ratio_now
+            if 100.0 <= derived_max <= 230.0:
+                max_hr = round(derived_max, 1)
+    if not max_hr:
+        # 역산이 불가하면 나이로 Tanaka 공식 적용, 나이도 없으면 60대 대표값
+        age_now = to_float(row.get("age"), default=0.0)
+        max_hr = round(208.0 - 0.7 * age_now, 1) if 10.0 <= age_now <= 100.0 else MAX_HR_60S
     rest_hr = to_float(row.get("ref_resting_hr"), default=0.0) or HR_BASELINE
     hr = to_float(row.get("hr_mean_bpm"))
     hr_z = to_float(row.get("hr_z_personal"))
@@ -217,7 +232,7 @@ def build_feature_calculations(row: pd.Series) -> list[dict[str, str]]:
         {
             "feature": "hr_ratio_maxhr",
             "원본 입력": f"hr_mean_bpm {hr:.1f}",
-            "계산 과정": f"{hr:.1f} ÷ {baseline['max_hr']:.0f} (기준 최대심박)",
+            "계산 과정": f"{hr:.1f} ÷ {baseline['max_hr']:.1f} (기준 최대심박)",
             "값": f"{ratio:.3f}",
             "해석": (
                 f"임계 {HR_OVERLOAD_RATIO:.2f} 초과 → 심박 과부하"

@@ -165,9 +165,9 @@ ITEM_SPECS: dict[str, dict[str, Any]] = {
         "good": "일몰까지 시간이 넉넉히 남아",
     },
     "descent_speed_mpm": {
-        "label": "하산 속도", "fmt": "{:.1f}", "unit": "m/분", "high_bad": False,
+        "label": "현재 이동 속도", "fmt": "{:.1f}", "unit": "m/분", "high_bad": False,
         "bad": "하산이 느려 해가 지기 전에 못 내려올 수 있어",
-        "good": "하산 속도가 충분해 해가 지기 전에 내려올 수 있어",
+        "good": "이동 속도가 충분해 해가 지기 전에 내려올 수 있어",
     },
     "expected_descent_min": {
         "label": "예상 하산 소요", "fmt": "{:.0f}", "unit": "분", "high_bad": True,

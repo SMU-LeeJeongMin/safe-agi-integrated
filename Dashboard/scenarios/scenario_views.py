@@ -1733,9 +1733,11 @@ def _f3_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
                  "들머리 잔여거리 ÷ 개인 하산 속도.\n"
                  "잔여거리의 기준점은 safe_db pois 실측 들머리(cate_cd 100000)이며 "
                  f"하산 속도 배수는 {_f3_descent_factor_note()}"),
-                ("하산 속도", fmt(row.get("descent_speed_mpm"), 1, " m/min"),
+                ("현재 이동 속도", fmt(row.get("descent_speed_mpm"), 1, " m/min"),
                  "최근 구간 실측 이동 속도 (관측 평활 창 "
-                 f"{getattr(rulebook.params('F3'), 'DESCENT_SPEED_WINDOW_MIN', 3):.0f}분)"),
+                 f"{getattr(rulebook.params('F3'), 'DESCENT_SPEED_WINDOW_MIN', 3):.0f}분).\n"
+                 "예상 하산 시간은 이 값이 아니라 개인 하산 속도로 계산하며, "
+                 "이 값은 멈춤이나 급감속을 잡는 이동 지연 보조 신호로만 씀"),
                 ("들머리 잔여 거리", fmt(row.get("descent_dist_m"), 0, " m"),
                  "현재 지점부터 실측 들머리까지 등산로를 따라 남은 거리.\n"
                  "종전에는 GPX 트랙의 첫 점을 들머리로 가정했으나 트랙 방향이 "
@@ -1984,7 +1986,7 @@ F3_VIEW = ScenarioView(
     input_groups=_f3_input_groups,
     timeseries_tabs=[
         ("여유 시간", [("sunset_margin_min", "여유 시간(분)")]),
-        ("하산 속도", [("descent_speed_mpm", "하산 속도(m/min)")]),
+        ("이동 속도", [("descent_speed_mpm", "현재 이동 속도(m/min)")]),
         ("주광/예상 하산", [("min_to_sunset", "잔여 주광(분)"), ("expected_descent_min", "예상 하산(분)")]),
     ],
     feature_description=(
@@ -1997,7 +1999,7 @@ F3_VIEW = ScenarioView(
     contributions=_f3_contributions,
     whatif_metrics=[
         WhatIfMetric("여유시간", "분", (-60.0, 180.0), 5.0, "sunset_margin_min", "{:.0f}"),
-        WhatIfMetric("하산속도", "m/min", (0.0, 60.0), 1.0, "descent_speed_mpm", "{:.0f}"),
+        WhatIfMetric("이동속도", "m/min", (0.0, 60.0), 1.0, "descent_speed_mpm", "{:.0f}"),
     ],
     personas=_f3_personas,
     persona_flow=(

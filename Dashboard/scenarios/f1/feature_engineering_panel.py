@@ -132,7 +132,13 @@ def _build_f1_story(row: pd.Series) -> dict:
     cumulative = _to_float(row.get("cumulative_min"))
     age_text = trainset.display_age_group(row.get("age")) or str(row.get("age_group") or "해당 연령대")
     max_hr_table = _load_max_hr_table()
-    max_hr_30s = float(max_hr_table.get("30s", 184))
+    # 비교 연령대: 사용자와 다른 연령대를 골라야 비교 문장이 의미가 있음
+    #   (50세 미만이면 60대, 이상이면 30대와 비교)
+    age_value = _to_float(row.get("age"), default=None)
+    if age_value is not None and age_value < 50:
+        compare_label, compare_max = "60대", float(max_hr_table.get("60s", 163))
+    else:
+        compare_label, compare_max = "30대", float(max_hr_table.get("30s", 184))
     minute = _to_float(row.get("minute_idx"), default=None)
 
     shares = story_shares([
@@ -146,7 +152,7 @@ def _build_f1_story(row: pd.Series) -> dict:
         "items": [
             (f'현재 심박수 <b>{hr:.0f} bpm</b>은 {age_text} 기준 최대심박수 {baseline["max_hr"]:.0f} bpm의 {pct:.0f}% 수준', False),
             (f'심박 과부하 기준(최대심박수의 {HR_OVERLOAD_RATIO * 100:.0f}%)을 {"넘은 상태" if ratio >= HR_OVERLOAD_RATIO else "넘지 않은 상태"}, 산행 시작 후 <b>{cumulative:.0f}분</b> 경과', False),
-            (f'같은 심박수 {hr:.0f} bpm도 30대(최대심박수 {max_hr_30s:.0f} bpm)에게는 {hr / max_hr_30s * 100:.0f}% 수준이므로, 절대값이 아닌 <b>개인 기준 대비 비율</b>로 판단', True),
+            (f'같은 심박수 {hr:.0f} bpm이라도 {compare_label}(최대심박수 {compare_max:.0f} bpm)에게는 {hr / compare_max * 100:.0f}% 수준이므로, 절대값이 아닌 <b>개인 기준 대비 비율</b>로 판단', True),
         ],
         "shares": shares,
         "score_name": "위험 점수",
