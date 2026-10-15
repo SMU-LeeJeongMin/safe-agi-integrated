@@ -41,3 +41,9 @@ Input/scenario_pipeline/handoff_*.zip
 #    Raw anchor files (accident coordinates) are NOT included.
 !Dashboard/assets/trainset_bukhan/
 !Dashboard/assets/trainset_bukhan/*
+
+# -- Dashboard deploy snapshot of display anchors (same tool, Dashboard/tools/snapshot_trainset.py)
+#    shelter/trailhead/hazard POI + relief_wave + descent_ratio only.
+#    Accident-derived files (accident_points, accident_cluster_anchor) are NOT included.
+!Dashboard/assets/anchors_bukhan/
+!Dashboard/assets/anchors_bukhan/*

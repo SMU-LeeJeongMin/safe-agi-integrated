@@ -37,6 +37,28 @@ PIPELINE_OUT_CANDIDATES = ("out_bukhan", "out")
 #   PC판과 같은 세션, 같은 라벨을 보게 함. 우선순위: out_bukhan > 스냅샷 > out
 SNAPSHOT_DIR = REPO_ROOT / "Dashboard" / "assets" / "trainset_bukhan"
 
+# 배포판용 정박점 스냅샷 (같은 도구 산출, 저장소에 커밋됨)
+#   data_bukhan, data 도 .gitignore 대상이라 배포판에는 쉼터, 들머리, 위험 POI와
+#   기복 파장, 하산 속도비가 없어 화면이 "없음"이나 반경 원, 기본 문구로 나왔음.
+#   원본 폴더가 없을 때만 이 폴더를 읽음 (PC판은 원본 우선, 동작 불변)
+#   사고 좌표 계열(accident_points, accident_cluster_anchor)은 넣지 않음
+ANCHOR_SNAPSHOT_DIR = REPO_ROOT / "Dashboard" / "assets" / "anchors_bukhan"
+_ANCHOR_DIR_NAMES = ("data_bukhan", "data")
+
+
+def anchor_dirs() -> tuple[Path, ...]:
+    """정박점 폴더 후보 (우선순위 순). 원본 세트 폴더 다음에 배포 스냅샷"""
+    return (*(_PIPELINE_ROOT / name for name in _ANCHOR_DIR_NAMES), ANCHOR_SNAPSHOT_DIR)
+
+
+def anchor_file(filename: str) -> Path | None:
+    """정박점 파일 경로. 후보 폴더에서 처음 있는 것, 없으면 None"""
+    for directory in anchor_dirs():
+        path = directory / filename
+        if path.is_file():
+            return path
+    return None
+
 
 def _out_dir_candidates() -> tuple[Path, ...]:
     """산출 폴더 후보 (우선순위 순)"""
@@ -107,7 +129,7 @@ def pipeline_stale_note() -> str | None:
 #
 # 세트별 폴더를 훑어 먼저 걸리는 것을 쓰지 않음 — 다른 산의 쉼터가 조용히
 # 들어오는 것을 Input 쪽이 막았고 대시보드도 같은 규약을 씀
-_SHELTER_DIR_CANDIDATES = ("data_bukhan", "data")
+#   폴더 후보는 anchor_dirs() (원본 세트 폴더, 배포 스냅샷 순)
 
 # 프레임 검사 상한 (미터)
 #   POI 파일만 새 산으로 바꾸고 학습셋을 재생성하지 않으면, 세션 좌표는 옛 프레임에
@@ -120,8 +142,9 @@ FRAME_MAX_M = 15_000.0
 @st.cache_data(show_spinner=False)
 def _shelter_anchor() -> dict[str, Any]:
     """shelter_poi.json 을 읽어 점 목록과 등급을 반환. 없으면 빈 dict"""
-    for name in _SHELTER_DIR_CANDIDATES:
-        path = _PIPELINE_ROOT / name / "shelter_poi.json"
+    for directory in anchor_dirs():
+        path = directory / "shelter_poi.json"
+        name = directory.name
         if not path.is_file():
             continue
         try:
@@ -249,8 +272,9 @@ def nearest_shelter(lat: Any, lon: Any, speed_mpm: float = 50.0) -> dict[str, An
 @st.cache_data(show_spinner=False)
 def _relief_wave_anchor() -> dict[str, Any]:
     """relief_wave.json 을 읽어 파장과 등급을 반환. 없으면 빈 dict"""
-    for name in _SHELTER_DIR_CANDIDATES:
-        path = _PIPELINE_ROOT / name / "relief_wave.json"
+    for directory in anchor_dirs():
+        path = directory / "relief_wave.json"
+        name = directory.name
         if not path.is_file():
             continue
         try:
@@ -269,6 +293,30 @@ def _relief_wave_anchor() -> dict[str, Any]:
             "dir": name,
         }
     return {}
+
+
+@st.cache_data(show_spinner=False)
+def descent_ratio_status() -> dict[str, Any]:
+    """descent_ratio.json (하산 속도비) 상태. 없거나 읽기 실패면 available False
+
+    F3 배수 자체는 Input f3_params 가 data/descent_ratio.json 에서 읽음.
+    배포판에는 그 파일이 없어 화면 문구가 "미적용(1.0)"으로 나오지만, 배포판이
+    읽는 학습셋 스냅샷은 PC에서 배수를 적용해 만든 것이라 문구와 데이터가 어긋남.
+    화면 문구가 스냅샷 쪽 정박 문장을 대신 쓸 수 있게 함
+    """
+    path = anchor_file("descent_ratio.json")
+    if path is None:
+        return {"available": False}
+    try:
+        with open(path, encoding="utf-8") as fp:
+            payload = json.load(fp)
+        factor = float(payload["descent_speed_factor"])
+    except Exception:
+        return {"available": False}
+    if factor <= 0:
+        return {"available": False}
+    return {"available": True, "factor": factor,
+            "origin": str(payload.get("anchor_origin") or "")}
 
 
 def relief_wave_status() -> dict[str, Any]:
@@ -593,7 +641,8 @@ def _newest_input_mtime() -> float:
     # 정박점 폴더는 세트별로 나뉘어 있음 (data_bukhan 정본, data 공용).
     #   14차부터 build_anchor_sets 가 세트 폴더에 직접 쓰므로 data/ 만 보면
     #   정박점 교체 시각을 놓침
-    for name in ("data", *_SHELTER_DIR_CANDIDATES):
+    #   배포 스냅샷(ANCHOR_SNAPSHOT_DIR)은 Input 입력이 아니므로 검사하지 않음
+    for name in ("data", *_ANCHOR_DIR_NAMES):
         anchor_dir = pipeline_dir / name
         if not anchor_dir.is_dir():
             continue

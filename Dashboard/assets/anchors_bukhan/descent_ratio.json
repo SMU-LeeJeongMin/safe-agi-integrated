@@ -1,0 +1,28 @@
+{
+ "anchor_origin": "OFFICIAL_DERIVED:하산 속도비 = median(상행분 ÷ 하행분) = 1.418 (북한산 454구간 · p25 1.25~p75 1.50). 산림빅데이터거래소 등산로 표준데이터 TB_FGDI_WG_MT_WAY_ALL (PMNTN_UPPL 상행 · PMNTN_GODN 하행 소요시간(분) · 기준일 2016-12-31). ⚠️ 하행 0분 86구간 제외 — 0 이 '짧다' 인지 '미기입' 인지 데이터가 말하지 않는다. ⚠️ 분 단위 정수라 짧은 구간의 비는 거칠다(그래서 중위수)",
+ "columns": [
+  "PMNTN_UPPL",
+  "PMNTN_GODN"
+ ],
+ "descent_speed_factor": 1.418,
+ "grade": "OFFICIAL_DERIVED",
+ "mountain": "북한산",
+ "nationwide": {
+  "mean": 1.4253,
+  "median": 1.4286,
+  "n_dropped": 7490,
+  "n_used": 50400,
+  "p25": 1.3333,
+  "p75": 1.5
+ },
+ "source": "산림빅데이터거래소 등산로 표준데이터 TB_FGDI_WG_MT_WAY_ALL (PMNTN_UPPL 상행 · PMNTN_GODN 하행 소요시간(분) · 기준일 2016-12-31)",
+ "target": {
+  "mean": 1.4036,
+  "median": 1.418,
+  "n_dropped": 86,
+  "n_used": 454,
+  "p25": 1.25,
+  "p75": 1.5
+ },
+ "url": "https://www.forestdata.kr/"
+}

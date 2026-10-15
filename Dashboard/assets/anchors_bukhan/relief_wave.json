@@ -1,0 +1,22 @@
+{
+ "anchor_origin": "MEASURED:능선 기복 파장 198m — 실측 GPX 고도 프로파일의 인접 극값 간격 중위 99m x 2 (북한산 · 폴리라인 160점 · 호장 2318m · 극값 6개 · 사분위 88~160m). ⚠️ 최소 기복 진폭 10m 미만은 봉우리로 세지 않는다 — GPX 고도의 1m 계단 잡음을 세면 파장이 0 으로 수렴한다. 종전 800m 는 국내 일반론(봉우리 간격 500~1,000m)의 중앙값이었다. ⚠️ 능선 항의 국소 경사는 파장에 무관하다(g_eff 로 소거). 🔴 다만 절벽 급강하 항과 위상 간섭이 있어 **위험 POI 근방 경사는 조금 달라진다** — A1 라벨이 소폭 움직일 수 있다",
+ "grade": "MEASURED",
+ "mountain": "북한산",
+ "relief_wave_m": 197.8,
+ "stats": {
+  "alt_max": 594.0,
+  "alt_min": 123.0,
+  "arc_total_m": 2318.5,
+  "gap_max": 1767.8,
+  "gap_min": 11.7,
+  "gap_p25": 87.5,
+  "gap_p75": 159.8,
+  "half_period_m": 98.9,
+  "min_prominence_m": 10.0,
+  "n_alt_missing": 0,
+  "n_extrema": 6,
+  "n_points": 160,
+  "wave_m": 197.8
+ },
+ "v0_project_derived_m": 800.0
+}

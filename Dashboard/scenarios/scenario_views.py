@@ -1699,6 +1699,15 @@ def _f3_descent_factor_note() -> str:
                  else getattr(p, "DESCENT_SPEED_ORIGIN", "") or "").strip()
     grade = origin.split(":", 1)[0].strip()
     if grade not in _DESCENT_ANCHORED_GRADES:
+        # 배포판 대응: Input 쪽 파일은 없어도 배포 스냅샷에 하산 속도비가 있으면
+        #   그 정박 문장을 씀 (스냅샷 학습셋이 그 배수로 만들어졌기 때문)
+        snap = trainset.descent_ratio_status()
+        snap_origin = str(snap.get("origin") or "")
+        if snap.get("available") and snap_origin.split(":", 1)[0].strip() in _DESCENT_ANCHORED_GRADES:
+            factor = float(snap["factor"])
+            origin = snap_origin
+            grade = origin.split(":", 1)[0].strip()
+    if grade not in _DESCENT_ANCHORED_GRADES:
         return ("미적용(1.0)이며, 근거 없이 배수를 쓰지 않는다는 결정임. "
                 "산림빅데이터거래소 등산로 상행 및 하행 소요시간으로 실측 정박 가능")
     detail = _anchor_text(origin.split(":", 1)[1]) if ":" in origin else ""

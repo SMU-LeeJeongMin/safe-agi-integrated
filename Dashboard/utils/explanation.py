@@ -349,7 +349,10 @@ def build_pipeline_summary(row: pd.Series, dto5: dict[str, Any]) -> list[dict[st
 
     shelter = get_nested(dto5, ["fatigue", "nearest_shelter"], None)
     if isinstance(shelter, dict):
-        shelter_text = f"{shelter.get('name')}, {shelter.get('distance_m')}m, {shelter.get('est_min')}분"
+        # 반올림 0분은 "0분" 대신 "1분 미만"으로 표기
+        est = shelter.get('est_min')
+        est_text = "1분 미만" if isinstance(est, (int, float)) and est <= 0 else f"{est}분"
+        shelter_text = f"{shelter.get('name')}, {shelter.get('distance_m')}m, {est_text}"
     else:
         shelter_text = "없음"
 

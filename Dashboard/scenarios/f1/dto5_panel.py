@@ -26,6 +26,15 @@ def _fmt_float(value: object, digits: int = 4) -> str:
         return "-"
 
 
+def _est_min_text(value: object) -> str:
+    """예상 시간 표기. 반올림 0분(보행 50m/분 기준 25m 안쪽)은 "약 0분" 대신 "1분 미만"으로 표기"""
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError):
+        return "-"
+    return "1분 미만" if minutes <= 0 else f"약 {minutes}분"
+
+
 def _bubble_block(label: str, value: object, tooltip: str | None = None, wide: bool = False) -> str:
     """말풍선 내부 라벨+값 블록. 툴팁 HTML(<br /> 포함)을 그대로 허용한다."""
     if tooltip:
@@ -118,7 +127,7 @@ def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str,
                 wide=True,
             )
             + _bubble_block("거리", f"{nearest_shelter.get('distance_m', '-')} m")
-            + _bubble_block("예상 시간", f"약 {nearest_shelter.get('est_min', '-')}분")
+            + _bubble_block("예상 시간", _est_min_text(nearest_shelter.get("est_min")))
         )
     else:
         shelter_html = _bubble_block("추천 쉼터", "없음")

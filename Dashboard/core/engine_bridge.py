@@ -279,6 +279,14 @@ def dto5_sequence_from_windows(scenario: str, windows: pd.DataFrame,
                 if len(reg_cols) > 1:
                     scores[reg_cols[1]] = e2
                 risk["scores"] = scores
+                if len(reg_cols) < 2:
+                    # A1 회귀 헤드는 y_a1 하나뿐이라 y_a2는 라벨 값이 그대로 남음.
+                    #   화면 정의(대표값 = y_a1, y_a2 중 큰 값)와 맞추려면 남은 점수까지
+                    #   포함해 최대값을 다시 잡아야 함. 엔진 e1, e2만 쓰면 대표값이
+                    #   화면의 y_a2보다 작게 표시되는 모순 발생 (s_0048 31분: 0.5995 < 0.7041)
+                    representative = round(max(
+                        [representative] + [float(v) for v in scores.values()
+                                            if isinstance(v, (int, float)) and v == v]), 4)
             else:
                 # F1 구조 (e1_biometric / e2_combined)
                 risk["e1_biometric"] = e1

@@ -1313,10 +1313,11 @@ def _geo_anchors(kind: str) -> list[dict[str, Any]]:
     """
     import json
 
-    from core.registry import REPO_ROOT
+    from core.trainset import anchor_dirs
 
-    roots = [REPO_ROOT / "Input" / "scenario_pipeline" / name
-             for name in ("data_bukhan", "data")]
+    # 원본 세트 폴더(data_bukhan, data) 다음에 배포 스냅샷(Dashboard/assets/anchors_bukhan).
+    #   스냅샷에는 사고 클러스터 좌표가 없으므로 배포판 A5는 반경 원 표시 유지
+    roots = list(anchor_dirs())
 
     def _load(filename: str):
         for root in roots:
