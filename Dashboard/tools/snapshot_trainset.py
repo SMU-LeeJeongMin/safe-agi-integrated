@@ -11,7 +11,8 @@
 #     all_windows_w1.csv      train_ready.csv 중 window_size == 1 행만 원문 그대로 추출
 #                             (대시보드는 분 단위 라벨만 읽으므로 1/3/5/10/13 창 전체가 불필요.
 #                              train_ready.csv 는 100MB 를 넘어 GitHub 단일 파일 한도 초과)
-#     all_sessions_meta.json, dataset_manifest.json  (있으면 복사)
+#     dataset_manifest.json   스냅샷 낡음 판정용 매니페스트 (있으면 복사)
+#                             core/trainset.pipeline_manifest 가 읽음
 #   정박점은 화면 표시에 필요한 5종만 Dashboard/assets/anchors_bukhan 으로 복사함
 #     shelter_poi.json      F1, F2 추천 쉼터 (safe_db pois 쉼터 코드 8종)
 #     trailhead_poi.json    F3, F4 지도 들머리 지점
@@ -36,7 +37,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC_DIR = REPO_ROOT / "Input" / "scenario_pipeline" / "out_bukhan"
 DST_DIR = REPO_ROOT / "Dashboard" / "assets" / "trainset_bukhan"
-COPY_AS_IS = ("all_sessions.csv", "all_sessions_meta.json", "dataset_manifest.json")
+COPY_AS_IS = ("all_sessions.csv", "dataset_manifest.json")
 ANCHOR_SRC_DIR = REPO_ROOT / "Input" / "scenario_pipeline" / "data_bukhan"
 ANCHOR_DST_DIR = REPO_ROOT / "Dashboard" / "assets" / "anchors_bukhan"
 ANCHOR_FILES = ("shelter_poi.json", "trailhead_poi.json", "hazard_poi.json",

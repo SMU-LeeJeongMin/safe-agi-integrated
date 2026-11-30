@@ -6,8 +6,8 @@
 # 입력: 아이나비 DTO-2 배포본(산별 JSON 120개, 각 파일에 links/nodes 포함)
 # 출력: Dashboard/assets/trails/
 #   trail_index.npz  최근접 판정용 지점 격자 (약 100m 축약, lat/lon/mid)
-#   trail_lines.npz  지도 표시용 링크 폴리라인 (약 25m 간격 축약, 좌표열 + 오프셋 + mid)
 #   mountains.json   mid → {name, mountain_id, raw_id}
+#   (trail_lines.npz 는 읽는 곳이 없어 더 이상 저장하지 않음)
 #
 # DTO-2가 갱신되면 이 스크립트를 다시 실행해 참조표만 교체.
 # 서버 trail_nodes, trail_links에 실적재되면 monitor/trail_ref.py의 조회 대상만 DB로 교체 가능.
@@ -99,19 +99,11 @@ def build(src_dir: str) -> None:
         lon=np.asarray(node_lon, dtype=np.float32),
         mid=np.asarray(node_mid, dtype=np.int16),
     )
-    np.savez_compressed(
-        os.path.join(OUT_DIR, "trail_lines.npz"),
-        lat=np.asarray(line_lat, dtype=np.float32),
-        lon=np.asarray(line_lon, dtype=np.float32),
-        off=np.asarray(line_off, dtype=np.int32),
-        mid=np.asarray(line_mid, dtype=np.int16),
-    )
     with open(os.path.join(OUT_DIR, "mountains.json"), "w", encoding="utf-8") as fh:
         json.dump(mountains, fh, ensure_ascii=False, indent=1)
 
     print(
-        f"산 {len(mountains)}개, 판정 지점 {len(node_lat):,}개, "
-        f"폴리라인 {len(line_mid):,}개 ({len(line_lat):,}점) → {OUT_DIR}"
+        f"산 {len(mountains)}개, 판정 지점 {len(node_lat):,}개 → {OUT_DIR}"
     )
 
 
