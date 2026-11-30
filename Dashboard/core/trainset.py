@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -60,12 +62,49 @@ def anchor_file(filename: str) -> Path | None:
     return None
 
 
+# ── 경로 탐색 결과의 짧은 메모 (TTL) ──
+#
+# 모니터 갱신 한 번에 세션 수 x 수 회 불리는 uses_pipeline() 등이 매번 폴더 glob와
+# is_dir 로 같은 경로를 다시 찾고 있었음 (프로파일에서 호출당 비용의 대부분).
+# 경로 탐색 결과는 거의 안 바뀌므로 몇 초만 기억한다.
+#   - 파일 내용 변경은 여기서 다루지 않음: CSV 읽기 쪽 캐시가 파일 지문(mtime, size)으로 잡음
+#   - 새 폴더나 파일이 생기는 경우는 최대 TTL 만큼 늦게 인지함
+#   - 산출물을 재생성한 직후에는 _clear_path_memos() 로 바로 비움 (_ensure_pipeline_outputs)
+#   - 결과가 None 이어도 기억함 (산출물 없음 상태에서 매번 glob 하지 않기 위함)
+_PATH_MEMO_TTL_SEC = 5.0
+_path_memos: list[dict[tuple, tuple[float, Any]]] = []
+
+
+def _ttl_memo(func):
+    store: dict[tuple, tuple[float, Any]] = {}
+    _path_memos.append(store)
+
+    @functools.wraps(func)
+    def wrapper(*args):
+        now = time.monotonic()
+        hit = store.get(args)
+        if hit is not None and now - hit[0] < _PATH_MEMO_TTL_SEC:
+            return hit[1]
+        value = func(*args)
+        store[args] = (now, value)
+        return value
+
+    return wrapper
+
+
+def _clear_path_memos() -> None:
+    """경로 탐색 메모를 전부 비움 (산출물을 새로 만든 직후 호출)"""
+    for store in _path_memos:
+        store.clear()
+
+
 def _out_dir_candidates() -> tuple[Path, ...]:
     """산출 폴더 후보 (우선순위 순)"""
     return (_PIPELINE_ROOT / PIPELINE_OUT_CANDIDATES[0], SNAPSHOT_DIR,
             *(_PIPELINE_ROOT / name for name in PIPELINE_OUT_CANDIDATES[1:]))
 
 
+@_ttl_memo
 def pipeline_out_dir() -> Path:
     """통합 산출물 폴더. 정본을 먼저 찾고, 없으면 마지막 후보를 그대로 반환"""
     candidates = _out_dir_candidates()
@@ -537,6 +576,7 @@ def trainset_root(scenario_id: str) -> Path:
 _NON_DATA_CSV_PREFIXES = ("dist_summary", "dist_samples", "interp_validation")
 
 
+@_ttl_memo
 def _first_csv(directory: Path) -> Path | None:
     """폴더에서 학습 데이터 CSV를 고른다.
 
@@ -584,6 +624,7 @@ def windows_csv(scenario_id: str) -> Path | None:
 
 # ── scenario_pipeline 통합 산출물 경로 탐색 ──
 
+@_ttl_memo
 def _pipeline_sessions_csv() -> Path | None:
     out = pipeline_out_dir()
     if not out.is_dir():
@@ -603,6 +644,7 @@ def _pipeline_sessions_csv() -> Path | None:
 _LABEL_CSV_NAMES = ("all_windows_w1.csv", "train_ready.csv")
 
 
+@_ttl_memo
 def _pipeline_labels_csv() -> Path | None:
     out = pipeline_out_dir()
     if not out.is_dir():
@@ -749,6 +791,8 @@ def _ensure_pipeline_outputs() -> bool:
         del result
     except Exception:
         pass
+    # 방금 파일을 만들었으므로 TTL 안에 남은 "산출물 없음" 메모를 버리고 다시 찾음
+    _clear_path_memos()
     # 재생성 실패 시에도 기존 산출물이 있으면 구버전인 채로 계속 사용 (표시 우선)
     return _pipeline_sessions_csv() is not None
 
