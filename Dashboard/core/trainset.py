@@ -374,20 +374,36 @@ def pipeline_label_columns() -> dict[str, dict[str, Any]]:
     return rulebook.label_columns()
 
 
-def pipeline_scenarios() -> tuple[str, ...]:
-    """통합 CSV로 잘라 읽는 시나리오 목록
+@st.cache_data(show_spinner=False)
+def _pipeline_scenarios_cached(path_text: str, fingerprint: tuple[int, int]) -> tuple[str, ...]:
+    """라벨 CSV 헤더를 읽어 부착 시나리오를 판정 (파일 지문 단위 캐시)
 
-    후보(스펙 유도) 중 라벨 CSV에 대표값 컬럼이 실제로 있는 것만 남긴다.
-    산출물이 아직 없으면 후보 전체를 반환해 재생성 경로를 막지 않는다
+    uses_pipeline()이 모니터 갱신마다 세션 수 x 수 회 호출되는데, 그때마다
+    라벨 CSV를 열어 헤더를 읽고 있었음 (시연 44초에 12,974회). 결과는 파일이
+    바뀌지 않는 한 같으므로 파일 지문(mtime, size)을 키로 캐시한다.
+    재생성이나 스냅샷 교체로 파일이 바뀌면 지문이 달라져 자동으로 다시 계산됨
     """
+    del fingerprint
     candidates = pipeline_label_columns()
-    header = _csv_header(_pipeline_labels_csv())
+    header = _csv_header(Path(path_text))
     if not header:
         return tuple(candidates)
     return tuple(
         scenario_id for scenario_id, spec in candidates.items()
         if spec["rep"] in header
     )
+
+
+def pipeline_scenarios() -> tuple[str, ...]:
+    """통합 CSV로 잘라 읽는 시나리오 목록
+
+    후보(스펙 유도) 중 라벨 CSV에 대표값 컬럼이 실제로 있는 것만 남긴다.
+    산출물이 아직 없으면 후보 전체를 반환해 재생성 경로를 막지 않는다
+    """
+    path = _pipeline_labels_csv()
+    if path is None or not path.is_file():
+        return tuple(pipeline_label_columns())
+    return _pipeline_scenarios_cached(str(path), _fingerprint(path))
 
 
 def _required_session_columns() -> tuple[str, ...]:
