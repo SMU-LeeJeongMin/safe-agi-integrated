@@ -251,7 +251,7 @@ def render_model_explanation_panel(
     reason_text: str,
     explanation: dict[str, Any] | None = None,
 ) -> None:
-    render_panel_banner(3, "Model Explanation Panel", "변환된 feature를 기반으로 위험도와 피로 상태가 어떻게 계산되는지 보여주는 panel")
+    render_panel_banner(3, "Model Explanation Panel", "심박, 걸음, 경사 중 어떤 숫자 때문에 피로 단계가 정해졌는지 보여 줌")
 
     risk = dto5.get("risk", {})
     fatigue = dto5.get("fatigue", {})

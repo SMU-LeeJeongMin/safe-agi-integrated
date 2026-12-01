@@ -2080,6 +2080,125 @@ def inject_global_css() -> None:
             width: 10px;
             height: 10px;
         }
+        /* ── 2026-11-30 피드백 반영 (1027 보고서) ───────────────────── */
+        /* DTO-6 [2] 카드: 한글 이름 아래 응답 필드명 작은 글씨 */
+        .feat2-head-field {
+            color: #688e5d; font-size: .82rem; font-weight: 600;
+            margin-top: 2px; letter-spacing: 0;
+        }
+        /* 카드 값: 의미가 먼저 읽히도록 크게 */
+        .feat2-value-big {
+            color: #1f2937; font-size: 1.32rem; font-weight: 800;
+            line-height: 1.35; margin-top: 2px; word-break: keep-all;
+        }
+        .feat2-value-note { color: #667085; font-size: .88rem; font-weight: 600; margin-top: 4px; }
+        /* 공식과 계산 과정은 접어 둠 */
+        .feat2-calc { margin-top: 14px; border-top: 1px dashed #c9d4bb; padding-top: 8px; }
+        .feat2-calc > summary {
+            cursor: pointer; color: #2e6b35; font-size: .92rem; font-weight: 700;
+            list-style: none;
+        }
+        .feat2-calc > summary::-webkit-details-marker { display: none; }
+        .feat2-calc > summary::before { content: "▸ "; }
+        .feat2-calc[open] > summary::before { content: "▾ "; }
+
+        /* DTO-6 [3] 난이도 흐름 카드 */
+        .diff-step {
+            background: #ffffff; border-radius: 10px; padding: 10px 12px;
+            border: 1px solid #dfe6d6;
+        }
+        .diff-step-name { color: #2e6b35; font-weight: 800; font-size: .98rem; }
+        .diff-step-no {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 20px; height: 20px; border-radius: 50%; margin-right: 6px;
+            background: #2e6b35; color: #ffffff; font-size: .78rem; font-weight: 800;
+        }
+        .diff-step-detail { color: #374151; font-size: .92rem; font-weight: 600; margin-top: 4px; line-height: 1.5; }
+        .diff-step-arrow { text-align: center; color: #688e5d; font-weight: 800; margin: 2px 0; }
+        .diff-final {
+            background: #2e6b35; color: #ffffff; border-radius: 10px;
+            padding: 12px 14px; margin-top: 2px;
+        }
+        .diff-final-name { font-weight: 800; font-size: 1rem; }
+        .diff-final-value { margin-top: 6px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .diff-dots { display: inline-flex; gap: 5px; }
+        .diff-dot {
+            width: 14px; height: 14px; border-radius: 50%;
+            background: rgba(255, 255, 255, .28); display: inline-block;
+        }
+        .diff-dot.on { background: #ffffff; }
+        .diff-dot-label { font-weight: 800; font-size: 1.1rem; }
+        .diff-check {
+            margin-top: 14px; border: 1px dashed #a3b285; border-radius: 10px;
+            padding: 10px 12px; background: #f6f8f1;
+        }
+        .diff-check-name { color: #667085; font-size: .88rem; font-weight: 700; }
+        .diff-check-value { color: #1f2937; font-size: 1rem; font-weight: 800; margin-top: 4px; }
+        .diff-check-note { color: #667085; font-size: .86rem; font-weight: 600; margin-top: 2px; line-height: 1.45; }
+        /* 현행 계산 순서: 개인화 흐름과 같은 카드 4장을 화살표로 연결 */
+        .diff-order-title { color: #374151; font-size: 1rem; font-weight: 800; margin: 4px 0 4px; }
+        .maml-flow.diff-order-flow {
+            grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr) 40px minmax(0, 1fr) 40px minmax(0, 1fr);
+            gap: 10px;
+        }
+        .maml-flow.diff-order-flow .maml-flow-arrow { font-size: 1.8rem; }
+        .maml-flow.diff-order-flow .model3-card { padding: 20px 18px 22px; }
+        @media (max-width: 900px) {
+            .maml-flow.diff-order-flow { grid-template-columns: 1fr; }
+        }
+        .diff-legacy { color: #98a2b3; font-size: .82rem; font-weight: 500; margin-top: 10px; }
+
+        /* What-If 0, 1 입력: 왼쪽 보기 전용 체크 상자와 오른쪽 체크박스를 같은 모양으로 */
+        .whatif-check { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+        .whatif-check-box {
+            width: 22px; height: 22px; border-radius: 6px; border: 2px solid #a3b285;
+            background: #ffffff; display: inline-flex; align-items: center; justify-content: center;
+            color: #ffffff; font-size: .9rem; font-weight: 800; line-height: 1;
+        }
+        .whatif-check-box.on { background: #2e6b35; border-color: #2e6b35; }
+        .whatif-check-text { color: #1f2937; font-weight: 700; font-size: 1rem; }
+        /* 체크박스 요소는 마크다운 글씨보다 위쪽에 붙어 그려져 옆 항목 이름과 높이가
+           어긋나므로 위 여백으로 가운데를 맞춤 (왼쪽 보기 전용 상자와 같은 높이) */
+        [class*="st-key-wfcheck_"] { padding-top: 16px; }
+        [class*="st-key-wfcheck_"] label p { font-weight: 700; font-size: 1rem; color: #1f2937; }
+        [class*="st-key-wfcheck_"] label span:first-child { transform: scale(1.15); }
+
+        /* 같은 연령대 비교: 순위 문구를 내 값 표시 바로 위로 */
+        .peer-gauge-wrap.peer-gauge-wrap-rank { padding-top: 46px; }
+        .peer-mark-label .peer-mark-rank {
+            display: block; color: #374151; font-size: .9rem; font-weight: 700;
+        }
+        .peer-mark-label .peer-mark-value { display: block; }
+        .peer-mark-label { text-align: center; }
+        .peer-mark-label.peer-mark-label-left { transform: translateX(-6px); text-align: left; }
+        .peer-mark-label.peer-mark-label-right { transform: translateX(calc(-100% + 6px)); text-align: right; }
+        .peer-ends {
+            display: flex; justify-content: space-between; margin-top: 2px;
+            font-size: .86rem; font-weight: 700;
+        }
+        .peer-end-risk { color: #c83e3e; }
+        /* 위험한 쪽 바깥 25% 구간: 빨강 빗금 (색과 무늬를 함께 써 색약에서도 구분) */
+        .peer-danger {
+            position: absolute; top: 0; bottom: 0;
+            background: repeating-linear-gradient(135deg, rgba(200, 62, 62, .30) 0 6px,
+                                                   rgba(200, 62, 62, .16) 6px 12px);
+        }
+        /* 내 값이 위험한 쪽 바깥 25%에 들면 마커와 값 글씨를 빨강으로 */
+        .peer-mark.danger { background: #c83e3e; }
+        .peer-mark-label.danger, .peer-mark-label.danger .peer-mark-value { color: #c83e3e; }
+        .peer-end-safe { color: #688e5d; }
+
+        /* 시간별 그래프 아래 알림 단계 띠 범례 */
+        .series-band-legend {
+            display: flex; flex-wrap: wrap; gap: 6px 18px; margin: -10px 0 6px;
+            font-size: .92rem; font-weight: 600; color: #374151;
+        }
+        .series-band-chip { display: inline-flex; align-items: center; gap: 6px; }
+        .series-band-chip i {
+            display: inline-block; width: 16px; height: 12px; border-radius: 3px;
+        }
+        /* 시간별 그래프 아래 띠 안내 문구 */
+        .series-band-note { color: #667085; font-size: .9rem; font-weight: 600; margin: -6px 0 8px; line-height: 1.5; }
         </style>
         """,
         unsafe_allow_html=True,

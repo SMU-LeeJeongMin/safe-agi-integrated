@@ -168,7 +168,7 @@ def render_feature_engineering_panel(
     features: pd.DataFrame,
     dto5_sequence: list[dict],
 ) -> None:
-    render_panel_banner(2, "Feature Engineering Panel", "입력값을 모델이 판단할 수 있는 1분 단위 feature로 변환하는 과정을 보여주는 panel")
+    render_panel_banner(2, "Feature Engineering Panel", '들어온 값을 "위험 지점까지 31 m", "평소보다 심박 20% 높음"처럼 바로 판단할 수 있는 숫자로 바꾸는 단계')
 
     calc_rows = build_feature_calculations(row)
     calc_by_feature = {item["feature"]: item for item in calc_rows}

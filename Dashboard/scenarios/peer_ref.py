@@ -371,6 +371,26 @@ def rank_phrase(pct: float, high_bad: bool) -> tuple[str, bool]:
     return f"값이 낮은 쪽 {max(1, int(round(pct)))}%", alert
 
 
+def count_phrase(pct: float) -> tuple[int, bool]:
+    """"100명 중 N명보다 높음(낮음)" 표기용 (N, 높음 여부)
+
+    1027 보고서 피드백 6번. "값이 낮은 쪽 98%"는 처음 보는 사람이 뜻을 바로
+    읽지 못함. 같은 연령대 100명을 세워 놓고 몇 명보다 높은지(낮은지)로 바꿈
+    pct는 내 값보다 낮은 사람 비율(0~100). 절반 이상보다 높으면 "높음"으로,
+    아니면 내 값보다 높은 사람 비율로 "낮음"을 적음. N은 1~99로 묶음
+    """
+    upper = 100.0 - float(pct)
+    if upper <= 50.0:
+        return min(99, max(1, int(round(float(pct))))), True
+    return min(99, max(1, int(round(upper)))), False
+
+
+def count_label(pct: float) -> str:
+    """막대 위 내 값 표시 위에 붙는 문구 (예: 같은 연령대 100명 중 98명보다 낮음)"""
+    n, higher = count_phrase(pct)
+    return f"같은 연령대 100명 중 {n}명보다 {'높음' if higher else '낮음'}"
+
+
 def meaning_text(item: dict[str, Any]) -> str:
     """게이지 아래 한 줄 해석 — "그래서 좋은 건가 나쁜 건가"에 답함
 
@@ -385,21 +405,24 @@ def meaning_text(item: dict[str, Any]) -> str:
     """
     pct = float(item["pct"])
     high_bad = bool(item["high_bad"])
-    rank, _alert = rank_phrase(pct, high_bad)
     who = item.get("who") or "같은 연령대"
     danger = pct if high_bad else (100.0 - pct)
+    # 순위는 "100명 중 N명보다 높음(낮음)"으로 적음 (1027 보고서 피드백 6번)
+    n, higher = count_phrase(pct)
+    rank = f"{who} 100명 중 {n}명보다 {'높습니다' if higher else '낮습니다'}"
 
     if danger >= PEER_ALERT_PCT:
         clause = item.get("bad")
         tail = (f"{clause} 부담이 큰 쪽으로 봐야 합니다"
                 if clause else "부담이 큰 쪽으로 봐야 합니다")
-        return f"{who} 가운데 {rank}입니다. {tail}"
+        return f"{rank}. {tail}"
     if danger <= 100.0 - PEER_ALERT_PCT:
         clause = item.get("good")
         tail = (f"{clause} 부담이 적은 쪽입니다"
                 if clause else "부담이 적은 쪽입니다")
-        return f"{who} 가운데 {rank}입니다. {tail}"
-    return f"{who} 가운데 {rank}로, 같은 연령대의 평소 범위에서 크게 벗어나지 않습니다"
+        return f"{rank}. {tail}"
+    rank_mid = f"{who} 100명 중 {n}명보다 {'높아' if higher else '낮아'}"
+    return f"{rank_mid}, 같은 연령대의 평소 범위에서 크게 벗어나지 않습니다"
 
 
 def build(scenario_id: str, row: pd.Series) -> dict[str, Any]:

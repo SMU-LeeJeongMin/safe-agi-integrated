@@ -54,7 +54,7 @@ def _status_line(risk_value: object, label: object, state: object) -> str:
 
 
 def render_whatif_panel(row: pd.Series, dto5: dict) -> None:
-    render_panel_banner(4, "What-If Simulating Panel", "입력값을 바꿨을 때 모델 결과가 어떻게 달라지는지 확인하는 panel")
+    render_panel_banner(4, "What-If Simulating Panel", "거리나 심박 같은 값을 직접 바꿔 보면서 판단이 어떻게 달라지는지 실험")
 
     current = {
         "hr_mean_bpm": to_float(row.get("hr_mean_bpm"), 120.0),

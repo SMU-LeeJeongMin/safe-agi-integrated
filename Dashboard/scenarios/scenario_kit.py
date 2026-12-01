@@ -216,7 +216,7 @@ def render_title(view: ScenarioView) -> None:
 
 def render_dto1(view: ScenarioView, row: pd.Series, features: pd.DataFrame | None, dto5_sequence: list[dict] | None) -> None:
     number, (title, description) = 1, view.banner_texts.get(
-        1, ("DTO-1 Input Panel", "워치, GPS, 환경 데이터가 모델에 들어가기 전 어떤 값으로 들어왔는지 확인하는 panel")
+        1, ("DTO-1 Input Panel", "산에 있는 사람의 워치와 GPS, 주변 환경에서 방금 들어온 값 (심박, 위치, 걸음 등)")
     )
     render_panel_banner(number, title, description)
 
@@ -278,7 +278,16 @@ def render_timeseries_section(view: ScenarioView, row: pd.Series, features: pd.D
                         title=f"시간별 {y_label} 변화",
                         labels={"ts_kst": x_axis_label, col: y_label},
                     )
+                    legend_html, note = _decorate_series_fig(view, col, fig, graph_df, row,
+                                                             dto5_sequence)
                     st.plotly_chart(add_selected_line(fig), use_container_width=True)
+                    if legend_html:
+                        # 띠 이름과 거리는 그래프 안 글씨 대신 그래프 바로 아래 범례로 표기
+                        #   (좁은 띠에서는 글씨가 띠 밖으로 삐져나와 축 숫자와 겹침)
+                        st.markdown(legend_html, unsafe_allow_html=True)
+                    if note:
+                        st.markdown(f'<div class="series-band-note">{escape(note)}</div>',
+                                    unsafe_allow_html=True)
 
     with tabs[-1]:
         fig_risk = px.line(
@@ -289,6 +298,122 @@ def render_timeseries_section(view: ScenarioView, row: pd.Series, features: pd.D
             labels={"ts_kst": x_axis_label, "risk_representative": "대표 위험도"},
         )
         st.plotly_chart(add_selected_line(fig_risk), use_container_width=True)
+
+
+# 그래프 알림 단계 띠 색 (주의, 경고, 위험). 등급 캡슐 색(TONE_CHIPS)과 같은 계열
+_BAND_FILL = {1: "#fbecc4", 2: "#f9dcbc", 3: "#eda6a6"}
+
+
+def _distance_bands(scenario_id: str, row: pd.Series, column: str,
+                    max_m: float, step_m: float = 1.0) -> list[tuple[float, float, int]]:
+    """거리 축 알림 단계 띠 (시작 m, 끝 m, 단계)
+
+    거리만 바꿔 가며 판정 규칙(rulebook.judge)을 그대로 돌려 단계가 바뀌는 거리를 찾음.
+    거리 기준을 화면에 따로 적어 두지 않으므로 규칙이나 컷오프가 바뀌면 띠도 따라감.
+    나머지 입력(사고 밀도, 심각도, 경사 등)은 지금 보고 있는 시점의 값을 씀
+    """
+    bands: list[tuple[float, float, int]] = []
+    current_level, start = None, 0.0
+    d = 0.0
+    while d <= max_m + 1e-9:
+        try:
+            level = int(rulebook.judge(scenario_id, row, {column: float(d)})["level"])
+        except Exception:
+            return []
+        if level != current_level:
+            if current_level is not None and current_level > 0:
+                bands.append((start, d, current_level))
+            current_level, start = level, d
+        d += step_m
+    if current_level is not None and current_level > 0:
+        bands.append((start, max_m, current_level))
+    return bands
+
+
+# 거리 띠를 그리는 (시나리오, 거리 컬럼) → (바깥 경계 상수 이름, 대상 이름, 단계가 달라지는 요인)
+_DISTANCE_BAND_SPECS = {
+    ("A1", "dist_to_hazard_m"): ("R_OUTER", "위험 지점", "이탈 거리, 경사, 접근 여부 등 다른 값"),
+    ("A2", "dist_to_sighting_m"): ("R_SIGHT_OUTER", "출몰 지점", "동물 위험 등급, 출몰 후 지난 시간, 시간대 등 다른 값"),
+    ("A5", "dist_to_accident_cluster_m"): ("R_CLUSTER_OUTER", "사고 다발 구역",
+                                           "그 구역의 사고 밀도"),
+}
+
+
+def _decorate_series_fig(view: "ScenarioView", column: str, fig, graph_df: pd.DataFrame,
+                         row: pd.Series, dto5_sequence: list[dict]) -> tuple[str, str]:
+    """시간별 그래프에 알림 단계 띠와 구간 음영을 얹음. (그래프 위 범례 HTML, 그래프 아래 안내 문구) 반환
+
+    거리 그래프(A1 위험 지점, A2 출몰 지점, A5 사고 지점): 거리 구간을 주의, 경고, 위험
+      띠로 칠함 (1027 보고서 피드백 7번, 12/1 A1, A2까지 확대)
+    A5 사고 밀도와 심각도 그래프: 사고 다발 구역을 지나간 시간 구간을 음영 처리 (1차 수정 9번)
+    """
+    sid = str(getattr(view, "scenario_id", "") or "").upper()
+    spec = _DISTANCE_BAND_SPECS.get((sid, column))
+    if spec is not None:
+        # 거리가 판정에 영향을 주는 범위는 근접 정규화 바깥 경계까지. 그 밖은 근접도가
+        #   0으로 고정되어 거리로 단계가 바뀌지 않으므로 띠를 그리지 않음
+        outer_param, what, depends = spec
+        outer = float(getattr(rulebook.params(sid), outer_param, 300.0))
+        # 4단계(A1 하드 룰)는 화면 등급이 위험(L3)으로 합쳐지므로 띠도 3단계로 묶음
+        bands = []
+        for y0, y1, level in _distance_bands(sid, row, column, outer, step_m=1.0):
+            level = min(int(level), 3)
+            if bands and bands[-1][2] == level and abs(bands[-1][1] - y0) < 1e-6:
+                bands[-1] = (bands[-1][0], y1, level)
+            else:
+                bands.append((y0, y1, level))
+        for y0, y1, level in bands:
+            fig.add_hrect(
+                y0=y0, y1=min(y1, outer), fillcolor=_BAND_FILL.get(level, "#fbecc4"),
+                opacity=0.75, line_width=0, layer="below",
+            )
+        if not bands:
+            return "", ""
+        # 범례: 가까운 거리(위험)부터 차례로
+        chips = "".join(
+            '<span class="series-band-chip">'
+            f'<i style="background:{_BAND_FILL.get(level, "#fbecc4")};"></i>'
+            f'<b style="color:{TONE_COLORS[min(level, 3)]};">'
+            f'{escape(rulebook.level_label(sid, level))} (L{level})</b> '
+            f'{y0:,.0f} ~ {y1:,.0f} m</span>'
+            for y0, y1, level in bands
+        )
+        legend_html = f'<div class="series-band-legend">{chips}</div>'
+        minute = row.get("minute_idx")
+        when = (f"지금 보고 있는 {int(minute)}분차" if minute is not None and pd.notna(minute)
+                else "지금 보고 있는 시점")
+        return legend_html, ("띠는 이 거리 안에 들어오면 앱 알림이 몇 단계로 가는지 보여 줍니다. "
+                f"단계별 거리는 {depends}에 따라 달라지며, {when}의 값 기준입니다. "
+                f"{outer:,.0f} m 밖은 {what}에서 멀어 거리로 단계가 바뀌지 않아 띠를 그리지 않았습니다.")
+    if sid != "A5":
+        return "", ""
+    if column in ("accident_cluster_density", "accident_severity"):
+        # 사고 다발 구역 통과 구간: 값이 0보다 큰 시간 (구역 안에서만 그 구역 값이 유지되고
+        #   반경 밖에서는 0으로 처리되므로, 0보다 큰 구간이 곧 구역 통과 시간)
+        minutes = list(graph_df["ts_kst"])
+        values = list(pd.to_numeric(graph_df[column], errors="coerce").fillna(0.0))
+        spans: list[tuple[float, float]] = []
+        start = None
+        for i, (minute, value) in enumerate(zip(minutes, values)):
+            if value > 0 and start is None:
+                start = minute
+            if value <= 0 and start is not None:
+                spans.append((float(start), float(minutes[i - 1])))
+                start = None
+        if start is not None and minutes:
+            spans.append((float(start), float(minutes[-1])))
+        for x0, x1 in spans:
+            fig.add_vrect(x0=x0 - 0.5, x1=x1 + 0.5, fillcolor="#eda6a6", opacity=0.28,
+                          line_width=0, layer="below",
+                          annotation_text=f"사고 다발 구역 통과 {x0:.0f}~{x1:.0f}분",
+                          annotation_position="top left",
+                          annotation_font=dict(size=12, color="#7a1f1f"))
+        if spans:
+            outer = float(getattr(rulebook.params(sid), "R_CLUSTER_OUTER", 300.0))
+            return "", (f"붉은 음영은 사고 다발 구역(사고가 몰린 곳 반경 {outer:,.0f} m) 안을 지나간 시간입니다. "
+                    "구역 안에서는 그 구역의 값이 유지되고, 밖에서는 0으로 처리됩니다.")
+        return "", ""
+    return "", ""
 
 
 # ── [2] 하단 설명 카드 (기여도 + 측정값과 판단 기준) ──
@@ -405,7 +530,7 @@ def render_story_card(story: dict[str, Any], label: str, tone_index: int) -> Non
 
 def render_feature_engineering(view: ScenarioView, row: pd.Series, features: pd.DataFrame, dto5_sequence: list[dict]) -> None:
     title, description = view.banner_texts.get(
-        2, ("Feature Engineering Panel", "입력값을 모델이 판단할 수 있는 1분 단위 feature로 변환하는 과정을 보여주는 panel")
+        2, ("Feature Engineering Panel", '들어온 값을 "위험 지점까지 31 m", "평소보다 심박 20% 높음"처럼 바로 판단할 수 있는 숫자로 바꾸는 단계')
     )
     render_panel_banner(2, title, description)
 
@@ -771,10 +896,12 @@ def _peer_meter(item: dict[str, Any]) -> str:
     축을 중앙값 기준 대칭으로 잡으므로 중앙값 눈금은 언제나 막대 가운데에 옴
     (peer_ref._build_item이 축을 그렇게 계산함)
 
-    경고를 색이나 굵기로 알리지 않음
-      적록 색약에서 초록과 주황이 구분되지 않으므로(ΔE 2.7) 색은 정보를 담지 못하고,
-      굵기가 갑자기 달라지면 막대끼리 비교할 때 눈에 걸림.
-      위험한 쪽 25% 이내는 게이지 아래 해석 문구가 말로 알림
+    위험 방향 색 표시 (1027 보고서 6번, 11/30 피드백으로 빨강 적용)
+      막대 바탕을 안전한 쪽 초록에서 위험한 쪽 빨강으로 바뀌게 칠함. 방향은 항목마다
+      다름 (거리는 값이 낮을수록, 심박은 높을수록 위험). 위험한 쪽 바깥 25%
+      (25분위 미만 또는 75분위 초과)는 더 진한 빨강 빗금으로 표시하고, 내 값이 그
+      구간에 들면 마커와 값 글씨도 빨강으로 바꿈. 색만으로 구분하지 않도록 양 끝의
+      "위험한 쪽", "안전한 쪽" 문구와 아래 해석 문구를 함께 둠 (적록 색약 대비)
     """
     scale = item["scale"]
     lo, hi = float(scale["lo"]), float(scale["hi"])
@@ -783,8 +910,46 @@ def _peer_meter(item: dict[str, Any]) -> str:
     def pos(value: float) -> float:
         return max(0.0, min(100.0, (float(value) - lo) / span * 100.0))
 
-    rank, _alert = peer_ref.rank_phrase(float(item["pct"]), bool(item["high_bad"]))
+    # 순위 문구는 오른쪽 위가 아니라 내 값 표시 바로 위에 둠 (1027 보고서 피드백 6번)
+    rank = peer_ref.count_label(float(item["pct"]))
     mark_pos = pos(item["raw"])
+    # 문구가 길어 막대 양 끝에서는 가운데 정렬 시 잘리므로 끝쪽은 한쪽 정렬
+    if mark_pos < 22.0:
+        align_cls = " peer-mark-label-left"
+    elif mark_pos > 78.0:
+        align_cls = " peer-mark-label-right"
+    else:
+        align_cls = ""
+    # 막대 양 끝 위험한 쪽, 안전한 쪽 표시 (값이 클수록 위험한 항목은 오른쪽이 위험)
+    high_bad = bool(item["high_bad"])
+    left_end, right_end = ("안전한 쪽", "위험한 쪽") if high_bad else ("위험한 쪽", "안전한 쪽")
+    ends = (
+        '<div class="peer-ends">'
+        f'<span class="{"peer-end-safe" if high_bad else "peer-end-risk"}">← {left_end}</span>'
+        f'<span class="{"peer-end-risk" if high_bad else "peer-end-safe"}">{right_end} →</span>'
+        '</div>'
+    )
+
+    # 위험 방향 바탕색과 위험한 쪽 바깥 25% 구간
+    high_bad_dir = bool(item["high_bad"])
+    track_style = (
+        "background: linear-gradient(to {}, #dfeed6 0%, #eef0e4 50%, #f8dada 100%);"
+        .format("right" if high_bad_dir else "left")
+    )
+    danger_zone = ""
+    in_danger = False
+    try:
+        if high_bad_dir:
+            z_left = pos(scale["p75"])
+            danger_zone = (f'<div class="peer-danger" style="left:{z_left:.2f}%; right:0;"></div>')
+            in_danger = float(item["raw"]) > float(scale["p75"])
+        else:
+            z_right = 100.0 - pos(scale["p25"])
+            danger_zone = (f'<div class="peer-danger" style="left:0; right:{z_right:.2f}%;"></div>')
+            in_danger = float(item["raw"]) < float(scale["p25"])
+    except (KeyError, TypeError, ValueError):
+        danger_zone = ""
+    mark_cls = " danger" if in_danger else ""
 
     band = "" if item.get("degenerate") else (
         f'<div class="peer-band" style="left:{pos(scale["p25"]):.2f}%; '
@@ -833,16 +998,17 @@ def _peer_meter(item: dict[str, Any]) -> str:
         '<div class="peer-item">'
         '<div class="peer-head">'
         f'<span class="peer-name">{escape(item["label"])}</span>'
-        f'<span class="peer-rank">{escape(rank)}</span>'
         '</div>'
-        '<div class="peer-gauge-wrap">'
-        f'<div class="peer-mark-label" style="left:{mark_pos:.2f}%;">'
-        f'{escape(item["value"])}</div>'
-        '<div class="peer-track">'
-        f'{band}{median}'
-        f'<div class="peer-mark" style="left:{mark_pos:.2f}%;"></div>'
+        '<div class="peer-gauge-wrap peer-gauge-wrap-rank">'
+        f'<div class="peer-mark-label{align_cls}{mark_cls}" style="left:{mark_pos:.2f}%;">'
+        f'<span class="peer-mark-rank">{escape(rank)}</span>'
+        f'<span class="peer-mark-value">{escape(item["value"])}</span></div>'
+        f'<div class="peer-track" style="{track_style}">'
+        f'{danger_zone}{band}{median}'
+        f'<div class="peer-mark{mark_cls}" style="left:{mark_pos:.2f}%;"></div>'
         '</div>'
         f'<div class="peer-axis">{ticks}</div>'
+        f'{ends}'
         f'{meaning}{source}'
         '</div></div>'
     )
@@ -872,8 +1038,9 @@ def render_peer_comparison(view: ScenarioView | None, row: pd.Series, dto5: dict
         (
             f'<div class="panel-subsection"><span>{escape(title)}</span></div>'
             '<div class="panel-description">'
-            '같은 연령대 및 성별 세션 안에서 이 사용자의 값이 놓인 위치입니다. '
-            '진한 구간이 가운데 50% (25~75 분위), 흰 눈금이 중앙값입니다.</div>'
+            '같은 연령대, 같은 성별 사람들과 견줬을 때 이 사람의 값이 어디쯤인지 보여 줍니다. '
+            '진한 구간에 절반의 사람이 들어 있고, 흰 눈금이 한가운데 값입니다. '
+            '막대는 안전한 쪽 초록에서 위험한 쪽 빨강으로 칠했고, 빨간 빗금은 위험한 쪽 바깥 25%입니다.</div>'
             + "".join(_peer_meter(item) for item in items)
         ),
         unsafe_allow_html=True,
@@ -901,7 +1068,7 @@ def render_judgement_narrative(view: ScenarioView, row: pd.Series, dto5: dict) -
 
 def render_model_explanation(view: ScenarioView, row: pd.Series, dto5: dict, explanation: dict[str, Any] | None = None) -> None:
     title, description = view.banner_texts.get(
-        3, ("Model Explanation Panel", "변환된 feature를 기반으로 위험도와 등급이 어떻게 계산되는지 보여주는 panel")
+        3, ("Model Explanation Panel", "어떤 숫자 때문에 위험 단계가 정해졌는지 보여 줌")
     )
     render_panel_banner(3, title, description)
 
@@ -1028,6 +1195,29 @@ def render_model_explanation(view: ScenarioView, row: pd.Series, dto5: dict, exp
 # ── [4] What-If Simulating Panel ──────────────────────────
 
 
+def _is_binary(m: "WhatIfMetric") -> bool:
+    """0과 1 두 값만 갖는 입력인지 (범위 0~1, 간격 1). 막대 대신 체크 상자로 표시"""
+    return float(m.bounds[0]) == 0.0 and float(m.bounds[1]) == 1.0 and float(m.step) == 1.0
+
+
+def _binary_words(m: "WhatIfMetric") -> tuple[str, str]:
+    """이진 입력의 켜짐, 꺼짐 문구. "접근여부"면 ("접근 중", "접근 아님")"""
+    base = m.label[:-2] if m.label.endswith("여부") else m.label
+    return f"{base} 중", f"{base} 아님"
+
+
+def _binary_box_html(on: bool, m: "WhatIfMetric") -> str:
+    """보기 전용 체크 상자 (현재 입력값 쪽). 오른쪽 조작용 체크 상자와 같은 모양"""
+    on_word, off_word = _binary_words(m)
+    mark = "✓" if on else ""
+    return (
+        '<div class="whatif-check">'
+        f'<span class="whatif-check-box{" on" if on else ""}">{mark}</span>'
+        f'<span class="whatif-check-text">{escape(on_word if on else off_word)}</span>'
+        '</div>'
+    )
+
+
 def _pct(value: float, lo: float, hi: float) -> float:
     if hi <= lo:
         return 0.0
@@ -1036,7 +1226,7 @@ def _pct(value: float, lo: float, hi: float) -> float:
 
 def render_whatif(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
     title, description = view.banner_texts.get(
-        4, ("What-If Simulating Panel", "입력값을 바꿨을 때 규칙 오라클 판정이 어떻게 달라지는지 확인하는 panel")
+        4, ("What-If Simulating Panel", "거리나 심박 같은 값을 직접 바꿔 보면서 판단이 어떻게 달라지는지 실험")
     )
     render_panel_banner(4, title, description)
 
@@ -1050,6 +1240,11 @@ def render_whatif(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
     for m in metrics:
         clipped = min(max(float(current[m.column]), m.bounds[0]), m.bounds[1])
         st.session_state.setdefault(f"{prefix}::{m.column}", clipped)
+        if _is_binary(m):
+            # 이진 입력은 체크 상자로 조작 (1027 보고서 피드백 3번, 11/30 디자인 통일)
+            st.session_state.setdefault(f"{prefix}::{m.column}::cb", clipped >= 0.5)
+            st.session_state[f"{prefix}::{m.column}"] = (
+                1.0 if st.session_state[f"{prefix}::{m.column}::cb"] else 0.0)
     changed = {m.column: float(st.session_state[f"{prefix}::{m.column}"]) for m in metrics}
 
     # 규칙 오라클 재현 판정 (core.rulebook — 공식과 상수는 scenario_pipeline 단일 출처)
@@ -1068,6 +1263,8 @@ def render_whatif(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
     # 오른쪽 게이지 시각 주입 — F1 What-If와 동일한 색과 채움 방식
     gauge_styles = []
     for m in metrics:
+        if _is_binary(m):
+            continue
         pct = _pct(changed[m.column], m.bounds[0], m.bounds[1])
         gauge_styles.append(
             f'.st-key-wfbar_{view.scenario_id}_{m.column} div[data-baseweb="slider"] > div:first-child::before {{'
@@ -1089,6 +1286,20 @@ def render_whatif(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
         )
         with lab_l:
             st.markdown(f'<div class="whatif-metric-label gray">{m.label}</div>', unsafe_allow_html=True)
+        if _is_binary(m):
+            # 이진 입력: 왼쪽은 보기 전용 체크 상자, 오른쪽은 같은 모양의 조작용 체크 상자
+            with bar_l:
+                st.markdown(_binary_box_html(cur_val >= 0.5, m), unsafe_allow_html=True)
+            with lab_r:
+                st.markdown(f'<div class="whatif-metric-label">{m.label}</div>', unsafe_allow_html=True)
+            with bar_r:
+                on_word, off_word = _binary_words(m)
+                with st.container(key=f"wfcheck_{view.scenario_id}_{m.column}"):
+                    st.checkbox(
+                        on_word if st.session_state[f"{prefix}::{m.column}::cb"] else off_word,
+                        key=f"{prefix}::{m.column}::cb",
+                    )
+            continue
         with bar_l:
             st.markdown(
                 (
@@ -1153,7 +1364,7 @@ def render_whatif(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
 
 def render_personalization(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
     title, description = view.banner_texts.get(
-        5, ("Meta Learning 개인화 Panel", "개인 특성을 반영하면 같은 입력도 다르게 판단될 수 있음을 비교하는 panel")
+        5, ("Meta Learning 개인화 Panel", "평소 체력과 심박이 다르면 같은 값이어도 위험도가 다르게 나옴을 비교")
     )
     render_panel_banner(5, title, description)
 
@@ -1255,7 +1466,7 @@ def _quad_bubble(index: int, title: str, blocks_html: str, horizontal: bool = Tr
 
 def render_dto5(view: ScenarioView, row: pd.Series, dto5: dict) -> None:
     title, description = view.banner_texts.get(
-        6, ("DTO-5 Output Panel", "모델 판단 결과가 앱과 서버로 전달될 DTO-5 핵심 필드로 정리되는 과정을 보여주는 panel")
+        6, ("DTO-5 Output Panel", "사용자 앱에 뜨는 알림과 서버로 보내는 결과")
     )
     render_panel_banner(6, title, description)
 
@@ -1468,11 +1679,101 @@ def _render_direct_point(target: MapTarget, point: dict[str, Any],
         points=[
             {"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"},
             {"lat": float(point["lat"]), "lon": float(point["lon"]),
-             "label": name, "kind": "shelter"},
+             "label": "", "kind": "shelter", "marker": "house", "color": [37, 99, 235, 240],
+             "tooltip": f"{name} ({detail})"},
         ],
         zoom=zoom_for_radius(user_lat, float(distance) if isinstance(distance, (int, float)) else 0.0),
-        legend=[("dot-blue", "현재 위치"), ("dot-red", target.label)],
+        legend=[("dot-blue", "현재 위치"), ("icon:#2563eb:house", target.label)],
     )
+
+
+def _dashed(a: list[float], b: list[float], color: list[int], width: int,
+            tooltip: str, dashes: int = 28) -> list[dict[str, Any]]:
+    """두 점 사이를 짧은 조각으로 나눈 점선 (PathLayer는 점선을 지원하지 않아 조각으로 그림)
+
+    조각 수를 길이와 상관없이 고정해(기본 28칸, 선 14개) 지도를 얼마나 확대하든
+    촘촘한 점선으로 보이게 함
+    """
+    pieces = max(4, int(dashes))
+    out = []
+    for i in range(0, pieces, 2):
+        t0, t1 = i / pieces, min(1.0, (i + 1) / pieces)
+        out.append({
+            "path": [[a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0],
+                     [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1]],
+            "color": color, "width": width, "tooltip": tooltip,
+        })
+    return out
+
+
+def _fit_view(coords: list[list[float]], screen_ratio: float = 0.5) -> tuple[tuple[float, float], float]:
+    """선 전체가 지도 폭의 약 절반을 차지하도록 중심(위도, 경도)과 줌을 계산
+
+    짧은 거리(수십 m)도 선이 잘 보이도록 최대 19.5까지 확대함
+    """
+    lons = [c[0] for c in coords]
+    lats = [c[1] for c in coords]
+    c_lat = (min(lats) + max(lats)) / 2.0
+    c_lon = (min(lons) + max(lons)) / 2.0
+    m_per_deg_lat = 110_540.0
+    m_per_deg_lon = 111_320.0 * math.cos(math.radians(c_lat))
+    extent_m = max((max(lats) - min(lats)) * m_per_deg_lat,
+                   (max(lons) - min(lons)) * m_per_deg_lon, 20.0)
+    meters_per_px = extent_m / (_MAP_WIDTH_PX * screen_ratio)
+    base = 156543.03392 * math.cos(math.radians(c_lat))
+    zoom = math.log2(base / meters_per_px)
+    return (c_lat, c_lon), max(12.0, min(19.5, zoom))
+
+
+def _route_paths(user_lat: float, user_lon: float, h_lat: float, h_lon: float,
+                 straight_m: float) -> dict[str, Any]:
+    """현재 위치와 대상 지점을 잇는 지도 선 (1027 보고서 피드백 5번, 12/1 보정)
+
+    등산로를 따라 이을 수 있으면 현재 위치에서 길을 따라 지점까지 빨간 굵은 실선 하나로
+    그림 (DTO-6 코스 지도와 같은 굵기). 직선 거리는 회색 촘촘한 점선으로 함께 그려
+    위험 판정에 쓰는 거리임을 보여 줌. 화면 표시 전용이며 위험 판정 값은 바꾸지 않음
+    반환: {"paths", "label_point", "route_m", "center", "zoom"}
+    """
+    from monitor.trail_ref import trail_paths_near, trail_route
+
+    red = [200, 62, 62, 235]
+    gray = [110, 120, 140, 230]
+    user = [float(user_lon), float(user_lat)]
+    hazard = [float(h_lon), float(h_lat)]
+    straight_tip = f"직선 {straight_m:,.0f} m (위험 판정에 쓰는 거리)"
+
+    # 주변 등산로를 옅게 깔아 길의 모양이 보이게 함
+    paths: list[dict[str, Any]] = [
+        {**p, "color": [104, 142, 93, 130], "width": 3}
+        for p in trail_paths_near(user_lat, user_lon,
+                                  radius_m=max(400.0, float(straight_m) * 2.5))
+    ]
+
+    route = trail_route(float(user_lat), float(user_lon), float(h_lat), float(h_lon))
+    # 길 따라 거리가 직선의 4배를 넘으면 산을 크게 돌아가는 길이라 보여 주지 않음
+    if route is not None and route["total_m"] <= max(4.0 * float(straight_m), 300.0):
+        route_m = float(route["total_m"])
+        tip = f"길 따라 약 {route_m:,.0f} m"
+        # 현재 위치 → 등산로 → 지점까지 끊김 없는 실선 하나
+        line = [user] + list(route["path"]) + [hazard]
+        paths.append({"path": line, "color": red, "width": 7, "tooltip": tip})
+        mid = line[len(line) // 2]
+        label = f"{route_m:,.0f} m"
+    else:
+        route_m = None
+        tip = straight_tip
+        line = [user, hazard]
+        paths.append({"path": line, "color": red, "width": 7, "tooltip": straight_tip})
+        mid = [(user[0] + hazard[0]) / 2.0, (user[1] + hazard[1]) / 2.0]
+        label = f"{straight_m:,.0f} m"
+    # 직선은 빨간 실선 위에 회색 촘촘한 점선으로 겹쳐 그림
+    paths += _dashed(user, hazard, gray, 4, straight_tip)
+    # 거리 글씨: 투명 점 위에 숫자만 표기 (지도 글씨는 영문, 숫자만 그려짐)
+    label_point = {"lat": float(mid[1]), "lon": float(mid[0]), "label": label,
+                   "kind": "label", "color": [0, 0, 0, 0], "size": 1, "tooltip": tip}
+    center, zoom = _fit_view(line + [user, hazard])
+    return {"paths": paths, "label_point": label_point, "route_m": route_m,
+            "center": center, "zoom": zoom}
 
 
 def zoom_for_radius(lat: float, radius_m: float) -> float:
@@ -1528,10 +1829,10 @@ def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_
             gap = frame_mismatch_m(user_lat, user_lon)
             if gap is not None:
                 # 정박점이 없는 것이 아니라 다른 산의 정박점임 — 사유를 바꿔 적음
-                note = (f"쉼터 정박점이 현재 위치에서 {gap / 1000.0:,.0f} km 떨어져 있어 "
+                note = (f"쉼터 기준 자료이 현재 위치에서 {gap / 1000.0:,.0f} km 떨어져 있어 "
                         "같은 산의 자료가 아닙니다. 학습셋 좌표는 세션을 합성한 시점의 "
-                        "정박점에서 나오므로, POI 파일만 새 산으로 바꾸면 위치는 옛 산에 "
-                        "남습니다. POI와 학습셋을 같은 정박점 세트로 함께 재생성해야 "
+                        "기준 자료에서 나오므로, POI 파일만 새 산으로 바꾸면 위치는 옛 산에 "
+                        "남습니다. POI와 학습셋을 같은 기준 자료 세트로 함께 재생성해야 "
                         "합니다 (build_anchor_sets.py).")
         st.markdown(
             f'<div class="panel-description">현재 위치 좌표는 실값입니다. {escape(note)}</div>',
@@ -1557,10 +1858,10 @@ def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_
         st.markdown(
             (
                 '<div class="panel-description">'
-                f'{escape(target.label)} 정박점이 현재 위치에서 {gap_km:,.0f} km 떨어져 있어 '
-                '<b>같은 산의 자료가 아닙니다.</b> 학습셋 좌표는 세션을 합성한 시점의 정박점에서 '
+                f'{escape(target.label)} 기준 자료이 현재 위치에서 {gap_km:,.0f} km 떨어져 있어 '
+                '<b>같은 산의 자료가 아닙니다.</b> 학습셋 좌표는 세션을 합성한 시점의 기준 자료에서 '
                 '나오므로, POI 파일만 새 산으로 바꾸면 위치는 옛 산에 남습니다. '
-                'POI와 학습셋을 같은 정박점 세트로 함께 재생성해야 합니다 '
+                'POI와 학습셋을 같은 기준 자료 세트로 함께 재생성해야 합니다 '
                 '(build_anchor_sets.py). 잘못된 지점을 찍지 않고 거리 원만 표시합니다.'
                 '</div>'
             ),
@@ -1570,7 +1871,7 @@ def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_
             points=[{"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"}],
             zoom=zoom_for_radius(user_lat, distance),
             legend=[("dot-blue", "현재 위치"),
-                    ("circle", f"{target.label}까지 {distance:,.0f} m (정박점 산 불일치)")],
+                    ("circle", f"{target.label}까지 {distance:,.0f} m (기준 자료 산 불일치)")],
         )
         return
     if resolved and "straight_m" in resolved:
@@ -1605,31 +1906,48 @@ def render_target_map(view: ScenarioView, row: pd.Series, user_lat: float, user_
         )
         return
     elif resolved:
+        caption = _anchor_caption(target.label, resolved["name"])
+        h_lat, h_lon = float(resolved["lat"]), float(resolved["lon"])
+        drawn = _route_paths(user_lat, user_lon, h_lat, h_lon, distance)
+        paths, label_point, route_m = drawn["paths"], drawn["label_point"], drawn["route_m"]
+        if route_m is not None:
+            route_text = (f'지도의 빨간 선은 등산로를 따라 간 길로, 약 {route_m:,.0f} m입니다. '
+                          '회색 점선은 직선 거리입니다. ')
+        else:
+            route_text = ('주변 등산로 자료로 길을 이을 수 없어 빨간 직선으로 이었습니다. ')
         st.markdown(
             (
                 '<div class="panel-description">'
-                f'현재 위치에서 {escape(target.label)}까지의 실제 거리는 {distance:,.0f} m입니다. '
-                '세션이 실측 앵커 좌표 기준으로 생성되므로, 그 거리와 일치하는 앵커 지점'
-                f'(대조 오차 {resolved["gap_m"]:,.0f} m)을 실제 지점으로 표시합니다.'
+                f'지금 위치에서 {escape(caption)}까지 <b>직선 {distance:,.0f} m</b>입니다. '
+                '위험 단계는 이 직선 거리로 정합니다. '
+                f'{escape(route_text)}'
+                f'지점 위치는 실제 조사된 좌표입니다 (거리 대조 오차 {resolved["gap_m"]:,.0f} m).'
                 '</div>'
             ),
             unsafe_allow_html=True,
         )
+        legend = [
+            ("dot-blue", "현재 위치"),
+            ("icon:#c83e3e:▲", caption),
+            ("br", ""),
+        ]
+        if route_m is not None:
+            legend.append(("icon:#c83e3e:━", f"길 따라 약 {route_m:,.0f} m"))
+        legend.append(("icon:#6e788c:┅", f"직선 {distance:,.0f} m (위험 판정에 쓰는 거리)"))
+        points = [
+            {"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"},
+            {"lat": h_lat, "lon": h_lon, "label": "",
+             "kind": "hazard", "marker": "▲", "color": [200, 62, 62, 235],
+             "tooltip": f"{caption}, 직선 {distance:,.0f} m"},
+        ]
+        if label_point is not None:
+            points.append(label_point)
         render_location_map(
-            points=[
-                {"lat": user_lat, "lon": user_lon, "label": "현재 위치", "kind": "current"},
-                {"lat": resolved["lat"], "lon": resolved["lon"], "label": "",
-                 "kind": "hazard", "marker": "▲", "color": [200, 62, 62, 235],
-                 "tooltip": (f"{_anchor_caption(target.label, resolved['name'])}, "
-                             f"{distance:,.0f} m (대조 오차 {resolved['gap_m']:,.0f} m)")},
-            ],
-            zoom=zoom_for_radius(user_lat, distance),
-            legend=[
-                ("dot-blue", "현재 위치"),
-                ("icon:#c83e3e:▲",
-                 f"{_anchor_caption(target.label, resolved['name'])} "
-                 f"({distance:,.0f} m, 실측 앵커)"),
-            ],
+            points=points,
+            zoom=drawn["zoom"],
+            legend=legend,
+            paths=paths,
+            center=drawn["center"],
         )
         return
 
@@ -1699,7 +2017,7 @@ def save_inference_result(view: ScenarioView, record: dict) -> None:
 
 def render_inferenceresult(view: ScenarioView, row: pd.Series, dto5: dict, reason_text: str) -> None:
     title, description = view.banner_texts.get(
-        7, ("InferenceResult 저장 Panel", "실제 분석 결과와 What-if 결과를 저장해 이후 비교 및 검증할 수 있도록 기록하는 panel")
+        7, ("InferenceResult 저장 Panel", "지금 결과와 실험한 결과를 기록으로 남기고 비교")
     )
     render_panel_banner(7, title, description)
 

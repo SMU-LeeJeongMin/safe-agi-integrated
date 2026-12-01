@@ -15,7 +15,7 @@ def render_dto1_input_panel(
     features: pd.DataFrame | None = None,
     dto5_sequence: list[dict] | None = None,
 ) -> None:
-    render_panel_banner(1, "DTO-1 Input Panel", "워치, GPS, 기상, 사고 데이터가 모델에 들어가기 전 어떤 값으로 들어왔는지 확인하는 panel")
+    render_panel_banner(1, "DTO-1 Input Panel", "산에 있는 사람의 워치와 GPS, 주변 환경에서 방금 들어온 값 (심박, 위치, 걸음 등)")
 
     hr = to_float(row.get("hr_mean_bpm"))
     spo2 = to_float(row.get("spo2_min_pct"))

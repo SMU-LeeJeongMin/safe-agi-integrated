@@ -482,8 +482,8 @@ A1_VIEW = ScenarioView(
         "off_trail_dist_m", "risk_representative", "risk_label",
     ],
     banner_texts={
-        1: ("DTO-1 Input Panel", "사용자 위치, 워치 입력, 지형, 위험 POI가 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
-        3: ("Model Explanation Panel", "공간 점수, 보정 점수, 대표값과 접근 위험 판정 근거를 보여주는 panel"),
+        1: ("DTO-1 Input Panel", "산에 있는 사람의 위치와 워치 값, 그리고 근처 위험 지형(낭떠러지, 낙석 구간)까지의 거리"),
+        3: ("Model Explanation Panel", "위험 지형까지의 거리와 주변 조건 중 무엇 때문에 위험 단계가 정해졌는지 보여 줌"),
     },
     # [6] 지도: 실측 위험 POI(hazard_poi.json)와 거리 대조로 실제 지점 표기, 실패 시 반경 원 대체
     map_target=MapTarget(label="위험 지점 (낙석, 낭떠러지)", radius_column="dist_to_hazard_m",
@@ -538,7 +538,7 @@ def _f4_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
         (
             "체력 및 누적",
             [
-                ("체력 수준", fmt(row.get("fitness_level"), 2), "fitness_level — 국민체력100 정박점 확인 대기"),
+                ("체력 수준", fmt(row.get("fitness_level"), 2), "fitness_level — 국민체력100 기준 자료 확인 대기"),
                 ("과거 부하", fmt(row.get("past_load"), 2), "최근 산행 누적 부하 (회복 미완 반영)"),
                 ("누적 산행", fmt(row.get("cumulative_min"), 0, "분")),
             ],
@@ -844,8 +844,8 @@ F4_VIEW = ScenarioView(
         "risk_representative", "risk_label",
     ],
     banner_texts={
-        1: ("DTO-1 Input Panel", "코스 상태, 생체 부담, 체력 및 누적 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
-        3: ("Model Explanation Panel", "코스 부담 점수와 종합 점수, 코스 판정 근거를 보여주는 panel"),
+        1: ("DTO-1 Input Panel", "지금 걷는 코스의 상태와 이 사람의 심박, 체력, 지금까지 걸은 양"),
+        3: ("Model Explanation Panel", "지금 코스가 이 사람에게 얼마나 버거운지, 그래서 다른 코스를 권할지 정한 이유를 보여 줌"),
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
     # remaining_dist_m도 anchor_map에서 descent_ref(실측 들머리)에 기댐 —
@@ -1172,7 +1172,7 @@ A2_VIEW = ScenarioView(
     summary_html=(
         "야생동물 출몰 지점 근접도, 출몰 최근성, 동물 위험 등급, 야간 활동성을 분 단위로 분석합니다.<br/>"
         "사용자의 급정지 및 회피 등 이상행동과 심박 반응은 종합 점수 보정으로 반영합니다.<br/>"
-        "출몰 데이터 정박점 확보 전까지 구조만 검증하는 정의로 운영합니다."
+        "출몰 데이터 기준 자료 확보 전까지 구조만 검증하는 정의로 운영합니다."
     ),
     grade_name="위험 등급",
     stages=[
@@ -1217,8 +1217,8 @@ A2_VIEW = ScenarioView(
         "risk_representative", "risk_label",
     ],
     banner_texts={
-        1: ("DTO-1 Input Panel", "출몰 정보, 행동 및 생체, 시간대 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
-        3: ("Model Explanation Panel", "구역 점수와 종합 점수, 경고 판정 근거를 보여주는 panel"),
+        1: ("DTO-1 Input Panel", "야생동물이 나타났던 곳까지의 거리, 이 사람의 움직임과 심박, 지금 시간대"),
+        3: ("Model Explanation Panel", "야생동물이 나타났던 곳까지의 거리와 시간대 중 무엇 때문에 경고 단계가 정해졌는지 보여 줌"),
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
     # 지점 대조를 하지 않음 — dist_to_sighting_m 이 실측 POI 기준이 아님.
@@ -1571,7 +1571,7 @@ E1_VIEW = ScenarioView(
     summary_html=(
         "낙상 충격, 무움직임 지속, 심박 급변을 분 단위로 감시하고 이상신호 개수를 집계합니다.<br/>"
         "이상신호 2개 이상이면 긴급 단계에 진입하고 무응답 지속 시간에 따라 보호자 문자, 구조 요청으로 승격됩니다.<br/>"
-        "낙상 실측과 앱 응답 로그 정박점 확보 전까지 구조만 검증하는 정의로 운영합니다."
+        "낙상 실측과 앱 응답 로그 기준 자료 확보 전까지 구조만 검증하는 정의로 운영합니다."
     ),
     grade_name="에스컬레이션",
     stages=[
@@ -1616,9 +1616,9 @@ E1_VIEW = ScenarioView(
         "risk_representative", "risk_label",
     ],
     banner_texts={
-        1: ("DTO-1 Input Panel", "충격, 무움직임, 무응답, 생체 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
-        3: ("Model Explanation Panel", "이상 점수와 에스컬레이션 점수, 승격 판정 근거를 보여주는 panel"),
-        4: ("What-If Simulating Panel", "충격과 무응답 값을 바꿨을 때 에스컬레이션이 어떻게 달라지는지 확인하는 panel"),
+        1: ("DTO-1 Input Panel", "넘어짐 같은 충격, 움직임이 멈춘 시간, 알림에 응답이 없는 시간, 심박"),
+        3: ("Model Explanation Panel", "이상 신호가 몇 개 겹쳤는지, 그래서 보호자나 구조 요청까지 단계를 올릴지 정한 이유를 보여 줌"),
+        4: ("What-If Simulating Panel", "충격 세기나 무응답 시간을 직접 바꿔 보면서 구조 요청 단계가 어떻게 달라지는지 실험"),
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
     # E1은 구조적으로 대상 지점이 없음 — 연계로 해소되는 항목이 아님
@@ -1722,7 +1722,7 @@ def _f3_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
             "일몰 정보",
             [
                 ("실효 잔여 주광", fmt(row.get("min_to_sunset"), 0, "분"),
-                 "min_to_sunset — (시민박명 종료 − 지형 차폐 보정) − 현재 시각. KASI 출몰시각 정박점(연결 대기)"),
+                 "min_to_sunset — (시민박명 종료 − 지형 차폐 보정) − 현재 시각. KASI 출몰시각 기준 자료(연결 대기)"),
                 ("현재 시각", fmt(row.get("hour_of_day"), 0, "시")),
             ],
         ),
@@ -1975,7 +1975,7 @@ F3_VIEW = ScenarioView(
     summary_html=(
         "실효 잔여 주광(시민박명 종료 기준, 지형 차폐 보정)과 예상 하산 시간을 비교해 여유(margin)를 분 단위로 감시합니다.<br/>"
         "여유가 줄수록 점수가 오르고 일몰 전 하산 불가(margin ≤ 0) 시 점수와 무관하게 지금 하산을 권고합니다.<br/>"
-        "일몰 시각 정박점은 KASI(천문연) 출몰시각 API이며 연결 전까지 근거 없는 임시값으로 운영합니다."
+        "일몰 시각 기준 자료은 KASI(천문연) 출몰시각 API이며 연결 전까지 근거 없는 임시값으로 운영합니다."
     ),
     grade_name="하산 권고",
     stages=[
@@ -2017,9 +2017,9 @@ F3_VIEW = ScenarioView(
         "risk_representative", "risk_label",
     ],
     banner_texts={
-        1: ("DTO-1 Input Panel", "일몰 시각, 예상 하산 시간, 이동 속도가 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
-        3: ("Model Explanation Panel", "여유 소진 점수와 하산 권고 판정 근거를 보여주는 panel"),
-        4: ("What-If Simulating Panel", "여유 시간과 하산 속도를 바꿨을 때 하산 권고가 어떻게 달라지는지 확인하는 panel"),
+        1: ("DTO-1 Input Panel", "오늘 해 지는 시각, 지금 속도로 내려가는 데 걸릴 시간, 걷는 속도"),
+        3: ("Model Explanation Panel", "해 지기 전 여유 시간이 얼마나 남았는지, 그래서 지금 내려가라고 권할지 정한 이유를 보여 줌"),
+        4: ("What-If Simulating Panel", "남은 시간이나 내려가는 속도를 직접 바꿔 보면서 하산 권고가 어떻게 달라지는지 실험"),
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
     # descent_dist_m의 기준점이 곧 실측 들머리 POI(cate_cd 100000)임.
@@ -2059,7 +2059,7 @@ def _f2_input_groups(row: pd.Series) -> list[tuple[str, list[tuple]]]:
             [
                 ("심박 부담도", fmt(row.get("hr_ratio_maxhr"), 3), "기준 최대심박 대비 현재 심박 비율"),
                 ("개인 심박 편차", fmt(row.get("hr_z_personal"), 2)),
-                ("스트레스 지수", fmt(row.get("stress_index"), 0), "기기(워치) 산출 지표 0~100. 정박점 없음(임시값) — 밴드 경계만 기기 UI 규격 준용"),
+                ("스트레스 지수", fmt(row.get("stress_index"), 0), "기기(워치) 산출 지표 0~100. 기준 자료 없음(임시값) — 밴드 경계만 기기 UI 규격 준용"),
                 ("SpO2", fmt(row.get("spo2_min_pct"), 1, "%")),
             ],
         ),
@@ -2339,7 +2339,7 @@ F2_VIEW = ScenarioView(
     summary_html=(
         "심박, 개인 편차, 스트레스, 피로도 4축과 기상, 고도, 체력을 합성한 복합 위험 점수를 분 단위로 감시합니다.<br/>"
         "각 축이 개별로는 경고 미달이어도 합산이 임계를 넘는 경우를 감지하는 것이 F1과 구별되는 고유 영역입니다.<br/>"
-        "임계 초과 시 회복 산행(강도를 낮춰 지속)을 안내하며, 스트레스 지수는 기기 산출 지표(정박점 없음, 임시값)입니다."
+        "임계 초과 시 회복 산행(강도를 낮춰 지속)을 안내하며, 스트레스 지수는 기기 산출 지표(기준 자료 없음, 임시값)입니다."
     ),
     grade_name="위험 등급",
     stages=[
@@ -2384,15 +2384,15 @@ F2_VIEW = ScenarioView(
         "risk_representative", "risk_label",
     ],
     banner_texts={
-        1: ("DTO-1 Input Panel", "생체, 심리, 환경, 체력 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
-        3: ("Model Explanation Panel", "복합 점수와 종합 점수, 회복 산행 권고 근거를 보여주는 panel"),
+        1: ("DTO-1 Input Panel", "이 사람의 심박과 피로, 기온 같은 주변 환경, 평소 체력"),
+        3: ("Model Explanation Panel", "여러 부담이 겹친 정도와, 그래서 쉬어 가거나 가볍게 걸으라고 권할지 정한 이유를 보여 줌"),
     },
     # [6] 지도: 대상 좌표 미제공이라 거리 반경 원으로 표기
     # 규격 5.6 F2 = risk + nearest_shelter. 쉼터 정박점(shelter_poi.json)이 있으면
     #   좌표가 실값이라 원 대신 지점으로 찍음
     map_target=MapTarget(label="추천 쉼터 (nearest_shelter)",
                         point_source="shelter",
-                        pending_note="쉼터 정박점(shelter_poi.json)이 없어 지점을 표시할 수 없습니다. Input의 build_shelter_poi.py를 1회 실행하면 safe_db pois 쉼터 코드 8종 실측 좌표로 채워집니다."),
+                        pending_note="쉼터 기준 자료(shelter_poi.json)이 없어 지점을 표시할 수 없습니다. Input의 build_shelter_poi.py를 1회 실행하면 safe_db pois 쉼터 코드 8종 실측 좌표로 채워집니다."),
 )
 
 
@@ -2515,8 +2515,8 @@ def _a5_reasons(row: pd.Series, dto5: dict) -> list[dict[str, str]]:
     candidates: list[tuple[float, dict[str, str]]] = []
     if c["dist"] <= p.R_CLUSTER_INNER:
         candidates.append((1.0, {
-            "reason": f"사고 다발 지점 {c['dist']:.0f}m — 핵심 반경 {p.R_CLUSTER_INNER:.0f}m 진입으로 경고 이상이 하드 룰로 유지됨",
-            "hint": "핵심 반경 진입 시 무조건 경고 이상 (사전 경고 통과 기준)",
+            "reason": f"사고 다발 지점 {c['dist']:.0f}m — 경고 거리 {p.R_CLUSTER_INNER:.0f}m 안이라 점수와 상관없이 경고 이상으로 판정",
+            "hint": "경고 거리 안에 들어오면 무조건 경고 이상 (미리 알리기 위한 고정 규칙)",
         }))
     if c["prox"] > 0:
         candidates.append((c["prox"], {
@@ -2591,7 +2591,7 @@ def _a5_steps(row: pd.Series, dto5: dict) -> list[dict[str, Any]]:
         },
         {
             "title": "Step 4. 등급 및 하드 룰",
-            "summary": "컷오프 판정 후 핵심 반경 고정 규칙을 우선 적용",
+            "summary": "점수로 단계를 정한 뒤, 경고 거리 고정 규칙을 우선 적용",
             "value": str(risk.get("label", "-")),
             "rows": [
                 ("컷오프", f"주의 {p.CUT_CAUTION:.2f} / 경고 {p.CUT_WARNING:.2f} / 위험 {p.CUT_DANGER:.2f} (역산 전 잠정값)"),
@@ -2818,8 +2818,8 @@ A5_VIEW = ScenarioView(
         "risk_representative", "risk_label",
     ],
     banner_texts={
-        1: ("DTO-1 Input Panel", "사고 클러스터, 지형, 환경 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
-        3: ("Model Explanation Panel", "구역 점수와 종합 점수, 경고 판정 근거를 보여주는 panel"),
+        1: ("DTO-1 Input Panel", "과거에 사고가 몰렸던 곳까지의 거리, 그곳의 사고 횟수와 경사, 날씨"),
+        3: ("Model Explanation Panel", "사고가 몰렸던 곳까지의 거리와 그곳의 사고 횟수 중 무엇 때문에 경고 단계가 정해졌는지 보여 줌"),
     },
     # [6] 지도: 실측 클러스터 중심(accident_cluster_anchor.json)과 거리 대조로 실제 지점 표기,
     #     실패 시 반경 원 대체
@@ -3257,15 +3257,15 @@ E2_VIEW = ScenarioView(
         "risk_representative", "risk_label",
     ],
     banner_texts={
-        1: ("DTO-1 Input Panel", "기상과 생체 입력이 모델에 들어가기 전 어떤 값으로 전달되었는지 확인하는 panel"),
-        3: ("Model Explanation Panel", "두 축의 점수와 동시성 결합, 하드룰 발동 근거를 보여주는 panel"),
+        1: ("DTO-1 Input Panel", "바람, 비, 기온 같은 날씨 변화와 이 사람의 심박, 움직임"),
+        3: ("Model Explanation Panel", "날씨가 나빠진 것과 몸 상태 이상이 동시에 일어났는지, 그래서 하산을 권할지 정한 이유를 보여 줌"),
     },
     # [6] 지도: 기상은 지점 좌표가 아니라 세션 전체에 걸리는 값이라 대상 표기 없음
     # 기상 정박점(weather_extremes.json)은 관측소 번호만 담고 좌표가 없어 지점을
     #   찍을 수 없음. 좌표가 들어오면 이 자리에 관측소를 표시할 수 있음
     map_target=MapTarget(label="기상 관측 지점",
                         pending_note="기상 축은 특정 좌표가 아니라 세션 전체에 걸리는 값입니다. "
-                                     "정박점(weather_extremes.json)에 관측소 번호는 있으나 좌표가 없어 "
+                                     "기준 자료(weather_extremes.json)에 관측소 번호는 있으나 좌표가 없어 "
                                      "지점을 찍지 못합니다. 관측소 좌표나 실시간 기상 연계가 붙으면 표시합니다."),
 )
 
@@ -3321,7 +3321,7 @@ def _a1_story(row: pd.Series) -> dict[str, Any]:
     if not approaching:
         conclusion = f'멀어지는 중이라 접근 위험을 계산하지 않아 위험 점수 <b>{result["representative"]:.4f}</b>'
     elif not inside:
-        conclusion = f'감시 경계 밖이라 활성 위험 신호 없음, 위험 점수 <b>{result["representative"]:.4f}</b>'
+        conclusion = f'관찰 거리 밖이라 지금 위험 신호 없음, 위험 점수 <b>{result["representative"]:.4f}</b>'
     else:
         conclusion = f'가장 큰 몫은 {top_name}({top_share * 100:.0f}%) → 위험 점수 <b>{result["representative"]:.4f}</b>'
     return {

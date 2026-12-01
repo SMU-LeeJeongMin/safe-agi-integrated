@@ -117,7 +117,7 @@ def _summary_df(adapters: list[tuple[str, PersonalBaselineAdapter]]) -> pd.DataF
 
 
 def render_personalization_panel(row: pd.Series, dto5: dict) -> None:
-    render_panel_banner(5, "Meta Learning 개인화 Panel", "사용자별 평소 심박 기준을 반영해 같은 입력도 다르게 판단될 수 있음을 비교하는 panel")
+    render_panel_banner(5, "Meta Learning 개인화 Panel", "평소 체력과 심박이 다르면 같은 값이어도 위험도가 다르게 나옴을 비교")
 
     row_dict = complete_f1_inputs(row)  # 학습셋 세션의 파생 플래그 부재 보완
     row_dict["ts"] = str(row_dict.get("ts"))

@@ -90,8 +90,7 @@ def render_map_panel(scored: list[dict]) -> None:
     render_panel_banner(
         5,
         "Course Map Panel",
-        f"추천 코스 {spec.RETURN_TOP_N}건의 실제 경로와 고도 프로파일을 "
-        "DTO-2 등산로망 좌표로 그려 확인하는 panel",
+        f"추천 코스 {spec.RETURN_TOP_N}개의 실제 길과 오르내림",
     )
 
     top = spec.top_courses(scored)

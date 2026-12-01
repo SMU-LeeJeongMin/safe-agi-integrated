@@ -138,3 +138,115 @@ def trail_paths_near(lat: float, lon: float, radius_m: float = 2500.0) -> list[d
             "tooltip": "등산로",
         })
     return paths
+
+
+def trail_route(lat1: float, lon1: float, lat2: float, lon2: float,
+                max_snap_m: float = 300.0) -> dict[str, Any] | None:
+    """두 지점 사이를 등산로를 따라 잇는 경로 (지도 표시 전용, 판정에는 쓰지 않음)
+
+    두 지점을 둘러싼 범위의 등산로 링크만 잘라 그래프를 만들고(꼭짓점 좌표를
+    1e-5도 단위로 반올림해 링크 끝점끼리 연결), 각 지점에서 가장 가까운 꼭짓점
+    사이 최단 경로를 다익스트라로 구함.
+
+    반환: {"path": [[lon, lat], ...] 등산로 위 경로,
+           "start_gap": [[lon, lat], [lon, lat]] 출발점에서 등산로까지,
+           "end_gap": [[lon, lat], [lon, lat]] 등산로에서 도착점까지,
+           "trail_m": 등산로 구간 길이, "total_m": 출발점부터 도착점까지 전체 길이}
+    등산로 자료가 없거나, 지점이 등산로에서 max_snap_m 넘게 떨어져 있거나,
+    두 지점이 이어진 길 위에 없으면 None (화면은 직선 표시로 대체)
+    """
+    import heapq
+
+    lines = _load_lines()
+    if lines is None or not lat1 or not lon1 or not lat2 or not lon2:
+        return None
+    lats, lons, off = lines["lat"], lines["lon"], lines["off"]
+
+    # 두 지점을 감싸는 상자에 여유(약 600m)를 더해 후보 링크를 좁힘
+    pad = 0.0055
+    lat_lo, lat_hi = min(lat1, lat2) - pad, max(lat1, lat2) + pad
+    lon_lo, lon_hi = min(lon1, lon2) - pad, max(lon1, lon2) + pad
+    starts = off[:-1]
+    cand = np.flatnonzero(
+        (lats[starts] > lat_lo) & (lats[starts] < lat_hi)
+        & (lons[starts] > lon_lo) & (lons[starts] < lon_hi)
+    )
+    if len(cand) == 0:
+        return None
+
+    # 꼭짓점 번호 부여와 인접 목록 구성
+    key_to_id: dict[tuple[int, int], int] = {}
+    coords: list[tuple[float, float]] = []
+    adj: list[list[tuple[int, float]]] = []
+
+    def _vid(la: float, lo: float) -> int:
+        key = (int(round(la * 1e5)), int(round(lo * 1e5)))
+        vid = key_to_id.get(key)
+        if vid is None:
+            vid = len(coords)
+            key_to_id[key] = vid
+            coords.append((la, lo))
+            adj.append([])
+        return vid
+
+    for k in cand[:4000]:  # 후보 상한 (계산 시간 제한)
+        s, e = int(off[k]), int(off[k + 1])
+        seg_lat, seg_lon = lats[s:e], lons[s:e]
+        if len(seg_lat) < 2:
+            continue
+        steps = _haversine_vec(float(seg_lat[0]), float(seg_lon[0]), seg_lat, seg_lon)
+        prev = _vid(float(seg_lat[0]), float(seg_lon[0]))
+        for i in range(1, len(seg_lat)):
+            cur = _vid(float(seg_lat[i]), float(seg_lon[i]))
+            w = float(_haversine_vec(float(seg_lat[i - 1]), float(seg_lon[i - 1]),
+                                     seg_lat[i:i + 1], seg_lon[i:i + 1])[0])
+            if cur != prev:
+                adj[prev].append((cur, w))
+                adj[cur].append((prev, w))
+            prev = cur
+        del steps
+
+    if not coords:
+        return None
+    arr_lat = np.array([c[0] for c in coords])
+    arr_lon = np.array([c[1] for c in coords])
+    d1 = _haversine_vec(lat1, lon1, arr_lat, arr_lon)
+    d2 = _haversine_vec(lat2, lon2, arr_lat, arr_lon)
+    src, dst = int(np.argmin(d1)), int(np.argmin(d2))
+    snap1, snap2 = float(d1[src]), float(d2[dst])
+    if snap1 > max_snap_m or snap2 > max_snap_m:
+        return None
+
+    # 다익스트라 최단 경로
+    dist = {src: 0.0}
+    prev_of: dict[int, int] = {}
+    heap = [(0.0, src)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        if u == dst:
+            break
+        if d > dist.get(u, float("inf")):
+            continue
+        for v, w in adj[u]:
+            nd = d + w
+            if nd < dist.get(v, float("inf")):
+                dist[v] = nd
+                prev_of[v] = u
+                heapq.heappush(heap, (nd, v))
+    if dst not in dist:
+        return None
+    order = [dst]
+    while order[-1] != src:
+        order.append(prev_of[order[-1]])
+    order.reverse()
+    path = [[float(coords[i][1]), float(coords[i][0])] for i in order]
+    trail_m = float(dist[dst])
+    return {
+        "path": path,
+        "start_gap": [[float(lon1), float(lat1)], path[0]],
+        "end_gap": [path[-1], [float(lon2), float(lat2)]],
+        "trail_m": trail_m,
+        "total_m": trail_m + snap1 + snap2,
+        "start_gap_m": snap1,
+        "end_gap_m": snap2,
+    }

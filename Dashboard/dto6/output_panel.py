@@ -77,7 +77,7 @@ def render_output_panel(scored: list[dict], response: dict, user: profile.UserPr
     render_panel_banner(
         6,
         "DTO-6 Output Panel",
-        "모델 판단 결과가 아이나비 서버로 전달될 DTO-6 핵심 필드로 정리되는 과정을 보여주는 panel",
+        "아이나비 앱으로 보내는 추천 코스 3개",
     )
 
     del user  # 표기 문구 삭제로 더 이상 사용하지 않음 (호출부 시그니처는 유지)
@@ -102,7 +102,7 @@ def render_output_panel(scored: list[dict], response: dict, user: profile.UserPr
             [
                 ("course_id", course["course_id"], "DTO-2, DTO-4의 course_id와 동일 값"),
                 ("name", course["name"], "코스 명칭 미제공 항목이라 산 이름과 코스 번호로 생성한 값"),
-                ("score", f"{course['score']:.2f}", "적합도 0~1. 높을수록 추천. 추천 순위와 크기 순서가 일치하도록 보정된 값이라 배열 순서로 쓰든 score로 재정렬하든 같은 순위"),
+                ("score", f"{course['score']:.2f}", "맞춤 점수 0~1. 높을수록 추천. 추천 순위와 크기 순서가 일치하도록 보정된 값이라 배열 순서로 쓰든 score로 재정렬하든 같은 순위"),
                 ("distance_m", f"{int(course['distance_m']):,}"),
                 ("est_min", int(course["est_min"])),
                 # wide(nowrap) 금지: 설명이 길어 한 줄로 펴면 말풍선 밖으로 잘림.

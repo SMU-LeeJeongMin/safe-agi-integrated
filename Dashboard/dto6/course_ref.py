@@ -78,6 +78,28 @@ def meta() -> dict[str, Any]:
     return dict(data["meta"]) if data else {}
 
 
+def popular_top_pct(value: float) -> float | None:
+    """전국 코스 중 인기도 상위 몇 %인지 (자기보다 인기도가 높은 코스 비율, 0~100)
+
+    원값(아이나비 links[].popular 거리 가중 평균)은 단위가 없는 내부 지표라
+    화면에서 크고 작음을 판단할 수 없음. 같은 참조표 코스 전체와 견준 순위로 바꿔 표기
+    """
+    data = _load_courses()
+    if not data:
+        return None
+    values = [float(c.get("popular_mean") or 0.0) for c in data["courses"]]
+    if not values:
+        return None
+    higher = sum(1 for v in values if v > float(value))
+    return 100.0 * (higher + 1) / len(values)
+
+
+def course_count() -> int:
+    """참조표 전체 코스 수"""
+    data = _load_courses()
+    return len(data["courses"]) if data else 0
+
+
 def mountains() -> list[dict[str, Any]]:
     """코스가 확보된 산 목록 (이름 오름차순)"""
     data = _load_courses()
@@ -207,6 +229,24 @@ def scale_of(course: dict[str, Any]) -> dict[str, Any] | None:
         return None
     item = (data.get("courses") or {}).get(str(course.get("course_id")))
     return dict(item) if item else None
+
+
+def slope_score_top_pct(value: float) -> float | None:
+    """경사 기준 원점수(knps_slope_score)가 전국 코스 중 험한 쪽 상위 몇 %인지 (0~100)
+
+    최종 난이도는 이 원점수를 전국 코스 5분위로 나눈 값이므로, 화면에서
+    "몇 번째로 험한지"를 보여 주어 등급이 나온 과정을 읽게 함 (11/30 피드백 8번)
+    """
+    data = _load_scale()
+    if not data:
+        return None
+    values = [float(v.get("knps_slope_score") or 0.0)
+              for v in (data.get("courses") or {}).values()
+              if v.get("knps_slope_score") is not None]
+    if not values:
+        return None
+    higher = sum(1 for v in values if v > float(value))
+    return 100.0 * (higher + 1) / len(values)
 
 
 def official_touch_of(course: dict[str, Any]) -> dict[str, Any] | None:

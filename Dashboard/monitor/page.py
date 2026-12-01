@@ -577,11 +577,15 @@ def _render_live_area(
                     {
                         "lat": to_float(shelter.get("lat")),
                         "lon": to_float(shelter.get("lon")),
-                        "label": f"추천 쉼터: {shelter_name}",
+                        "label": "",
                         "kind": "shelter",
+                        # 추천 쉼터는 집 모양 파란 아이콘 (점, 세모와 모양으로 구분)
+                        "marker": "house",
+                        "color": [37, 99, 235, 240],
+                        "tooltip": f"추천 쉼터: {shelter_name}",
                     }
                 )
-                legend.append(("dot-red", "추천 쉼터"))
+                legend.append(("icon:#2563eb:house", "추천 쉼터"))
             # 지도 중심: 현재 위치 추종 (임계 거리 초과 시에만 재중심)
             #   기존의 궤적 경계 상자 중심 고정 방식은 이동 범위가 넓은 세션에서
             #   현재 위치가 화면 밖으로 밀려나 지도에 아무것도 안 보이는 문제가
@@ -854,8 +858,8 @@ def render_monitor_page() -> None:
             '<div class="scenario-hero">'
             '<div class="scenario-hero-eyebrow">REALTIME MONITORING</div>'
             '<div class="scenario-hero-title">실시간 모니터링</div>'
-            '<div class="scenario-hero-sub">특정 관찰 대상을 선택해 워치 유입값을 분 단위 스트림으로 관찰하는 화면입니다.<br />'
-            '이벤트 주입 버튼으로 유입값을 인위적으로 변동시켜 모델의 위험 반응을 확인할 수 있습니다.</div>'
+            '<div class="scenario-hero-sub">산에 있는 사람의 상태를 실시간으로 보고, 알림이 언제 왜 갔는지 확인하는 화면입니다.<br />'
+            '워치에서 1분마다 들어오는 값을 보여 주며, 이벤트 버튼으로 값을 일부러 바꿔 위험 판단이 어떻게 반응하는지 볼 수 있습니다.</div>'
             '</div>'
         ),
         unsafe_allow_html=True,

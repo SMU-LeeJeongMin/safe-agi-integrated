@@ -67,7 +67,7 @@ def _quad_bubble(index: int, title: str, blocks_html: str, horizontal: bool = Tr
 def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str,
                       active_alert: dict | None = None) -> None:
     del reason_text
-    render_panel_banner(6, "DTO-5 Output Panel", "모델 판단 결과가 앱과 서버로 전달될 DTO-5 핵심 필드로 정리되는 과정을 보여주는 panel")
+    render_panel_banner(6, "DTO-5 Output Panel", "사용자 앱에 뜨는 알림과 서버로 보내는 결과")
 
     risk = dto5.get("risk", {})
     fatigue = dto5.get("fatigue", {})
@@ -204,11 +204,14 @@ def render_dto5_panel(row: pd.Series, dto5: dict, reason_text: str,
             {
                 "lat": to_float(nearest_shelter.get("lat")),
                 "lon": to_float(nearest_shelter.get("lon")),
-                "label": f"추천 쉼터: {shelter_name}",
+                "label": "",
                 "kind": "shelter",
+                "marker": "house",
+                "color": [37, 99, 235, 240],
+                "tooltip": f"추천 쉼터: {shelter_name}",
             }
         )
-        legend.append(("dot-red", "추천 쉼터"))
+        legend.append(("icon:#2563eb:house", "추천 쉼터"))
 
     if points:
         render_location_map(points=points, zoom=13.25, legend=legend)

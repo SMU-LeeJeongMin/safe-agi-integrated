@@ -66,7 +66,7 @@ def load_saved_results() -> pd.DataFrame:
 
 
 def render_inferenceresult_panel(row: pd.Series, dto5: dict, reason_text: str) -> None:
-    render_panel_banner(7, "InferenceResult 저장 Panel", "실제 분석 결과와 What-if 결과를 저장해 이후 비교 및 검증할 수 있도록 기록하는 panel")
+    render_panel_banner(7, "InferenceResult 저장 Panel", "지금 결과와 실험한 결과를 기록으로 남기고 비교")
 
     render_soft_notice(
         "현재 화면 세션에서 실제 결과와 What-If 결과를 비교하고 CSV로 내려받으며, DB 저장은 추후 서버 REST API로 연결합니다."

@@ -28,7 +28,7 @@ def render_request_panel(mountain: dict, user: profile.UserProfile, request: dic
     render_panel_banner(
         1,
         "DTO-6 Request Panel",
-        "앱에서 산을 선택했을 때 AI 서버로 들어온 요청 값이 어떤 형태인지 확인하는 panel",
+        "사용자가 앱에서 산을 고르면 들어오는 요청 (산, 체력, 원하는 난이도)",
     )
 
     track_label, track_note = spec.USER_TRACKS[spec.CURRENT_USER_TRACK]
@@ -53,7 +53,7 @@ def render_request_panel(mountain: dict, user: profile.UserProfile, request: dic
         (
             "설문 3문항",
             [
-                ("등산 경력", user.experience, "설문 1문항. 안전 선행 판정의 허용 범위(체력, 시간, 난이도)를 정하는 값 — 경력이 짧을수록 보수적으로 판정"),
+                ("등산 경력", user.experience, "설문 1문항. 안전 기준 확인의 허용 범위(체력, 시간, 난이도)를 정하는 값 — 경력이 짧을수록 보수적으로 판정"),
                 ("체력", f"평지 환산 {user.load_capacity_km:.1f} km",
                  "설문 2문항. 감당 가능한 평지 환산 거리(거리 km + 누적 상승 m / 100)로 해석"),
                 ("선호 난이도", f"{user.pref_difficulty:.1f} / 5",

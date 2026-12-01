@@ -462,6 +462,65 @@ def _triangle_icon(color: tuple) -> dict:
     }
 
 
+@st.cache_data(show_spinner=False)
+def _house_icon(color: tuple) -> dict:
+    """집 모양 마커 아이콘 (PNG data URL). 추천 쉼터 표시용
+
+    점(동그라미)은 현재 위치, 세모는 위험 지점이라, 쉼터는 모양으로 바로 구분되게
+    지붕과 몸체로 된 집 모양을 씀 (1027 보고서 1차 수정 4번)
+    """
+    import base64
+    import io
+
+    from PIL import Image, ImageDraw
+
+    r, g, b = (int(c) for c in list(color)[:3])
+    size = _ICON_PX
+    scale = 4
+    w = size * scale
+    canvas = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+    fill = (r, g, b, 240)
+    outline = (255, 255, 255, 255)
+    # 지붕 삼각형과 몸체 사각형. 흰 테두리로 지도 배경과 분리
+    roof = [(w * 0.50, w * 0.06), (w * 0.95, w * 0.48), (w * 0.05, w * 0.48)]
+    body = [w * 0.18, w * 0.44, w * 0.82, w * 0.94]
+    draw.polygon(roof, fill=fill, outline=outline, width=scale * 2)
+    draw.rectangle(body, fill=fill, outline=outline, width=scale * 2)
+    # 지붕과 몸체 경계의 흰 선 제거용 덧칠
+    draw.rectangle([w * 0.20, w * 0.42, w * 0.80, w * 0.52], fill=fill)
+    # 문
+    draw.rectangle([w * 0.42, w * 0.64, w * 0.58, w * 0.94], fill=outline)
+    icon = canvas.resize((size, size), Image.LANCZOS)
+    buffer = io.BytesIO()
+    icon.save(buffer, format="PNG")
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return {
+        "url": "data:image/png;base64," + encoded,
+        "width": size,
+        "height": size,
+        "anchorY": size // 2,
+    }
+
+
+def _marker_icon(marker: str, color: tuple) -> dict:
+    """marker 값에 맞는 아이콘. "house"면 집 모양, 그 밖은 세모"""
+    if str(marker) == "house":
+        return _house_icon(color)
+    return _triangle_icon(color)
+
+
+def _legend_house_svg(color: str) -> str:
+    """범례용 집 모양 아이콘 (인라인 SVG)"""
+    return (
+        '<svg width="14" height="14" viewBox="0 0 14 14" '
+        'style="margin-right:6px;vertical-align:-2px;">'
+        f'<path d="M7 1 L13 6.5 L11.5 6.5 L11.5 13 L2.5 13 L2.5 6.5 L1 6.5 Z" fill="{_safe(color)}"/>'
+        '<rect x="6" y="9" width="2" height="4" fill="#ffffff"/>'
+        '</svg>'
+    )
+
+
 def render_location_map(
     points: list[dict],
     zoom: float,
@@ -478,7 +537,9 @@ def render_location_map(
     points: {"lat", "lon", "label", "kind"} 목록. kind가 "current"면 파란 점, 아니면 붉은 점.
       선택 필드: "color"([r,g,b,a] 점 색 직접 지정), "label_size"(점 위 글씨 크기),
       "minute"(클릭 연동용 분 인덱스), "grade_hex"(폴백 지도용 색)
-    legend: (legend-dot CSS 클래스, 문구) 목록. 예: [("dot-blue", "현재 위치"), ("dot-red", "추천 쉼터")]
+    legend: (legend-dot CSS 클래스, 문구) 목록. 예: [("dot-blue", "현재 위치"), ("icon:#2563eb:house", "추천 쉼터")]
+      "icon:<색상>:<문자>"는 색 문자 마커, "icon:<색상>:house"는 집 모양 마커
+    points의 "marker"가 "house"면 집 모양 아이콘, 그 밖의 글자면 세모 아이콘으로 표시
     circle: {"lat", "lon", "radius"}를 주면 대상 주변에 반경 원을 함께 그린다.
     select_key: 지정 시 점 클릭 이벤트를 받아 클릭된 점의 minute 값을 반환
       (미지원 환경에서는 표시만 하고 None 반환)
@@ -500,6 +561,8 @@ def render_location_map(
             # "icon:<색상>:<문자>" 형식이면 색 문자를 마커로 사용 (예: "icon:#1f7a5a:▲")
             if dot_class.startswith("icon:"):
                 _, color, char = dot_class.split(":", 2)
+                if char == "house":
+                    return _legend_house_svg(color)
                 return (
                     f'<span style="color:{color}; font-weight:800; margin-right:6px; '
                     f'font-size:1rem; line-height:1;">{_safe(char)}</span>'
@@ -596,7 +659,8 @@ def render_location_map(
             # POI 세모 마커 층: 색은 점과 동일하게 color 필드에서 아이콘 생성
             marker_df = marker_df.copy()
             marker_df["icon"] = [
-                _triangle_icon(tuple(int(v) for v in list(c)[:3])) for c in marker_df["color"]
+                _marker_icon(m, tuple(int(v) for v in list(c)[:3]))
+                for m, c in zip(marker_df["marker"], marker_df["color"])
             ]
             layers.append(
                 pdk.Layer(

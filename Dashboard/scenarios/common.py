@@ -207,19 +207,19 @@ def render_source_waiting_card(payload: ScenarioPayload, scenario_id: str) -> No
 
 SKELETON_PANELS = [
     ("dto1-input-panel", "[1] DTO-1 Input Panel",
-     "워치, GPS, 환경 데이터가 모델에 들어가기 전 어떤 값으로 들어왔는지 확인하는 panel"),
+     "산에 있는 사람의 워치와 GPS, 주변 환경에서 방금 들어온 값 (심박, 위치, 걸음 등)"),
     ("feature-engineering-panel", "[2] Feature Engineering Panel",
-     "입력 신호가 판정에 사용되는 feature로 가공되는 과정을 보여주는 panel"),
+     '들어온 값을 "위험 지점까지 31 m", "평소보다 심박 20% 높음"처럼 바로 판단할 수 있는 숫자로 바꾸는 단계'),
     ("model-explanation-panel", "[3] Model Explanation Panel",
-     "모델이 위험도를 계산한 근거와 요소별 기여도를 설명하는 panel"),
+     "어떤 숫자 때문에 위험 단계가 정해졌는지 보여 줌"),
     ("whatif-simulating-panel", "[4] What-If Simulating Panel",
-     "입력값을 조정하며 판정이 어떻게 달라지는지 시뮬레이션하는 panel"),
+     "거리나 심박 같은 값을 직접 바꿔 보면서 판단이 어떻게 달라지는지 실험"),
     ("maml-personalization-panel", "[5] Meta Learning 개인화 Panel",
-     "개인 기준 반영 전후의 판정 차이를 비교하는 panel"),
+     "평소 체력과 심박이 다르면 같은 값이어도 위험도가 다르게 나옴을 비교"),
     ("dto5-output-panel", "[6] DTO-5 Output Panel",
-     "모델 결과가 공식 DTO-5 규격으로 정리되는 과정을 보여주는 panel"),
+     "사용자 앱에 뜨는 알림과 서버로 보내는 결과"),
     ("inferenceresult-save-panel", "[7] InferenceResult 저장 Panel",
-     "추론 결과가 InferenceResult로 저장되는 구조를 보여주는 panel"),
+     "지금 결과와 실험한 결과를 기록으로 남기고 비교"),
 ]
 
 

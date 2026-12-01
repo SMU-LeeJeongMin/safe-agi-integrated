@@ -31,7 +31,7 @@ def _render_top_pick_cards(scored: list[dict]) -> None:
     for rank, course in enumerate(picks, start=1):
         highlight = " highlight" if rank == 1 else ""
         desc = (
-            f"적합도 {course['score']:.2f}, 거리 {int(course['distance_m']):,} m, "
+            f"맞춤 점수 {course['score']:.2f}, 거리 {int(course['distance_m']):,} m, "
             f"예상 소요 {int(course['est_min'])}분, 난이도 {int(course['difficulty'])} "
             f"({spec.DIFFICULTY_LABELS.get(int(course['difficulty']), '-')})"
         )
@@ -44,8 +44,8 @@ def _render_top_pick_cards(scored: list[dict]) -> None:
         )
     _subsection(
         "추천 결과",
-        f"이 산의 코스 {len(scored)}건 중 적합도 상위 {len(picks)}건입니다. "
-        "아래 단계가 이 순위를 만든 과정입니다.",
+        f"이 산의 코스 {len(scored)}건 중 이 사람에게 가장 잘 맞는 {len(picks)}건입니다. "
+        "아래는 이 순서로 추천한 이유입니다.",
         first=True,
     )
     st.markdown(
@@ -71,15 +71,16 @@ _SCORE_FORMULA = " + ".join(
 ) + (
     ". 가중치는 실사용 등산 세션의 코스 선택 이력(184건, 113명)을 조건부 로짓으로 "
     "학습한 두 계수의 비율 그대로임 (2026-08-24). "
-    "체력은 위 선행 판정이 통과 여부로 이미 거르고, 경사는 코스 난이도를 "
+    "체력은 위 안전 기준 확인에서 이미 거르고, 경사는 코스 난이도를 "
     "국립공원공단 경사도 기준으로 재산출할 때 이미 반영되므로 점수에는 넣지 않음. "
     "응답 score는 추천 순위와 크기 순서가 항상 일치하도록 상한 보정을 적용한 값 "
     "(앱이 score로 재정렬해도 순위가 유지되게 하는 처리)"
 )
 
 # 선행 판정 열 i 문구
-_SAFETY_COLUMN_TIP = ("점수를 매기기 전에 먼저 거르는 판정. 네 가지 허용 범위 중 하나라도 "
-                      "벗어나면 점수와 무관하게 추천 순위 뒤로 감. 각 범위의 값은 위 카드 참조")
+_SAFETY_COLUMN_TIP = ("점수를 매기기 전에 먼저 확인하는 안전 기준. 체력, 시간, 난이도, 하산 시각 "
+                      "네 가지 중 하나라도 넘으면 점수와 상관없이 추천 순위가 뒤로 감 "
+                      "(추천에서 빠지는 것은 아님). 각 기준 값은 위 카드 참조")
 
 # 난이도 열 i 문구
 #   등급을 매긴 기준 자체는 [3] 패널이 이미 적고 있으므로 여기서는 되풀이하지 않고
@@ -129,7 +130,7 @@ def _rank_reason(course: dict, user: profile.UserProfile,
         if rank == 1:
             # 모든 코스가 범위를 벗어난 경우. 1위인데 뒤로 내렸다고 하면 모순이라
             #   위험이 가장 적은 코스라는 뜻으로 적음
-            head = (f"{joined} 때문에 선행 판정을 벗어났으나, 이 산의 다른 코스가 모두 "
+            head = (f"{joined} 때문에 안전 기준을 넘었으나, 이 산의 다른 코스가 모두 "
                     f"범위를 벗어나 그중 위험이 가장 적은 코스")
         else:
             head = f"{joined} 때문에 안전을 위해 추천 순위를 뒤로 내린 코스"
@@ -201,9 +202,9 @@ def _render_safety_gate(scored: list[dict], user: profile.UserProfile) -> None:
     )
     _subsection(
         "안전 선행 판정",
-        "가중치 계산에 들어가기 전 등산 경력과 일몰 시간을 따져 우선적으로 코스를 "
-        "추천합니다. 이 네 가지를 모두 통과하는 코스가 있다면, 그 코스는 추천 순위가 "
-        "높아집니다.",
+        "점수를 매기기 전에 이 사람에게 무리인 코스인지 먼저 확인합니다. 체력, 시간, 난이도, "
+        "해 지기 전 하산 네 가지 기준을 모두 지키는 코스가 먼저 추천되고, 하나라도 넘는 "
+        "코스는 순위가 뒤로 밀립니다.",
     )
     st.markdown(
         '<div class="model3-grid" style="grid-template-columns: repeat(4, minmax(0, 1fr));">'
@@ -288,39 +289,54 @@ def _render_score_matrix(scored: list[dict], user: profile.UserProfile) -> None:
         head("순위")
         + head("코스", align="left")
         + head("난이도", _DIFFICULTY_COLUMN_TIP)
-        + head("선행 판정", _SAFETY_COLUMN_TIP)
+        + head("안전 기준", _SAFETY_COLUMN_TIP)
         + "".join(head(spec.SCORE_ITEM_LABELS[key], _ITEM_FORMULAS.get(key))
                   for key in item_keys)
-        + head("score", _SCORE_FORMULA)
-        + head("순위 사유", "정렬 축(선행 판정, 선호 난이도 근접, 종합 점수)의 "
-                          "판정값에서 자동 생성되는 문장", align="left")
+        + head("맞춤 점수", _SCORE_FORMULA)
+        + head("순위 사유", "안전 기준, 원하는 난이도와의 차이, 맞춤 점수로 "
+                          "자동으로 만든 문장", align="left")
     )
 
     cell_base = "padding:14px 10px;display:flex;align-items:center;justify-content:center"
+    # 안전 기준을 넘은 행은 연한 빨강 바탕 (1027 보고서 피드백 2번, 11/30 교수님 의견)
+    #   진한 빨강은 위험 알림 색과 겹치므로 연하게 씀. 추천에서 빠진 것이 아니라
+    #   순위만 뒤로 밀린 코스라는 점은 구분선 문구로 밝힘
+    unsafe_bg = "background:#fdecec"
     body_cells = ""
+    divider_done = False
     for rank, c in enumerate(scored, start=1):
         pos, size = positions[str(c["course_id"])]
-        item_html = "".join(
-            f'<div style="{cell_base}">{c["items"][key]:.2f}</div>' for key in item_keys
-        )
-        # 선행 판정: 벗어난 항목이 없으면 통과, 있으면 축약 표기를 나열
+        # 안전 기준: 넘은 항목이 없으면 기준 안, 있으면 넘은 항목을 나열
         #   두 개 이상이면 쉼표에서 줄을 바꿈 (한 항목이 줄 중간에서 끊기지 않게)
-        failed = [spec.SAFETY_CHECK_SHORT[key]
+        failed = [spec.SAFETY_CHECK_SHORT[key].replace(" 벗어남", "")
                   for key, over in spec.safety_checks(c, user).items() if over]
-        gate_html = (",<br>".join(escape(text) for text in failed)
-                     if failed else "통과")
+        row_bg = f";{unsafe_bg}" if failed else ""
+        if failed and not divider_done and rank > 1:
+            body_cells += (
+                '<div style="grid-column:1 / -1;margin:6px 0 0;padding:10px 14px;'
+                'border-top:1.5px dashed #e3a5a5;color:#b42318;font-size:.95rem;'
+                'font-weight:600">아래 코스는 체력, 시간, 난이도, 하산 시각 중 안전 기준을 넘어서 '
+                '순위가 뒤로 밀린 코스 (추천에서 빠진 것은 아님)</div>'
+            )
+        if failed:
+            divider_done = True
+        item_html = "".join(
+            f'<div style="{cell_base}{row_bg}">{c["items"][key]:.2f}</div>' for key in item_keys
+        )
+        gate_html = ("기준 초과<br>" + ",<br>".join(escape(text) for text in failed)
+                     if failed else "기준 안")  # 예: 기준 초과 / 체력, / 시간
         gate_color = HAZARD_COLOR_HEX if failed else "#4b5563"
         body_cells += (
-            f'<div style="{cell_base};color:#2e6b35">{rank}</div>'
+            f'<div style="{cell_base};color:#2e6b35{row_bg}">{rank}</div>'
             f'<div style="{cell_base};justify-content:flex-start;font-weight:700;'
-            f'white-space:nowrap">{escape(str(c["name"]))}</div>'
-            f'<div style="{cell_base}">{int(c["difficulty"])}</div>'
+            f'white-space:nowrap{row_bg}">{escape(str(c["name"]))}</div>'
+            f'<div style="{cell_base}{row_bg}">{int(c["difficulty"])}</div>'
             f'<div style="{cell_base};color:{gate_color};line-height:1.45;'
-            f'text-align:center">{gate_html}</div>'
+            f'text-align:center{row_bg}">{gate_html}</div>'
             + item_html +
-            f'<div style="{cell_base};font-weight:800;color:#2e6b35">{c["score"]:.2f}</div>'
+            f'<div style="{cell_base};font-weight:800;color:#2e6b35{row_bg}">{c["score"]:.2f}</div>'
             f'<div style="{cell_base};justify-content:flex-start;color:#1f2937;'
-            f'font-size:1rem;line-height:1.5;text-align:left">'
+            f'font-size:1rem;line-height:1.5;text-align:left{row_bg}">'
             f'{escape(_rank_reason(c, user, pos, size, rank))}</div>'
         )
 
@@ -344,23 +360,24 @@ def render_model_panel(scored: list[dict], user: profile.UserProfile) -> None:
     render_panel_banner(
         4,
         "Model Explanation Panel",
-        "코스를 안전 선행 판정으로 먼저 거른 뒤, 남은 코스의 순서를 적합도 점수로 정하는 과정을 보여주는 panel",
+        "체력이나 시간에 무리인 코스는 뒤로 보내고, 나머지 코스를 맞춤 점수 순으로 정렬해 추천 순서를 정하는 과정",
     )
     _render_top_pick_cards(scored)
     _render_safety_gate(scored, user)
 
     _subsection(
         "적합도 계산 단계",
-        "선행 판정을 통과한 코스들 사이의 순서를 정하는 단계입니다. "
-        "체력과 경사는 앞 단계와 난이도 산출이 이미 반영하므로 점수에 다시 넣지 않습니다.",
+        "안전 기준 안에 든 코스끼리 맞춤 점수로 순서를 정합니다. 맞춤 점수는 시간이 "
+        "알맞은지와 사람들이 많이 다니는 길인지를 합친 점수입니다. 체력과 경사는 앞 단계와 "
+        "난이도 등급에 이미 들어 있어 점수에 다시 넣지 않습니다.",
     )
     _render_score_matrix(scored, user)
 
     st.markdown('<div style="height:18px;"></div>', unsafe_allow_html=True)
     _subsection(
         "코스별 적합도 비교",
-        "같은 산의 전체 코스를 추천 순위 순으로 늘어놓아 각 코스가 어느 정도 차이로 "
-        "선정되었는지 한눈에 확인합니다.",
+        "같은 산의 전체 코스를 추천 순위대로 늘어놓아 코스끼리 맞춤 점수가 얼마나 "
+        "차이 나는지 보여 줍니다.",
     )
     _render_score_compare_bar(scored)
 
@@ -389,7 +406,7 @@ def _render_score_compare_bar(scored: list[dict]) -> None:
         insidetextanchor="end",
         insidetextfont={"size": 15, "color": "#ffffff"},
         constraintext="none",
-        hovertemplate="%{y} 적합도 %{x:.2f}<extra></extra>",
+        hovertemplate="%{y} 맞춤 점수 %{x:.2f}<extra></extra>",
     ))
     # 제목은 소제목(코스별 적합도 비교)과 중복되므로 그래프 안에는 넣지 않음
     figure.update_layout(
@@ -402,6 +419,6 @@ def _render_score_compare_bar(scored: list[dict]) -> None:
         range=[0.0, 1.08],
         gridcolor="#eef1ee", zeroline=False,
         tickfont={"size": 14, "color": "#8a8f8a"}, nticks=5,
-        title_text="적합도(score)", title_font={"size": 14, "color": "#8a8f8a"},
+        title_text="맞춤 점수(score)", title_font={"size": 14, "color": "#8a8f8a"},
     )
     st.plotly_chart(figure, use_container_width=True, config={"displayModeBar": False})

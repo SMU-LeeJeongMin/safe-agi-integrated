@@ -367,7 +367,7 @@ def _render_risk_history_compare(
         db_sid = st.session_state.get("_monitor_db_session_id")
         if db_sid:
             records = _db_history_rows(str(db_sid))
-    render_panel_banner(2, "과거 산행 기록", "기록을 선택하면 현재 산행의 위험도 추이와 과거 산행 기록을 겹쳐 비교하는 panel")
+    render_panel_banner(2, "과거 산행 기록", "이번 산행의 위험도 흐름을 이 사람의 지난 산행과 겹쳐 보며 평소와 다른지 확인")
     by_order = {r["order"]: r for r in records}
     record: dict[str, Any] | None = None
     list_col, chart_col = st.columns([0.95, 2.05], gap="medium")
@@ -513,7 +513,7 @@ def _render_alert_log(
     수신 전체(0~pos) 범위의 알림을 대상으로 하며, 선택한 알림 기준으로
     직전 10분의 심박, SpO2, 걸음 수를 같은 사용자의 정상 세션과 비교한다.
     """
-    render_panel_banner(1, "알림 발송 로그", "알림 시각을 선택하면 발송 전 10분의 신체 신호를 같은 사용자의 평소 산행과 비교하는 panel")
+    render_panel_banner(1, "알림 발송 로그", "알림이 간 시각을 고르면, 알림 직전 10분의 몸 상태가 평소 산행과 얼마나 달랐는지 보여 줌")
     alerts_idx, _ = _anomaly_indices(dto5_sequence[: pos + 1])
     if not alerts_idx:
         st.markdown(
