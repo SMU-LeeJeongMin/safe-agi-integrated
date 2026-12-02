@@ -30,6 +30,8 @@ scikit-learn==1.8.0
 # safe_db read-only queries
 SQLAlchemy==2.0.52
 psycopg2-binary==2.9.12
+# core/db_source._engine() imports dotenv unconditionally to read .env
+python-dotenv==1.2.2
 
 # DNN serving engines (Model/engines) -- CPU build baseline.
 # The PyPI Windows wheel is the CPU build; verified against torch==2.13.0+cpu.

@@ -33,6 +33,7 @@ TARGETS = [
     ("sklearn", "scikit-learn", "accident_cluster.py 앵커 생성에만 필요"),
     ("sqlalchemy", "sqlalchemy", "safe_db 연결"),
     ("psycopg2", "psycopg2", "safe_db 연결"),
+    ("dotenv", "python-dotenv", "safe_db 접속 정보(.env) 로드. 없으면 실시간 모드 연결 실패"),
 ]
 
 
