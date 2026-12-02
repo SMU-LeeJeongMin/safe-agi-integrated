@@ -53,9 +53,12 @@ def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 _SHOWN_GROUPS = ("hazard", "shelter")
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner=False)
 def _asset_pois() -> list[dict[str, Any]]:
-    """POI 자산(pois.csv.gz)에서 안전 관련 지점만 평탄화."""
+    """core.poi_ref 의 POI(DB 우선, 실패 시 pois.csv.gz)에서 안전 관련 지점만 평탄화.
+
+    DB에서 읽은 값이 갱신되도록 TTL을 둠 (poi_ref 쪽 캐시와 같은 1시간).
+    """
     if not poi_ref.available():
         return []
     items: list[dict[str, Any]] = []

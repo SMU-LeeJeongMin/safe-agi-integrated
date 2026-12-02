@@ -50,7 +50,10 @@ def _engine():
             pool_timeout=10,
             pool_recycle=600,
             pool_pre_ping=True,
-            connect_args={"options": "-c default_transaction_read_only=on"},
+            # connect_timeout: 서버에 닿지 않을 때 OS 기본 대기(수십 초) 대신 5초 안에 실패.
+            #   POI처럼 DB 우선, 파일 대체 구조에서 화면이 오래 멈추지 않게 함
+            connect_args={"options": "-c default_transaction_read_only=on",
+                          "connect_timeout": 5},
         )
     # 접속 정보 부재 시 기존 경로 유지 (오류 메시지 동일)
     return get_engine()
