@@ -15,7 +15,7 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
-from core import rulebook
+from core import anchor_ref, rulebook
 from core.registry import REPO_ROOT
 from core.source_loader import _fingerprint
 
@@ -160,11 +160,14 @@ def pipeline_stale_note() -> str | None:
     return None
 
 
-# ── F1 nearest_shelter 정박점 (Input build_shelter_poi.py 산출물) ──
+# ── F1 nearest_shelter 정박점 (safe_db pois, 대체는 shelter_poi.json) ──
 #
 # 규격 5.6 nearest_shelter 는 종전까지 null 이었음. Input 14차에
 # build_shelter_poi.py 가 DB pois 실측 코드 8종으로 shelter_poi.json 을
 # 만들었으므로 그것을 읽어 현재 위치 기준 최근접 쉼터를 채움
+#
+# 2026-12-03 DB 전환: core.anchor_ref 가 pois 에서 같은 형식을 만들고, DB 조회가
+# 실패하거나 0건이면 아래 JSON 을 읽음
 #
 # 세트별 폴더를 훑어 먼저 걸리는 것을 쓰지 않음 — 다른 산의 쉼터가 조용히
 # 들어오는 것을 Input 쪽이 막았고 대시보드도 같은 규약을 씀
@@ -178,8 +181,38 @@ def pipeline_stale_note() -> str | None:
 FRAME_MAX_M = 15_000.0
 
 
-@st.cache_data(show_spinner=False)
+def _shelter_from_payload(payload: dict[str, Any], source: str) -> dict[str, Any]:
+    """shelter_poi.json 형식을 점 목록과 등급으로 정리. 쓸 점이 없으면 빈 dict"""
+    points = [p for p in (payload.get("points") or [])
+              if p.get("lat") is not None and p.get("lon") is not None]
+    if not points:
+        return {}
+    return {
+        "points": points,
+        "grade": str(payload.get("grade") or "MEASURED"),
+        "origin": str(payload.get("anchor_origin") or ""),
+        "mountain": payload.get("mountain"),
+        "dir": source,
+    }
+
+
 def _shelter_anchor() -> dict[str, Any]:
+    """쉼터 점 목록과 등급. DB 우선, 실패하면 shelter_poi.json. 둘 다 없으면 빈 dict
+
+    여기에는 캐시를 걸지 않음 — 대체 결과가 캐시에 남으면 DB 가 돌아와도 JSON 을 계속 씀
+    (DB 결과와 파일 읽기는 각각 캐시됨)
+    """
+    payload = anchor_ref.shelter_from_db()
+    anchor = _shelter_from_payload(payload, "db") if payload else {}
+    if not anchor:
+        anchor = _shelter_file()
+    source = "db" if anchor.get("dir") == "db" else ("json" if anchor else "없음")
+    anchor_ref.note_shelter_source(source, len(anchor.get("points", [])))
+    return anchor
+
+
+@st.cache_data(show_spinner=False)
+def _shelter_file() -> dict[str, Any]:
     """shelter_poi.json 을 읽어 점 목록과 등급을 반환. 없으면 빈 dict"""
     for directory in anchor_dirs():
         path = directory / "shelter_poi.json"
@@ -191,17 +224,10 @@ def _shelter_anchor() -> dict[str, Any]:
                 payload = json.load(fp)
         except Exception:
             continue
-        points = [p for p in (payload.get("points") or [])
-                  if p.get("lat") is not None and p.get("lon") is not None]
-        if not points:
+        anchor = _shelter_from_payload(payload, name)
+        if not anchor:
             continue
-        return {
-            "points": points,
-            "grade": str(payload.get("grade") or "MEASURED"),
-            "origin": str(payload.get("anchor_origin") or ""),
-            "mountain": payload.get("mountain"),
-            "dir": name,
-        }
+        return anchor
     return {}
 
 

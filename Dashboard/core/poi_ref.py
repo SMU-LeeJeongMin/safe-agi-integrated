@@ -149,6 +149,7 @@ def _group(rows: Iterable[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
         by_mountain[str(row["mountain_id"])].append({
             "poi_id": str(row["poi_id"]),
             "name": row["poi_name"] or category_name(code),
+            "raw_name": row["poi_name"] or "",   # 빈 이름을 채우기 전 값 (core.anchor_ref)
             "cate_cd": code,
             "category": category_name(code),
             "group": category_group(code),

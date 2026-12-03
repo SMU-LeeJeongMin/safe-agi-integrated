@@ -1329,6 +1329,8 @@ def _geo_anchors(kind: str) -> list[dict[str, Any]]:
 
     try:
         if kind == "hazard":
+            # DB 전환 대상에서 제외 (JSON 유지):
+            #   합성 학습셋이 이 좌표 기준으로 생성됨. 학습셋 재생성 시 함께 갱신
             rows = _load("hazard_poi.json") or []
             return [{"lat": float(r["lat"]), "lon": float(r["lon"]),
                      "name": str(r.get("poi_name") or r.get("hazard_type") or "위험 지점")}
@@ -1354,6 +1356,9 @@ def _geo_anchors(kind: str) -> list[dict[str, Any]]:
                             "name": name or (str(species) if species else "야생동물 출몰 지점")})
             return out
         if kind == "trailhead":
+            # DB 전환 대상에서 제외 (JSON 유지):
+            #   합성 학습셋이 이 좌표 기준으로 생성됨. 학습셋 재생성 시 함께 갱신
+            #   (build_trail_network 의 exit_dist_m 을 거쳐 하산 거리 신호가 됨)
             data = _load("trailhead_poi.json") or {}
             return [{"lat": float(r["lat"]), "lon": float(r["lon"]),
                      "name": str(r.get("poi_name") or "들머리")}
